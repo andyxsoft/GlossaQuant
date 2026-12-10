@@ -1,0 +1,26 @@
+.pine-editor-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 5px;
+}
+.pine-editor-tools .button { padding: 3px 6px; }
+.pine-editor-tools [aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.pine-editor-position { margin-inline-start: auto; padding-inline: 4px; color: var(--muted); font-size: 11px; }
+.pine-editor-viewport {
+  height: min(24dvh, 280px);
+  min-height: 126px;
+  overflow: hidden;
+  resize: vertical;
+  border: 1px solid var(--control-border);
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.pine-editor-viewport:focus-within { border-color: var(--accent-border); }
+.pine-editor-viewport .cm-search .cm-textfield { max-width: min(170px, 45%); }

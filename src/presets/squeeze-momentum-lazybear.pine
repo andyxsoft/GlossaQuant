@@ -1,0 +1,40 @@
+//@version=6
+// Source: https://www.tradingview.com/script/nqQ1DT5a-Squeeze-Momentum-Indicator-LazyBear/
+// Downloaded from: https://pastebin.com/raw/UCpcX8d7
+// Author: LazyBear
+// List of all my indicators:
+// https://docs.google.com/document/d/15AGCufJZ8CIUvwFJ9W-IKns88gkWOKBCvByMEvm5MLo/edit?usp=sharing
+// Author revision: v2 (2014-09-29), corrected BB multiplier (thanks @ucsgears).
+// Mozilla Public License 2.0 (TradingView default): https://mozilla.org/MPL/2.0/
+// Workbench adaptation: Pine v6 syntax, named plots and absolute plotshape crosses at zero.
+indicator("Squeeze Momentum Indicator [LazyBear]", shorttitle="SQZMOM_LB", overlay=false)
+
+length = input.int(20, "BB Length", minval=1)
+mult = input.float(2.0, "BB MultFactor", minval=0.0)
+lengthKC = input.int(20, "KC Length", minval=1)
+multKC = input.float(1.5, "KC MultFactor", minval=0.0)
+useTrueRange = input.bool(true, "Use TrueRange (KC)")
+
+source = close
+basis = ta.sma(source, length)
+dev = mult * ta.stdev(source, length)
+upperBB = basis + dev
+lowerBB = basis - dev
+
+ma = ta.sma(source, lengthKC)
+barRange = useTrueRange ? ta.tr : high - low
+rangeAverage = ta.sma(barRange, lengthKC)
+upperKC = ma + rangeAverage * multKC
+lowerKC = ma - rangeAverage * multKC
+
+squeezeOn = lowerBB > lowerKC and upperBB < upperKC
+squeezeOff = lowerBB < lowerKC and upperBB > upperKC
+momentumBase = math.avg(math.avg(ta.highest(high, lengthKC), ta.lowest(low, lengthKC)), ma)
+momentum = ta.linreg(source - momentumBase, lengthKC, 0)
+
+previous = nz(momentum[1])
+momentumColor = momentum > 0 ? (momentum > previous ? color.lime : color.green) : (momentum < previous ? color.red : color.maroon)
+plot(momentum, title="Momentum", color=momentumColor, style=plot.style_histogram, linewidth=4)
+plotshape(squeezeOn ? 0.0 : na, title="Squeeze On", color=color.black, style=shape.cross, location=location.absolute, size=size.tiny)
+plotshape(squeezeOff ? 0.0 : na, title="Squeeze Off", color=color.gray, style=shape.cross, location=location.absolute, size=size.tiny)
+plotshape(not squeezeOn and not squeezeOff ? 0.0 : na, title="Neutral", color=color.blue, style=shape.cross, location=location.absolute, size=size.tiny)

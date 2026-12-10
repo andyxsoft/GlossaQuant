@@ -1,0 +1,25 @@
+//@version=5
+// Source: https://www.tradingview.com/script/ZZ0T9Wc7-Donchian-Channel-Strategy/
+// TradingView release: 1.0
+// This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © RafaelPiccolo
+// Workbench adaptation: Pine v4 to v5, with explicit fill transparency.
+strategy("Donchian Channel Strategy", overlay=true)
+
+length = input.int(20, "Length", minval=1)
+longRule = input.string("Higher High", "Long Entry", options=["Higher High", "Basis"])
+shortRule = input.string("Lower Low", "Short Entry", options=["Lower Low", "Basis"])
+
+hh = ta.highest(high, length)
+ll = ta.lowest(low, length)
+mid = (hh + ll) / 2
+
+up = plot(hh, "Upper Band", color=color.green)
+dw = plot(ll, "Lower Band", color=color.red)
+midPlot = plot(mid, "Basis", color=color.orange)
+fill(up, midPlot, color=color.new(color.green, 95))
+fill(dw, midPlot, color=color.new(color.red, 95))
+
+if not na(close[length])
+    strategy.entry("Long", strategy.long, stop=longRule == "Basis" ? mid : hh)
+    strategy.entry("Short", strategy.short, stop=shortRule == "Basis" ? mid : ll)

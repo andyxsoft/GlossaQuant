@@ -1,0 +1,15 @@
+{
+  "preferences": "local-indicator-workbench.preferences.v1",
+  "appearance": "local-indicator-workbench.appearance.v1",
+  "language": "local-indicator-workbench.locale.v1",
+  "watchlists": "local-indicator-workbench.watchlists.v2",
+  "legacyWatchlist": "local-indicator-workbench.watchlist.v1",
+  "watchlistColumns": "local-indicator-workbench.watchlist-columns.v1",
+  "layouts": "local-indicator-workbench.profiles.v1",
+  "panels": "local-indicator-workbench.layout.v1",
+  "backtestPosition": "local-indicator-workbench.backtest-position.v1",
+  "multiChart": "local-indicator-workbench.multi-chart.v1",
+  "chartPresentation": "local-indicator-workbench.chart-presentation.v1",
+  "backtestDefaults": "local-indicator-workbench.backtest-defaults.v1",
+  "backtestPresets": "local-indicator-workbench.backtest-presets.v1"
+}

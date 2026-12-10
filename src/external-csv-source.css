@@ -1,0 +1,14 @@
+.external-csv-form { display: grid; gap: 10px; }
+.external-csv-form > label, .external-csv-view label { display: grid; gap: 4px; font-size: 12px; }
+.external-csv-form [name="directory"], .external-csv-settings select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: var(--field);
+  color: var(--text);
+}
+.external-csv-view { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.external-csv-issues, .external-csv-updates { font-size: 12px; overflow-wrap: anywhere; }
+.external-csv-issues ul, .external-csv-updates ul { margin: 4px 0 0; padding-inline-start: 20px; }

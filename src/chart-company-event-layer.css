@@ -1,0 +1,78 @@
+.chart-company-event-layer {
+  position: absolute;
+  z-index: 8;
+  height: 26px;
+  pointer-events: none;
+}
+
+.chart-company-event-layer[hidden], .chart-company-event-layer [hidden] { display: none; }
+.chart-company-event-track { position: absolute; inset: 0; }
+.chart-company-event {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  pointer-events: auto;
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--accent-border);
+  border-radius: 7px;
+  font: 650 11px/1 system-ui, sans-serif;
+}
+.chart-company-event[data-chart-company-event='earnings'] { color: var(--text); border-color: var(--control-border); }
+.chart-company-event[data-expected] { color: var(--accent); border-style: dashed; }
+.chart-company-event[data-chart-company-event='split'] { color: var(--warning); border-color: var(--control-border); }
+.chart-company-event:hover, .chart-company-event[aria-expanded='true'] { background: var(--accent-soft); }
+.chart-company-event:focus-visible, .chart-company-event-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chart-navigation-host:has(> .chart-company-event-layer[data-visible-marks]:not([hidden])) > .chart-navigation-controls {
+  inset-block-end: calc(var(--chart-navigation-axis-height, 0px) + 34px);
+}
+
+.chart-company-event-detail {
+  position: absolute;
+  bottom: 29px;
+  box-sizing: border-box;
+  width: min(278px, calc(100% - 8px));
+  max-height: clamp(56px, calc(var(--chart-company-event-height, 250px) - 58px), 218px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  box-shadow: 0 3px 14px rgb(10 14 24 / .14);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.chart-company-event-close {
+  float: right;
+  width: 24px;
+  height: 24px;
+  margin-inline-start: 3px;
+  padding: 0;
+  color: var(--muted);
+  background: var(--surface-raised);
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  font-size: 15px;
+}
+.chart-company-event-detail ul { margin: 0; padding: 0; list-style: none; }
+.chart-company-event-detail li + li { border-top: 1px solid var(--edge); margin-top: 6px; padding-top: 6px; }
+.chart-company-event-detail time { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chart-company-event-detail p { margin: 3px 0 0; }
+.chart-company-event-status {
+  position: absolute;
+  right: 6px;
+  bottom: max(30px, calc(var(--chart-company-event-height, 250px) - 55px));
+  max-width: min(220px, 70%);
+  padding: 3px 5px;
+  color: var(--muted);
+  background: var(--surface);
+  border-radius: 4px;
+  font-size: 10px;
+}

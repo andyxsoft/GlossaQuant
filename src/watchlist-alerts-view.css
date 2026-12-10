@@ -1,0 +1,81 @@
+.watchlist-alerts-dialog {
+  width: min(620px, calc(100vw - 24px));
+  max-height: calc(100dvh - 26px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.watchlist-alerts-header, .watchlist-alerts-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--edge);
+}
+.watchlist-alerts-header h2 { font-size: 17px; }
+.watchlist-alerts-header button { min-width: 30px; }
+.watchlist-alerts-context { display: grid; gap: 2px; padding: 7px 14px; background: var(--surface-raised); }
+.watchlist-alerts-context p { margin: 0; color: var(--muted); font-size: 11px; }
+.watchlist-alerts-context [data-monitor] { font-weight: 640; }
+.watchlist-alerts-context [data-monitor='unavailable'] { color: var(--warning); }
+.watchlist-alerts-tabs, .watchlist-alerts-actions, .watchlist-alerts-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.watchlist-alerts-tabs [aria-selected='true'] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border); }
+.watchlist-alerts-list { display: grid; gap: 6px; margin: 0; padding: 8px 14px; list-style: none; }
+.watchlist-alerts-list:empty { display: none; }
+.watchlist-alerts-row {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  padding: 7px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+.watchlist-alerts-row-header { display: flex; justify-content: space-between; align-items: start; gap: 5px 9px; }
+.watchlist-alerts-row-header strong { font-size: 13px; }
+.watchlist-alerts-row p { margin: 0; font-size: 12px; }
+.watchlist-alerts-row .watchlist-alerts-meta { color: var(--muted); font-size: 11px; }
+.watchlist-alerts-state { flex-shrink: 0; font-size: 11px; color: var(--muted); }
+.watchlist-alerts-state[data-rule-state='active'] { color: var(--positive); }
+.watchlist-alerts-state[data-rule-state='orphaned'] { color: var(--warning); }
+.watchlist-alerts-row-actions { align-items: center; margin-top: 3px; }
+.watchlist-alerts-row-actions .button { padding: 3px 6px; }
+.watchlist-alerts-row-actions [data-item-action='confirm'] { color: var(--danger); }
+.watchlist-alerts-row-actions small { color: var(--muted); }
+.watchlist-alerts-event-value { flex-shrink: 0; min-width: 55px; text-align: end; font-size: 13px; font-variant-numeric: tabular-nums; }
+.watchlist-alerts-event-value[data-tone='up'] { color: var(--positive); }
+.watchlist-alerts-event-value[data-tone='down'] { color: var(--danger); }
+.watchlist-alerts-empty { margin: 0; padding: 12px 14px; font-size: 12px; color: var(--muted); }
+.watchlist-alerts-form { padding: 9px 14px; }
+.watchlist-alerts-form fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.watchlist-alerts-form-grid { display: grid; gap: 7px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.watchlist-alerts-field { display: grid; align-content: start; gap: 3px; min-width: 0; }
+.watchlist-alerts-field label { font-size: 12px; font-weight: 640; }
+.watchlist-alerts-field :is(input, select) { width: 100%; }
+.watchlist-alerts-field small { color: var(--muted); font-size: 11px; }
+.watchlist-alerts-form .watchlist-alerts-actions { justify-content: flex-end; }
+.watchlist-alerts-status { margin: 0; padding: 7px 14px; border-top: 1px solid var(--edge); color: var(--muted); font-size: 11px; }
+.watchlist-alerts-status:empty { position: absolute; padding: 0; border: 0; }
+.watchlist-alerts-status[data-tone='error'] { color: var(--danger); }
+.watchlist-alerts-status[data-tone='success'] { color: var(--positive); }
+.watchlist-alerts-toast {
+  position: fixed;
+  z-index: 35;
+  inset: 70px 12px auto auto;
+  max-width: min(340px, calc(100vw - 24px));
+  padding: 7px 9px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 8px 28px rgb(12 16 26 / .18);
+}
+.watchlist-alerts-toast p { margin: 0 0 4px; font-size: 12px; overflow-wrap: anywhere; }
+.watchlist-alerts-toast div { display: flex; gap: 5px; justify-content: flex-end; }
+@media (max-width: 440px) {
+  .watchlist-alerts-header, .watchlist-alerts-nav, .watchlist-alerts-context,
+  .watchlist-alerts-list, .watchlist-alerts-form, .watchlist-alerts-status { padding-inline: 10px; }
+  .watchlist-alerts-field:has(input[type='datetime-local']) { grid-column: 1 / -1; }
+}

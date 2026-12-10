@@ -1,0 +1,115 @@
+.backtest-periods {
+  min-width: 0;
+  margin: 8px 0;
+  border: 1px solid var(--edge, #dce3ee);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: var(--text, var(--ink, #192438));
+}
+.backtest-periods > summary {
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.backtest-periods[open] > summary { border-bottom: 1px solid var(--edge, #dce3ee); }
+.backtest-periods-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 7px 10px;
+}
+.backtest-periods-toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted, #59677d);
+  font-size: 11px;
+}
+.backtest-periods-toolbar select,
+.backtest-periods-button {
+  padding: 4px 7px;
+  border: 1px solid var(--control-border, var(--edge, #dce3ee));
+  border-radius: 5px;
+  background: var(--control, var(--plain, #f6f8fc));
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.backtest-periods-button:enabled:hover { color: var(--accent, #5345ac); background: var(--accent-soft, #efebfc); }
+.backtest-periods-button { white-space: nowrap; }
+.backtest-periods-button:disabled,
+.backtest-periods-toolbar select:disabled { cursor: default; opacity: .58; }
+.backtest-periods-method,
+.backtest-periods-status,
+.backtest-periods-page { color: var(--muted, #59677d); font-size: 11px; }
+.backtest-periods-method { flex: 1 1 245px; margin: 0; overflow-wrap: anywhere; }
+.backtest-periods-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.backtest-periods-scroll:focus-visible { outline-offset: -2px; }
+.backtest-periods-table {
+  width: 100%;
+  min-width: 365px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.backtest-periods-table th,
+.backtest-periods-table td {
+  padding: 6px 8px;
+  border-top: 1px solid var(--edge, #dce3ee);
+  text-align: start;
+}
+.backtest-periods-table thead th { color: var(--muted, #59677d); font-size: 11px; font-weight: 650; }
+.backtest-periods-table tbody tr[data-active] { background: var(--accent-soft, #efebfc); }
+.backtest-periods-dates strong { font-size: 11px; font-weight: 650; }
+.backtest-periods-dates time { white-space: nowrap; }
+.backtest-periods-dates small { display: block; color: var(--muted, #59677d); font-size: 10px; font-weight: 400; }
+.backtest-periods-return { width: 20%; }
+.backtest-periods-value, .backtest-periods-excess { white-space: nowrap; }
+.backtest-periods-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin-top: 3px;
+  border-radius: 3px;
+  background: var(--surface-raised, var(--canvas, #f2f5fa));
+}
+.backtest-periods-track::after {
+  position: absolute;
+  inset-block: -1px;
+  inset-inline-start: 50%;
+  width: 1px;
+  background: var(--muted, #59677d);
+  content: '';
+}
+.backtest-periods-bar {
+  position: absolute;
+  inset-block: 0;
+  width: var(--period-bar-length);
+  border-radius: 1px;
+}
+.backtest-periods-bar[data-direction='positive'] { inset-inline-start: 50%; background: var(--accent, #5345ac); }
+.backtest-periods-bar[data-direction='negative'] { inset-inline-end: 50%; background: var(--danger, var(--negative, #a33244)); }
+.backtest-periods-return[data-series='benchmark'] .backtest-periods-bar { background: var(--benchmark, var(--chart-text, #59677d)); }
+.backtest-periods-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--edge, #dce3ee);
+}
+.backtest-periods-status { margin: 0; padding: 6px 10px; }
+.backtest-periods-status:empty { position: absolute; padding: 0; }
+@media (max-width: 540px) {
+  .backtest-periods-table :is(th, td) { padding-inline: 6px; }
+  .backtest-periods-table :is(th, td):last-child {
+    position: sticky;
+    inset-inline-end: 0;
+    background: var(--surface, #fff);
+  }
+  .backtest-periods-table tr[data-active] > td:last-child { background: var(--accent-soft, #efebfc); }
+}

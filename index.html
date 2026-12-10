@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>Quant Workbench</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-start">
+        <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Quant Workbench</div>
+        <button id="open-app-settings" class="button subtle" type="button" aria-haspopup="dialog" aria-controls="app-settings-dialog"><span class="settings-gear" aria-hidden="true">⚙</span><span>设置</span></button>
+      </div>
+      <div id="market-form" class="market-toolbar" aria-label="标的与周期">
+        <button id="open-symbol-search" class="button symbol-picker" type="button" aria-label="搜索标的" aria-haspopup="dialog" aria-keyshortcuts="Meta+Shift+K Control+Shift+K"><span class="symbol-search-icon" aria-hidden="true"></span><span id="current-market-symbol">搜索标的</span></button>
+        <button id="toggle-current-symbol" class="button current-symbol-save" type="button" aria-label="添加当前标的到自选" aria-pressed="false" aria-keyshortcuts="Alt+W" hidden>☆</button>
+        <template id="primary-comparison-toggle"></template>
+        <div id="market-period" hidden></div>
+      </div>
+      <div class="top-actions">
+        <button id="open-quick-search" class="button quick-search-trigger" type="button" aria-haspopup="dialog" aria-controls="quick-search-dialog" aria-keyshortcuts="Meta+K Control+K">快捷搜索</button>
+        <button id="open-stock-screener" class="button" type="button" aria-haspopup="dialog" hidden>选股器</button>
+        <button id="open-pine-screener" class="button" type="button" aria-haspopup="dialog" hidden>Pine 筛选</button>
+        <button id="open-alerts" class="button" type="button" aria-haspopup="dialog" hidden>价格提醒</button>
+        <button id="open-watchlist-alerts" class="button" type="button" aria-haspopup="dialog" hidden>自选提醒</button>
+        <button id="open-script-alerts" class="button" type="button" aria-haspopup="dialog" hidden>脚本提醒</button>
+        <button id="open-backtest-workspace" class="button" type="button" aria-controls="independent-backtest" hidden>回测</button>
+        <button id="open-research-runs" class="button" type="button" hidden>历史回测</button>
+        <button id="open-research-drafts" class="button" type="button" aria-haspopup="dialog" aria-controls="research-drafts-dialog" hidden>策略草稿</button>
+        <button id="toggle-watchlist" class="button" aria-controls="watchlist-panel" aria-expanded="true" type="button">自选</button>
+        <button id="toggle-indicators" class="button" aria-controls="indicator-panel" aria-expanded="true" type="button">指标与策略</button>
+      </div>
+    </header>
+    <main class="workspace" id="workspace" data-dock="closed" data-watchlist="shown">
+      <aside id="watchlist-panel" class="watchlist" aria-labelledby="watchlist-title">
+        <header class="watchlist-header">
+          <h2 id="watchlist-title">自选标的</h2>
+          <button id="add-watchlist-symbol" class="button watchlist-add" type="button" aria-haspopup="dialog"><span aria-hidden="true">+</span>添加</button>
+        </header>
+        <div id="watchlist-markets" class="watchlist-markets" role="group" aria-label="筛选自选市场">
+          <button class="button" type="button" data-watchlist-market="all" aria-pressed="true">全部</button>
+          <button class="button" type="button" data-watchlist-market="HK" aria-pressed="false">港股</button>
+          <button class="button" type="button" data-watchlist-market="US" aria-pressed="false">美股</button>
+          <button class="button" type="button" data-watchlist-market="CN" aria-pressed="false">A 股</button>
+        </div>
+        <div class="watchlist-table">
+          <div class="watchlist-table-grid">
+            <div class="watchlist-columns" role="group" aria-label="自选排序">
+              <button type="button" data-watchlist-sort="symbol" aria-pressed="false">标的</button>
+            </div>
+            <ul id="watchlist-items" class="watchlist-items"></ul>
+            <p id="watchlist-empty" class="watchlist-empty" hidden>还没有标的。点「添加」搜索。</p>
+          </div>
+        </div>
+        <footer id="watchlist-status" class="watchlist-status" role="status"></footer>
+      </aside>
+      <section class="chart-card" aria-labelledby="dataset-title">
+        <header class="chart-header">
+          <div>
+            <div class="chart-title"><h1 id="dataset-title">模拟行情</h1><span id="chart-symbol-code" hidden></span><div id="primary-market-exchange-status" hidden></div><button id="open-symbol-profile" class="button subtle market-profile-launch" type="button" aria-haspopup="dialog" aria-controls="symbol-profile-panel" hidden>资料与估值</button><span id="sample-badge">演示数据</span><span id="study-chart-badge" hidden></span><span id="stored-run-badge" hidden>冻结快照</span></div>
+            <div id="instrument-quote" class="instrument-quote" aria-label="长桥报价" hidden><strong id="instrument-last"></strong><span id="instrument-currency"></span><span id="instrument-change"></span></div>
+            <p class="meta"><span id="dataset-details"></span> <span id="market-state" class="market-state" role="status"></span> <span id="chart-history-status" class="market-state" role="status"></span></p>
+            <p id="stored-run-context" class="meta" role="status" hidden></p>
+            <p id="research-report-page-status" class="meta" role="status" hidden></p>
+            <p id="chart-navigation-status" class="meta" role="status"></p>
+            <div id="market-setup-notice" class="market-setup-notice" aria-label="首次连接长桥" hidden>
+              <p class="meta">连接长桥，开始获取行情。</p>
+              <button id="connect-market-first-run" class="button primary" type="button">连接长桥</button>
+              <button id="dismiss-market-first-run" class="button subtle" type="button">稍后设置</button>
+            </div>
+          </div>
+          <div class="chart-actions">
+            <button id="leave-stored-run" class="button" type="button" hidden>返回工作图</button>
+            <button id="open-research-report" class="button subtle" type="button" aria-describedby="research-report-page-status" hidden>在浏览器打开报告</button>
+            <button id="open-run-comparison" class="button subtle" type="button" aria-haspopup="dialog" aria-controls="research-comparison-dialog" hidden>对照回测</button>
+            <button id="open-draft-observation" class="button subtle" type="button" aria-haspopup="dialog" aria-controls="research-observation-dialog" hidden>观察此修订</button>
+            <button id="leave-chart-history" class="button" type="button" hidden>返回实时</button>
+            <a id="jump-backtest" class="button subtle" href="#backtest" hidden>回测报告</a>
+            <button id="refresh-market" class="button subtle" type="button" hidden>同步行情</button>
+            <button id="reset-data" class="button subtle" type="button" hidden>切换演示</button>
+            <label class="sr-only" for="chart-style">主图类型</label>
+            <select id="chart-style"></select>
+            <button id="go-to-chart-date" class="button subtle" type="button" aria-haspopup="dialog" aria-keyshortcuts="Alt+G">跳到日期</button>
+            <button id="show-bar-replay" class="button subtle" type="button" aria-controls="replay-controls">K 线回放</button>
+            <button id="fit-chart" class="button subtle" type="button">全览</button>
+            <button id="open-chart-objects" class="button subtle" type="button">画线对象</button>
+            <button id="toggle-chart-data-window" class="button subtle" type="button">数据窗口</button>
+            <button id="toggle-chart-table" class="button subtle" type="button" aria-controls="primary-chart-table" aria-pressed="false">K 线表格</button>
+            <button id="open-chart-export" class="button subtle" type="button" aria-haspopup="dialog">导出图表</button>
+          </div>
+        </header>
+        <p id="data-error" class="data-error" role="alert" hidden></p>
+        <div class="price-strip" id="price-strip" aria-label="所选 K 线的价格" hidden></div>
+        <template id="primary-comparison-bar"></template>
+        <section id="replay-controls" aria-label="K 线回放" hidden></section>
+        <div id="workspace-charts" class="workspace-charts" data-chart-view="single">
+          <div class="chart-body">
+            <div id="chart-tools" class="chart-tools-host" aria-label="图表工具"></div>
+            <div id="chart" tabindex="0" aria-label="K 线、指标和回测成交图表"></div>
+            <div id="primary-chart-table" class="chart-table-overlay" hidden></div>
+          </div>
+          <div id="multi-chart" hidden></div>
+        </div>
+        <footer class="chart-footer">
+          <div id="market-session-strip" class="market-session-strip" hidden>
+            <label id="market-session-option" class="market-session-option" hidden><input id="market-extended-sessions" type="checkbox">显示夜盘、盘前和盘后</label>
+            <ul id="market-session-key" class="market-session-key" aria-label="时间轴交易时段" hidden>
+              <li data-session="overnight">夜盘</li><li data-session="pre">盘前</li><li data-session="regular">盘中</li><li data-session="post">盘后</li>
+            </ul>
+            <span id="market-session-candle" class="market-session-candle" hidden></span>
+          </div>
+          <div class="chart-ranges" aria-label="图表显示">
+            <div id="primary-chart-range"></div>
+            <button class="button subtle" type="button" data-range="30">近 30 根</button>
+            <button class="button subtle" type="button" data-range="120">近 120 根</button>
+            <button id="latest-chart" class="button subtle" type="button">最新</button>
+            <button id="price-scale-settings" class="button subtle" type="button">价格轴</button>
+            <button id="forward-history" class="button subtle" type="button" hidden>价格口径</button>
+            <button id="open-chart-display-settings" class="button subtle" type="button" data-chart-display-settings="0" aria-haspopup="dialog" aria-controls="chart-display-settings-dialog">图表设置</button>
+            <button id="open-primary-chart-links" class="button subtle" type="button" data-open-chart-links="0" aria-haspopup="dialog" aria-controls="chart-link-menu" hidden>标的与周期联动</button>
+            <button id="candle-details-display" class="button subtle" type="button" aria-controls="price-strip" aria-pressed="false">K 线详情</button>
+            <button id="trade-markers-display" class="button subtle" type="button" aria-pressed="false">成交标记</button>
+            <button id="toggle-primary-chart-focus" class="button subtle chart-focus-toggle" type="button" aria-controls="workspace-charts" aria-keyshortcuts="Alt+Enter" aria-pressed="false" hidden>放大图表</button>
+          </div>
+          <div id="chart-time-axes" class="chart-time-axes" role="group" aria-label="时间轴时区" hidden>
+            <label><input id="chart-time-local" type="checkbox" checked><span id="chart-time-local-label">交易所当地时间</span></label>
+            <label><input id="chart-time-beijing" type="checkbox">北京时间</label>
+          </div>
+          <span class="credit">Charting by <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a></span>
+        </footer>
+      </section>
+      <aside id="indicator-panel" class="sidebar" aria-label="指标、策略与脚本">
+        <div class="inspector-header">
+          <div class="script-sidebar-toolbar">
+            <h2>指标与策略</h2>
+            <div class="script-sidebar-actions">
+              <button id="import-tradingview-script" class="button" type="button" aria-haspopup="dialog">添加 TradingView 链接</button>
+            </div>
+          </div>
+          <label class="sr-only" for="preset-search">搜索脚本库</label>
+          <div class="script-search">
+            <input id="preset-search" type="search" placeholder="搜索名称或作者" autocomplete="off" />
+            <button id="clear-script-search" class="button subtle" type="button" aria-label="清除脚本搜索" hidden>×</button>
+          </div>
+          <div class="script-search-feedback">
+            <p id="preset-empty" class="meta script-search-empty" role="status" hidden>没有匹配的脚本。</p>
+            <button id="search-all-script-types" class="button subtle" type="button" hidden>搜索全部脚本</button>
+          </div>
+          <p id="script-import-result" class="script-library-status" role="status" tabindex="0" hidden></p>
+        </div>
+        <div class="side-section script-collections">
+          <details id="indicator-type-section" class="script-disclosure script-type-root" data-script-group="type" open>
+            <summary>指标</summary>
+            <div class="script-type-body">
+              <div class="script-type-actions"><button id="add-indicator" class="button subtle" type="button">新建指标</button></div>
+              <details id="active-indicator-section" class="script-disclosure" data-script-group="active" open>
+                <summary>图表指标</summary>
+                <div id="indicator-template-controls"></div>
+                <ul id="indicators" class="indicators"></ul>
+                <p class="script-empty">图表上还没有指标。</p>
+              </details>
+              <details id="favorite-indicator-section" class="script-disclosure" data-script-group="catalog" data-script-open-with-items>
+                <summary>收藏的指标</summary>
+                <ul id="favorite-indicators" class="indicators script-library-list"></ul>
+                <p class="script-empty">点击指标旁的星标添加收藏。</p>
+              </details>
+              <details id="library-indicator-section" class="script-disclosure" data-script-group="catalog" data-script-open-with-items>
+                <summary>指标库</summary>
+                <ul id="library-indicators" class="indicators script-library-list"></ul>
+                <p class="script-empty">库中还没有指标。</p>
+              </details>
+              <details id="preset-indicator-section" class="script-disclosure" data-script-group="catalog">
+                <summary>TradingView 指标</summary>
+                <div id="indicator-presets" class="preset-grid"></div>
+              </details>
+              <details id="builtin-indicator-section" class="script-disclosure" data-script-group="catalog">
+                <summary>工作台指标示例</summary>
+                <div id="builtin-indicator-presets" class="preset-grid"></div>
+              </details>
+            </div>
+          </details>
+          <details id="strategy-type-section" class="script-disclosure script-type-root script-strategies" data-script-group="type" open>
+            <summary>策略</summary>
+            <div class="script-type-body">
+              <div class="script-type-actions"><button id="add-strategy" class="button subtle" type="button">新建策略</button></div>
+              <details id="active-strategy-section" class="script-disclosure script-strategies" data-script-group="active" open>
+                <summary>图表策略</summary>
+                <ul id="strategies" class="indicators"></ul>
+                <p class="script-empty">图表上还没有策略。</p>
+              </details>
+              <details id="favorite-strategy-section" class="script-disclosure script-strategies" data-script-group="catalog" data-script-open-with-items>
+                <summary>收藏的策略</summary>
+                <ul id="favorite-strategies" class="indicators script-library-list"></ul>
+                <p class="script-empty">点击策略旁的星标添加收藏。</p>
+              </details>
+              <details id="library-strategy-section" class="script-disclosure script-strategies" data-script-group="catalog" data-script-open-with-items>
+                <summary>策略库</summary>
+                <ul id="library-strategies" class="indicators script-library-list"></ul>
+                <p class="script-empty">库中还没有策略。</p>
+              </details>
+              <details id="preset-strategy-section" class="script-disclosure script-strategies" data-script-group="catalog">
+                <summary>TradingView 策略</summary>
+                <div id="strategy-presets" class="preset-grid"></div>
+              </details>
+              <details id="builtin-strategy-section" class="script-disclosure script-strategies" data-script-group="catalog">
+                <summary>工作台策略示例</summary>
+                <div id="builtin-strategy-presets" class="preset-grid"></div>
+              </details>
+            </div>
+          </details>
+          <details id="library-pending-section" class="script-disclosure" data-script-group="catalog" hidden>
+            <summary>待补充源码</summary>
+            <ul id="library-pending" class="indicators script-library-list"></ul>
+          </details>
+        </div>
+      </aside>
+      <section class="workbench-dock" aria-label="研究面板">
+        <div class="dock-bar">
+          <button id="tab-pine" class="button subtle dock-tab" type="button" aria-controls="pine-panel" aria-expanded="false">Pine 编辑器</button>
+          <button id="tab-backtest" class="button subtle dock-tab" type="button" aria-controls="backtest-panel" aria-expanded="false">策略回测</button>
+          <p id="script-status" class="script-status" role="status" aria-live="polite"></p>
+          <button id="close-dock" class="button subtle" type="button" hidden>收起</button>
+        </div>
+        <section id="pine-panel" class="editor side-section dock-content" aria-labelledby="editor-title" hidden>
+          <div class="section-heading"><h2 id="editor-title">Pine 编辑器</h2><button id="load-pine" class="button subtle" type="button">打开 .pine</button></div>
+          <input id="pine-file" type="file" accept=".pine,.txt,text/plain" hidden />
+          <div class="field-row">
+            <label class="sr-only" for="script-name">名称</label><input id="script-name" placeholder="脚本名称" maxlength="240" />
+            <label class="sr-only" for="placement">显示位置</label>
+            <select id="placement"><option value="auto">随脚本</option><option value="main">主图</option><option value="pane">副图</option></select>
+          </div>
+          <span id="pine-source-label" class="sr-only">Pine 源码</span>
+          <div id="pine-source-editor" data-i18n-ignore></div>
+          <div class="editor-actions">
+            <label class="sr-only" for="example">示例脚本</label>
+            <select id="example"><option value="">载入示例…</option></select>
+            <button id="save-pine-to-library" class="button subtle" type="button">保存到脚本库</button>
+            <button id="run-script" class="button primary" type="button">运行并应用</button>
+            <button id="create-script-alert" class="button subtle" type="button" aria-haspopup="dialog" hidden>为此脚本创建提醒</button>
+          </div>
+          <details id="pine-inputs" class="pine-inputs" hidden>
+            <summary>脚本参数</summary>
+            <form id="pine-input-form">
+              <div id="pine-input-fields" class="pine-input-fields"></div>
+              <div class="input-actions">
+                <button id="pick-anchor" class="button subtle" type="button" hidden>在图上选锚点</button>
+                <button id="reset-inputs" class="button subtle" type="button">恢复默认</button>
+                <button id="apply-inputs" class="button" type="submit">应用参数</button>
+              </div>
+            </form>
+          </details>
+        </section>
+        <section id="backtest-panel" class="dock-content" aria-label="策略报告" hidden>
+          <div class="backtest-maximize-bar"><button id="maximize-backtest-workspace" class="button subtle" type="button" aria-controls="independent-backtest" hidden>⤢ 最大化回测</button></div>
+          <div id="research-controls"></div>
+          <div id="pine-results-view" role="tabpanel" aria-labelledby="research-tab-pine">
+          <div id="backtest-empty" class="empty-report">在右侧勾选一份策略，即可查看回测结果。</div>
+          <section id="backtest" class="backtest" aria-labelledby="backtest-title" hidden>
+        <header class="backtest-header">
+          <div><h2 id="backtest-title">策略回测</h2><p id="backtest-dataset" class="meta"></p></div>
+          <div class="backtest-actions">
+            <label class="sr-only" for="backtest-select">查看策略</label>
+            <select id="backtest-select"></select>
+            <button id="save-research-run" class="button" type="button" title="按当前已收盘 K 线与所选策略参数运行，并保存到本机历史回测" hidden>冻结并运行</button>
+          </div>
+        </header>
+        <p id="research-save-status" class="meta backtest-settings" role="status" hidden></p>
+        <dl id="backtest-metrics" class="backtest-metrics"></dl>
+        <p id="backtest-settings" class="meta backtest-settings"></p>
+        <p id="backtest-warning" class="backtest-warning" hidden></p>
+        <div class="backtest-heading">
+          <h3>账户净值</h3>
+          <span class="fill-legend"><i></i>箭头入场 <i></i>圆点退出</span>
+        </div>
+        <div id="equity-chart" class="equity-chart"></div>
+        <details class="backtest-trades" open>
+          <summary id="trade-summary">模拟成交</summary>
+          <div id="backtest-trade-table"></div>
+        </details>
+          </section>
+          </div>
+        </section>
+      </section>
+      <section id="side-backtest" class="side-backtest" aria-labelledby="side-backtest-title" hidden>
+        <header class="side-backtest-header">
+          <h2 id="side-backtest-title">策略回测</h2>
+          <button id="close-side-backtest" class="button subtle" type="button">收起</button>
+        </header>
+      </section>
+    </main>
+    <dialog id="symbol-dialog" aria-labelledby="symbol-dialog-title">
+      <header class="symbol-dialog-header">
+        <h2 id="symbol-dialog-title">标的搜索</h2>
+        <button id="close-symbol-dialog" class="button subtle symbol-close" type="button" aria-label="关闭搜索">×</button>
+      </header>
+      <form id="symbol-search-form" role="search" aria-label="标的搜索">
+        <label class="sr-only" for="symbol-query">标的名称或代码</label>
+        <div class="symbol-query-field"><span class="symbol-search-icon" aria-hidden="true"></span><input id="symbol-query" type="search" autocomplete="off" spellcheck="false" maxlength="60" placeholder="搜索名称或代码，例如 英伟达、700.HK" /></div>
+      </form>
+      <div id="symbol-markets" class="symbol-markets" role="group" aria-label="筛选市场">
+        <button class="button" type="button" data-symbol-market="all" aria-pressed="true">全部</button>
+        <button class="button" type="button" data-symbol-market="HK" aria-pressed="false">港股</button>
+        <button class="button" type="button" data-symbol-market="US" aria-pressed="false">美股</button>
+        <button class="button" type="button" data-symbol-market="CN" aria-pressed="false">A 股</button>
+        <button class="button" type="button" data-symbol-market="KR" aria-pressed="false">韩股</button>
+        <button class="button" type="button" data-symbol-market="JP" aria-pressed="false">日股</button>
+        <button class="button" type="button" data-symbol-market="SG" aria-pressed="false">新加坡</button>
+      </div>
+      <ul id="symbol-results" class="symbol-results" aria-label="标的搜索结果"></ul>
+      <p id="symbol-search-status" class="symbol-search-status" role="status"></p>
+    </dialog>
+    <dialog id="watchlist-group-dialog" class="watchlist-group-dialog" aria-labelledby="watchlist-group-title">
+      <header class="symbol-dialog-header">
+        <h2 id="watchlist-group-title">管理自选列表</h2>
+        <button class="button subtle symbol-close" type="button" aria-label="关闭自选管理">×</button>
+      </header>
+      <div class="watchlist-group-content">
+        <p class="watchlist-group-description"></p>
+        <div class="watchlist-group-menu">
+          <button class="button" type="button" data-group-action="create">新建列表</button>
+          <button class="button" type="button" data-group-action="rename">重命名</button>
+          <button class="button" type="button" data-group-action="duplicate">复制列表</button>
+          <button class="button" type="button" data-group-action="delete">删除列表</button>
+          <button class="button" type="button" data-section-action="create">新建分组</button>
+          <button class="button" type="button" data-watchlist-tool="import">导入自选</button>
+          <button class="button" type="button" data-watchlist-tool="export">导出自选</button>
+          <button class="button" type="button" data-watchlist-tool="columns">行情列</button>
+          <button class="button" type="button" data-watchlist-tool="alerts" hidden>为列表创建提醒</button>
+          <button class="button" type="button" data-manual-order hidden>恢复手动排序</button>
+        </div>
+        <div class="watchlist-group-menu watchlist-section-menu" hidden>
+          <button class="button" type="button" data-watchlist-tool="alerts" hidden>为分组创建提醒</button>
+          <button class="button" type="button" data-section-action="rename">重命名分组</button>
+          <button class="button" type="button" data-section-action="delete">删除分组</button>
+        </div>
+        <form class="watchlist-group-form" hidden>
+          <label class="watchlist-group-field" for="watchlist-group-name">
+            <span data-i18n>列表名称</span>
+            <input id="watchlist-group-name" type="text" maxlength="40" spellcheck="false" autocomplete="off">
+          </label>
+          <p class="watchlist-group-error" role="alert" hidden></p>
+          <div class="watchlist-group-actions">
+            <button class="button subtle" type="button" data-group-back>返回</button>
+            <button class="button primary" type="submit"></button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+    <dialog id="app-settings-dialog" aria-labelledby="app-settings-title">
+      <header class="settings-header">
+        <h2 id="app-settings-title">设置</h2>
+        <button id="close-app-settings" class="button subtle" type="button">关闭</button>
+      </header>
+      <div class="settings-body">
+        <div class="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+          <button type="button" id="settings-tab-language" role="tab" aria-controls="settings-language" aria-selected="true">常规</button>
+          <button type="button" id="settings-tab-appearance" role="tab" aria-controls="settings-appearance" aria-selected="false" tabindex="-1">外观</button>
+          <button type="button" id="settings-tab-charts" role="tab" aria-controls="settings-charts" aria-selected="false" tabindex="-1">图表与布局</button>
+          <button type="button" id="settings-tab-data" role="tab" aria-controls="settings-data" aria-selected="false" tabindex="-1">数据接入</button>
+          <button type="button" id="settings-tab-backtest" role="tab" aria-controls="settings-backtest" aria-selected="false" tabindex="-1">回测</button>
+          <button type="button" id="settings-tab-notifications" role="tab" aria-controls="settings-notifications" aria-selected="false" tabindex="-1">通知</button>
+          <button type="button" id="settings-tab-storage" role="tab" aria-controls="settings-storage" aria-selected="false" tabindex="-1">存储与集成</button>
+          <button type="button" id="settings-tab-agents" role="tab" aria-controls="settings-agents" aria-selected="false" tabindex="-1">Agent 接入</button>
+        </div>
+        <div id="settings-content" class="settings-content">
+          <section id="settings-language" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-language">
+            <div class="settings-field">
+              <label for="locale">界面语言</label>
+              <select id="locale">
+                <option value="system">跟随系统</option>
+                <option value="zh-CN" lang="zh-CN" data-i18n-ignore>简体中文</option>
+                <option value="zh-TW" lang="zh-TW" data-i18n-ignore>繁體中文</option>
+                <option value="ja" lang="ja" data-i18n-ignore>日本語</option>
+                <option value="ko" lang="ko" data-i18n-ignore>한국어</option>
+                <option value="en" lang="en" data-i18n-ignore>English</option>
+              </select>
+            </div>
+            <form id="startup-settings-form" class="settings-section">
+              <h3>启动工作区</h3>
+              <div class="settings-field"><label for="startup-mode">打开工作台时</label>
+                <select id="startup-mode" name="startup">
+                  <option value="last">恢复上次工作区</option><option value="layout">打开已保存布局</option>
+                  <option value="symbol">打开起始标的</option>
+                </select>
+              </div>
+              <div id="startup-layout-field" class="settings-field" hidden><label for="startup-layout">启动布局</label>
+                <select id="startup-layout" name="profileId"></select>
+              </div>
+              <div id="startup-symbol-field" class="settings-field" hidden><label for="startup-symbol">起始标的</label>
+                <input id="startup-symbol" name="symbol" class="settings-text" type="text" placeholder="AAPL.US" spellcheck="false" autocomplete="off" maxlength="26" />
+              </div>
+              <div class="settings-save-row"><p id="startup-settings-status" class="meta" role="status"></p><button type="submit" class="button primary">保存启动设置</button></div>
+            </form>
+          </section>
+          <section id="settings-appearance" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden>
+            <fieldset class="settings-fieldset">
+              <legend>界面风格</legend>
+              <div class="settings-options">
+                <label class="settings-option"><input type="radio" name="appearance-choice" value="system" /><span class="appearance-preview" aria-hidden="true"></span><span>跟随系统</span></label>
+                <label class="settings-option"><input type="radio" name="appearance-choice" value="light" /><span class="appearance-preview" aria-hidden="true"></span><span>浅色</span></label>
+                <label class="settings-option"><input type="radio" name="appearance-choice" value="dark" /><span class="appearance-preview" aria-hidden="true"></span><span>深色</span></label>
+              </div>
+            </fieldset>
+            <div class="settings-section">
+              <div class="settings-field"><label for="settings-density">界面密度</label>
+                <select id="settings-density"><option value="comfortable">标准</option><option value="compact">紧凑</option></select>
+              </div>
+              <div class="settings-field"><label for="settings-text-size">界面字号</label>
+                <select id="settings-text-size"><option value="normal">标准</option><option value="large">较大</option></select>
+              </div>
+              <div class="settings-field"><label for="settings-price-colors">涨跌配色</label>
+                <select id="settings-price-colors"><option value="green-up">绿涨红跌</option><option value="red-up">红涨绿跌</option></select>
+              </div>
+              <p id="appearance-settings-status" class="meta" role="status" hidden></p>
+            </div>
+          </section>
+          <section id="settings-charts" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-charts" hidden>
+            <form id="chart-default-settings">
+              <h3>新图表默认值</h3>
+              <div class="settings-rows">
+                <div class="settings-field"><label for="default-chart-period">默认周期</label><select id="default-chart-period" name="chartPeriod"></select></div>
+                <div class="settings-field"><label for="default-chart-style">默认主图样式</label><select id="default-chart-style" name="chartStyle"></select></div>
+                <div class="settings-field"><label for="default-chart-session">美股日内交易时段</label>
+                  <select id="default-chart-session" name="chartSession">
+                    <option value="remember">沿用当前设置</option><option value="intraday">仅盘中</option><option value="all">包含盘前、盘后和夜盘</option>
+                  </select>
+                </div>
+                <div class="settings-field"><label for="default-chart-clock">新工作图时间轴</label>
+                  <select id="default-chart-clock" name="chartClock">
+                    <option value="exchange">交易所当地时间</option><option value="beijing">北京时间</option><option value="both">同时显示两种时间</option>
+                  </select>
+                </div>
+              </div>
+              <p class="settings-description">命名布局保留保存时的图表配置，现有图表可在各自的图表设置中调整。</p>
+              <div class="settings-save-row"><p id="chart-default-settings-status" class="meta" role="status"></p><button type="submit" class="button primary">保存图表默认值</button></div>
+            </form>
+          </section>
+          <section id="settings-data" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-data" hidden>
+            <div class="settings-data-tabs" role="tablist" aria-label="数据来源">
+              <button id="settings-data-tab-online" class="button" type="button" role="tab" aria-controls="settings-data-online" aria-selected="true">在线数据接入</button>
+              <button id="settings-data-tab-local" class="button" type="button" role="tab" aria-controls="settings-data-local" aria-selected="false" tabindex="-1">本地数据接入</button>
+            </div>
+            <section id="settings-data-online" role="tabpanel" aria-labelledby="settings-data-tab-online" tabindex="0">
+              <div id="data-source-settings" class="data-source-setting" hidden>
+                <div>
+                  <h3>长桥 OpenAPI</h3>
+                  <p id="market-connection-status" class="meta" role="status">等待检查连接</p>
+                </div>
+                <div class="auth-actions">
+                  <button id="market-manual-connect" class="button subtle" type="button" aria-haspopup="dialog">使用已有 Client ID</button>
+                  <button id="authorize-market" class="button primary" type="button">连接长桥</button>
+                </div>
+              </div>
+              <p id="browser-data-source-note" class="settings-description">在桌面 App 连接长桥行情。</p>
+              <div id="settings-market-diagnostics" class="settings-section" hidden>
+                <div class="settings-section-heading"><h3>行情诊断</h3><button id="refresh-quote-diagnostics" type="button" class="button subtle">刷新</button></div>
+                <dl class="settings-facts">
+                  <div><dt>行情会话</dt><dd id="diagnostic-session"></dd></div>
+                  <div><dt>当前标的</dt><dd id="diagnostic-symbol"></dd></div>
+                  <div><dt>行情等级</dt><dd id="diagnostic-level" data-i18n-ignore></dd></div>
+                  <div><dt>当前图表来源</dt><dd id="diagnostic-source"></dd></div>
+                  <div><dt>报价延迟</dt><dd id="diagnostic-delay"></dd></div>
+                  <div><dt>最近成功同步</dt><dd id="diagnostic-sync"></dd></div>
+                  <div><dt>最近报价时间</dt><dd id="diagnostic-quote"></dd></div>
+                  <div><dt>最近一根 K 线时间</dt><dd id="diagnostic-bar"></dd></div>
+                </dl>
+                <h4>长桥返回的行情套餐</h4>
+                <ul id="diagnostic-packages" class="settings-quote-packages"></ul>
+                <p id="diagnostic-status" class="meta" role="status"></p>
+              </div>
+            </section>
+            <section id="settings-data-local" role="tabpanel" aria-labelledby="settings-data-tab-local" tabindex="0" hidden>
+              <p id="browser-local-data-source-note" class="settings-description">在桌面 App 接入本地 CSV 目录。</p>
+            </section>
+          </section>
+          <section id="settings-backtest" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-backtest" hidden>
+            <fieldset class="settings-fieldset">
+              <legend>回测面板位置</legend>
+              <div class="settings-options">
+                <label class="settings-option"><input type="radio" name="backtest-position" value="bottom" /><span class="position-preview" aria-hidden="true"></span><span>下方</span></label>
+                <label class="settings-option"><input type="radio" name="backtest-position" value="right" /><span class="position-preview" aria-hidden="true"></span><span>右侧</span></label>
+                <label class="settings-option"><input type="radio" name="backtest-position" value="left" /><span class="position-preview" aria-hidden="true"></span><span>左侧</span></label>
+              </div>
+            </fieldset>
+            <form id="backtest-defaults-form" class="settings-defaults">
+              <h3>回测默认参数</h3>
+              <div class="settings-field">
+                <label for="default-backtest-period">长桥样本周期</label>
+                <select id="default-backtest-period"><option value="">随所选图表</option></select>
+              </div>
+              <fieldset class="settings-fieldset">
+                <legend>Python 回测</legend>
+                <div class="settings-number-fields">
+                  <label>初始资金<input name="initial_capital" type="number" required /></label>
+                  <label>每次下单数量<input name="quantity" type="number" required /></label>
+                  <label>佣金 (%)<input name="commission_percent" type="number" required /></label>
+                </div>
+              </fieldset>
+              <p class="settings-description">默认值可在运行前调整，历史回测保留当次参数。</p>
+              <details class="settings-preset-fields">
+                <summary>Python 参数组</summary>
+                <div class="settings-field"><label for="backtest-preset">已保存参数组</label><select id="backtest-preset"></select></div>
+                <div class="settings-save-row"><button id="load-backtest-preset" type="button" class="button subtle">载入参数</button><button id="delete-backtest-preset" type="button" class="button subtle">删除参数组</button></div>
+                <div class="settings-field"><label for="backtest-preset-name">参数组名称</label><input id="backtest-preset-name" class="settings-text" maxlength="40" type="text" /></div>
+                <div class="settings-save-row"><button id="save-backtest-preset" type="button" class="button">保存为参数组</button></div>
+              </details>
+              <div class="settings-save-row">
+                <p id="backtest-defaults-status" class="meta" role="status"></p>
+                <button id="reset-backtest-defaults" type="button" class="button subtle">恢复默认</button>
+                <button type="submit" class="button primary">保存默认值</button>
+              </div>
+            </form>
+          </section>
+          <section id="settings-notifications" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-notifications" hidden>
+            <p id="settings-browser-notifications" class="settings-description">桌面 App 支持系统通知。</p>
+            <div id="settings-native-notifications" hidden>
+              <div class="settings-field"><label for="settings-alert-enabled">价格与自选系统通知</label><input id="settings-alert-enabled" type="checkbox" disabled /></div>
+              <form id="alert-delivery-form" class="settings-section">
+                <label class="settings-check"><input id="settings-alert-sound" type="checkbox" />播放通知声音</label>
+                <label class="settings-check"><input id="settings-quiet-hours" type="checkbox" />启用免打扰时间</label>
+                <div id="settings-quiet-range" class="settings-number-fields" hidden>
+                  <label>开始时间<input id="settings-quiet-from" type="time" value="22:00" /></label>
+                  <label>结束时间<input id="settings-quiet-until" type="time" value="07:00" /></label>
+                </div>
+                <p class="settings-description">免打扰期间仍记录触发结果。macOS 横幅权限由系统管理。</p>
+                <p id="settings-quiet-zone" class="meta"></p>
+                <div class="settings-save-row"><p id="settings-alert-status" class="meta" role="status"></p><button id="save-alert-delivery" type="submit" class="button primary" disabled>保存投递偏好</button></div>
+              </form>
+            </div>
+          </section>
+          <section id="settings-storage" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-storage" hidden>
+            <div id="settings-native-storage" hidden>
+              <div class="settings-section-heading"><h3>本机数据</h3><button id="refresh-storage-info" class="button subtle" type="button">刷新</button></div>
+              <dl class="settings-facts">
+                <div><dt>行情缓存</dt><dd id="storage-market-size"></dd></div>
+                <div><dt>脚本、笔记与提醒</dt><dd id="storage-user-size"></dd></div>
+                <div><dt>研究档案与样本</dt><dd id="storage-research-size"></dd></div>
+                <div><dt>本机研究服务</dt><dd id="storage-research-service"></dd></div>
+              </dl>
+              <p class="settings-description">客户端通过工作台的 MCP 访问样本和报告。</p>
+              <button id="open-workbench-data" type="button" class="button">打开应用数据目录</button>
+            </div>
+            <div class="settings-section settings-portable">
+              <h3>工作区备份</h3>
+              <p class="settings-description">备份界面与回测偏好、自选和命名布局。研究档案与长桥授权保存在本机各自的目录。</p>
+              <div class="settings-save-row">
+                <input id="workbench-backup-file" type="file" accept=".json,application/json" hidden />
+                <button id="choose-workbench-backup" type="button" class="button subtle">选择备份文件</button>
+                <button id="export-workbench-backup" type="button" class="button">导出工作区备份</button>
+              </div>
+              <div id="workbench-restore-preview" class="settings-restore-preview" hidden>
+                <p id="workbench-restore-summary"></p>
+                <p class="settings-description">请先保存正在编辑的内容。恢复后工作台会重新载入。</p>
+                <div class="settings-save-row"><button id="cancel-workbench-restore" class="button subtle" type="button">取消</button><button id="restore-workbench-backup" class="button primary" type="button">确认恢复备份</button></div>
+              </div>
+              <p id="workbench-storage-status" class="meta" role="status"></p>
+            </div>
+          </section>
+          <section id="settings-agents" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-agents" hidden>
+            <p id="agent-settings-browser-note" class="settings-description">请启动本机工作台以配置 Agent。</p>
+            <div id="agent-settings-desktop" class="settings-section" hidden>
+              <p class="settings-description">在终端运行安装命令，按输出注册 MCP，然后重启客户端。</p>
+              <div class="settings-field"><label for="agent-settings-host">客户端</label>
+                <select id="agent-settings-host"><option>Codex</option><option>Qoder</option></select>
+              </div>
+              <label for="agent-setup-command">Skill 安装命令</label>
+              <input id="agent-setup-command" readonly spellcheck="false" dir="ltr" />
+              <div class="settings-save-row"><button id="copy-agent-command" type="button" class="button subtle">复制安装命令</button></div>
+              <label><input id="agent-control-enabled" type="checkbox" /> 允许本机 Agent 操作图表和脚本库</label>
+              <p class="settings-description">控制许可仅在当前界面打开期间有效。MCP 研究工具可在界面关闭后使用。</p>
+              <p id="agent-settings-status" class="meta" role="status"></p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="market-auth-dialog" aria-labelledby="market-auth-title">
+      <form id="market-auth-form">
+        <h2 id="market-auth-title">连接长桥 OpenAPI</h2>
+        <label id="market-client-id-label" for="market-client-id" hidden>已有 OAuth Client ID（可选）</label><input id="market-client-id" type="password" autocomplete="off" spellcheck="false" hidden />
+        <p id="market-auth-status" class="meta" aria-live="polite"></p>
+        <div class="auth-actions"><button id="close-market-auth" class="button subtle" type="button">关闭</button><button id="submit-market-auth" class="button primary" type="submit">重试连接</button></div>
+      </form>
+    </dialog>
+    <dialog id="research-runs-dialog" aria-labelledby="research-runs-title">
+      <form id="research-runs-form">
+        <div class="section-heading">
+          <h2 id="research-runs-title">历史回测</h2>
+          <button id="close-research-runs" class="button subtle" type="button">关闭</button>
+        </div>
+        <label for="research-run-id">按运行 ID 打开</label>
+        <div class="research-run-lookup">
+          <input id="research-run-id" type="text" maxlength="128" placeholder="粘贴任意已保存的运行 ID" autocomplete="off" spellcheck="false" />
+          <button id="load-research-run" class="button primary" type="submit">打开运行</button>
+        </div>
+        <p id="research-runs-status" class="meta" role="status"></p>
+        <h3 id="recent-research-title">最近保存</h3>
+        <ul id="recent-research-runs" aria-labelledby="recent-research-title"></ul>
+      </form>
+    </dialog>
+    <script type="module" src="/src/bootstrap.ts"></script>
+  </body>
+</html>

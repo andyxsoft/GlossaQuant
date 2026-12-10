@@ -1,0 +1,124 @@
+.chart-tools {
+  position: relative;
+  min-width: 0;
+  z-index: 4;
+}
+.chart-tools-controls { display: flex; gap: 3px; align-items: center; }
+.chart-tools:not([data-orientation='horizontal']) .chart-tools-controls {
+  flex-direction: column;
+  padding: 7px 4px;
+}
+.chart-tool.button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 29px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+  border-color: transparent;
+  background: transparent;
+}
+.chart-tool.button:hover { color: var(--text); background: var(--control-hover); }
+.chart-tool.button:is([aria-pressed='true'], [data-active='true']) { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border); }
+.chart-tool.button:disabled { cursor: default; opacity: .38; background: transparent; }
+.chart-tool-glyph { display: inline-block; position: relative; width: 16px; height: 16px; font-size: 16px; line-height: 16px; }
+.chart-tool-magnet { font-size: 12px; font-weight: 650; }
+.chart-tool-glyph:is(.chart-tool-cursor, .chart-tool-horizontal, .chart-tool-trend)::before,
+.chart-tool-cursor::after, .chart-tool-trend::after {
+  position: absolute;
+  content: '';
+  background: currentColor;
+  border-radius: 2px;
+}
+.chart-tool-cursor::before, .chart-tool-horizontal::before { top: 7px; left: 1px; width: 14px; height: 1px; }
+.chart-tool-cursor::after { top: 1px; left: 7.5px; width: 1px; height: 14px; }
+.chart-tool-trend::before { top: 7px; left: 0; width: 16px; height: 1px; transform: rotate(-39deg); }
+.chart-tool-trend::after { width: 3px; height: 3px; bottom: 3px; left: 1px; box-shadow: 11px -9px 0 currentColor; }
+.chart-tool-ray::before { content: ''; position: absolute; inset: 7px 1px auto 4px; height: 1px; background: currentColor; }
+.chart-tool-ray::after { content: ''; position: absolute; left: 1px; top: 5.5px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.chart-tool-vertical::before { content: ''; position: absolute; inset: 1px auto 1px 7.5px; width: 1px; border-radius: 2px; background: currentColor; }
+.chart-tool-anchored-vwap::before {
+  content: '';
+  position: absolute;
+  inset: 2px 0 2px 2px;
+  background: currentColor;
+  clip-path: polygon(0 81%, 36% 35%, 65% 51%, 93% 9%, 100% 18%, 68% 65%, 37% 49%, 6% 92%);
+}
+.chart-tool-anchored-vwap::after {
+  content: '';
+  position: absolute;
+  inset: auto auto 1px 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.chart-tool-rectangle::before { content: ''; position: absolute; inset: 2px 1px; border: 1px solid currentColor; border-radius: 1px; }
+.chart-tool-fib::before { content: ''; position: absolute; inset: 2px 1px auto 1px; height: 1px; background: currentColor; box-shadow: 0 4px currentColor, 0 8px currentColor, 0 12px currentColor; }
+.chart-tool-channel::before { content: ''; position: absolute; inset: 4px 1px; border-block: 1px solid currentColor; transform: rotate(-25deg); }
+.chart-tool-fib-extension::before { content: ''; position: absolute; left: 2px; right: 1px; top: 3px; height: 1px; background: currentColor; box-shadow: 0 4px currentColor, 0 8px currentColor; }
+.chart-tool-fib-extension::after { content: ''; position: absolute; top: 3px; bottom: 2px; left: 2px; border-inline-start: 1px dashed currentColor; }
+.chart-tool-text { font-size: 14px; font-weight: 650; }
+.chart-tool-range::before { content: ''; position: absolute; inset: 1px 4px; border-block: 1px solid currentColor; }
+.chart-tool-range::after { content: ''; position: absolute; inset: 2px auto 2px 7.5px; width: 1px; background: currentColor; }
+.chart-tool-date-range::before { content: ''; position: absolute; inset: 4px 1px; border-inline: 1px solid currentColor; }
+.chart-tool-date-range::after { content: ''; position: absolute; inset: 7.5px 2px auto; height: 1px; background: currentColor; }
+.chart-tool-date-price-range::before { content: ''; position: absolute; inset: 2px 1px; border: 1px solid currentColor; border-radius: 1px; }
+.chart-tool-date-price-range::after { content: ''; position: absolute; left: 4px; top: 7px; width: 8px; height: 1px; background: currentColor; transform: rotate(-34deg); }
+.chart-tool-hide::before { content: ''; position: absolute; inset: 2px; border: 1px solid currentColor; border-radius: 75% 10%; transform: rotate(45deg); }
+.chart-tool-hide::after { content: ''; position: absolute; left: 6px; top: 6px; width: 4px; height: 4px; border: 1px solid currentColor; border-radius: 50%; }
+.chart-tool[aria-pressed='true'] .chart-tool-hide::after { left: 7.5px; top: 0; width: 1px; height: 16px; border: 0; border-radius: 0; background: currentColor; transform: rotate(45deg); }
+.chart-tool-lock::before { content: ''; position: absolute; inset: 1px 5px auto; height: 7px; border: 1px solid currentColor; border-radius: 4px 4px 0 0; }
+.chart-tool-lock::after { content: ''; position: absolute; inset: 7px 3px 1px; border: 1px solid currentColor; border-radius: 2px; background: var(--surface); }
+.chart-tool[aria-pressed='true'] .chart-tool-lock::after { background: var(--accent-soft); }
+.chart-drawing-menu {
+  position: absolute;
+  z-index: 3;
+  top: 100px;
+  left: calc(100% + 5px);
+  display: grid;
+  gap: 2px;
+  min-width: 168px;
+  max-width: min(240px, 68vw);
+  max-height: min(244px, 36dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: 0 5px 18px rgb(0 0 0 / .14);
+}
+.chart-drawing-menu .chart-tool.button {
+  width: auto;
+  display: flex;
+  gap: 8px;
+  padding-inline: 5px 6px;
+  text-align: start;
+  white-space: normal;
+}
+.chart-drawing-menu .chart-tool-glyph { flex: none; }
+.chart-tool-name { color: var(--text); }
+[data-orientation='horizontal'] .chart-drawing-menu { top: calc(100% + 4px); left: 110px; }
+.chart-tools-status {
+  position: absolute;
+  z-index: 2;
+  left: calc(100% + 6px);
+  top: 34px;
+  box-shadow: 0 3px 12px rgb(0 0 0 / .12);
+  padding: 3px 7px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  width: max-content;
+  max-width: min(250px, 66vw);
+  white-space: normal;
+  pointer-events: none;
+}
+[data-orientation='horizontal'].chart-tools .chart-tools-status { position: static; width: auto; margin-inline-start: 3px; box-shadow: none; }
+[data-orientation='horizontal'].chart-tools { display: flex; align-items: center; }
+[data-drawing-drag], [data-drawing-drag] canvas { cursor: grabbing !important; }

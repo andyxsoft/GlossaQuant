@@ -1,0 +1,721 @@
+import type { Dataset } from './data';
+import { backtestDefaults } from './backtest-defaults';
+import { createBacktestCsvImport } from './backtest-csv-import';
+import { createBacktestWorkspaceReport } from './backtest-workspace-report';
+import { desktopBridge, invokeResearch, marketPeriodLabel, marketPeriods, marketSelection } from './market-feed';
+import type { MarketSelection } from './market-feed';
+import { prepareResearchHistory, readPreparedResearchSample, researchMarketArgs } from './research-coverage';
+import { loadResearchSample, sampleBounds, sampleDate } from './research-sample';
+import type { ResearchSample } from './research-sample';
+import type { StoredRun } from './research-workspace';
+import { createPineEditor } from './pine-editor';
+import { createParameterField } from './parameters';
+import { inspectPineStrategy, maxScriptSize } from './pine';
+import type { PineInputValue } from './pine';
+import { parsePineTradeProperties } from './pine-trade-properties';
+import { getLocale, onLocaleChange, t, translateChrome } from './i18n';
+import './backtest-workspace.css';
+
+const starter = `//@version=6
+strategy("我的策略", overlay = true, initial_capital = 10000)
+
+fast = ta.sma(close, input.int(3, "快线周期", minval = 2))
+slow = ta.sma(close, input.int(7, "慢线周期", minval = 3))
+direction = input.string("仅做多", "交易方向", options = ["仅做多", "仅做空", "双向"])
+crossUp = ta.crossover(fast, slow)
+crossDown = ta.crossunder(fast, slow)
+
+if barstate.isconfirmed
+    if crossUp
+        if direction == "仅做空"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if crossDown
+        if direction == "仅做多"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+`;
+
+type Inputs = Record<string, PineInputValue>;
+export interface WorkspaceStrategy { id: string; name: string; source: string; parameters?: Inputs; builtin?: boolean }
+export interface WorkspaceChartContext {
+  id: string;
+  label: string;
+  dataset: Dataset;
+  market?: MarketSelection;
+  csvId?: string;
+  strategy?: WorkspaceStrategy;
+  preview?: StoredRun;
+  sample?: ResearchSample;
+  tickSize?: number;
+}
+
+interface DraftSummary { draft_id: string; revision: number; name: string }
+interface DraftRevision extends DraftSummary { source: string; parameters: Inputs }
+export interface CsvWorkspaceDataset {
+  dataset_id: string;
+  label: string;
+  symbol?: string | null;
+  period: string;
+  bars: number;
+  first_bar: string;
+  last_bar: string;
+  csv?: { file_name?: string; tick_size?: number };
+}
+
+const pythonStrategies = [
+  { id: 'sma-cross', name: 'Python · SMA 交叉' }, { id: 'ema-cross', name: 'Python · EMA 交叉' },
+] as const;
+const reportOrigin = (record: StoredRun) => !record.id.startsWith('preview:');
+const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+export function createIndependentBacktest(options: {
+  chart: HTMLElement;
+  capture(): WorkspaceChartContext;
+  strategies(): WorkspaceStrategy[];
+}) {
+  const root = document.createElement('main');
+  root.className = 'independent-backtest';
+  root.id = 'independent-backtest';
+  root.hidden = true;
+  root.innerHTML = `
+    <header class="independent-backtest-header">
+      <div><button type="button" class="button subtle" data-btw="return">← 返回图表</button><h1 data-i18n>策略回测</h1></div>
+      <div><button type="button" class="button" data-btw="history">历史回测</button><button type="button" class="button" data-btw="new">新建回测</button><button type="button" class="button primary" data-btw="run">运行回测</button></div>
+    </header>
+    <p class="meta" data-btw="status" role="status" hidden></p>
+    <p class="meta" data-btw="stale" role="status" hidden>配置已修改 · 当前显示原报告</p>
+    <div class="independent-backtest-columns">
+      <form data-btw="setup" class="independent-backtest-setup">
+        <header><h2 data-i18n>实验配置</h2><button type="button" class="button subtle" data-btw="collapse">收起配置</button></header>
+        <fieldset data-btw="settings">
+          <label>数据来源<select data-btw="source"><option value="chart">当前图表</option><option value="market">长桥历史行情</option><option value="csv">本地 CSV</option></select></label>
+          <p data-btw="chart-label" class="meta"></p>
+          <div class="independent-backtest-fields" data-btw="market-fields" hidden>
+            <label>证券代码<input data-btw="symbol" placeholder="AAPL.US" maxlength="32" spellcheck="false"></label>
+            <label>行情周期<select data-btw="period"></select></label>
+          </div>
+          <div data-btw="csv-fields" hidden>
+            <label>筛选标的<input data-btw="csv-filter" type="search" placeholder="AAPL.US"></label>
+            <label>已导入的标的<select data-btw="csv"></select></label><p class="meta" data-btw="csv-summary"></p>
+            <button type="button" class="button" data-btw="import">批量导入 CSV…</button>
+            <button type="button" class="button subtle" data-btw="guide">CSV 格式说明</button>
+          </div>
+          <div class="independent-backtest-fields"><label>起始日期<input type="date" data-btw="from"></label><label>结束日期<input type="date" data-btw="through"></label></div>
+          <hr>
+          <label>策略<select data-btw="strategy"></select></label>
+          <label data-btw="revision-field" hidden>草稿修订<select data-btw="revision"></select></label>
+          <div class="independent-backtest-actions"><button type="button" class="button" data-btw="new-strategy">新建 Pine…</button><button type="button" class="button subtle" data-btw="edit-strategy">复制并编辑</button></div>
+          <details open><summary>策略参数</summary><div class="independent-backtest-fields" data-btw="inputs"></div><p class="meta" data-btw="input-status" role="status"></p></details>
+          <details><summary>交易参数</summary>
+            <label data-btw="mode-field">取值方式<select data-btw="mode"><option value="script">跟随脚本</option><option value="override">覆盖本次回测</option></select></label>
+            <div class="independent-backtest-fields" data-btw="trade-controls">
+              <label>初始资金<input name="capital" type="number" min="0.01" max="10000000000" step="any"></label>
+              <label>下单规模<input name="quantity" type="number" min="0.00000001" max="10000000000" step="any"></label>
+              <label>数量类型<select name="quantity-type"><option value="fixed">固定数量</option><option value="cash">固定金额</option><option value="percent_of_equity">权益百分比</option></select></label>
+              <label>手续费类型<select name="commission-type"><option value="percent">成交金额百分比</option><option value="cash_per_order">每单固定</option><option value="cash_per_contract">每单位固定</option></select></label>
+              <label><span data-btw="fee-label">手续费 (%)</span><input name="commission" type="number" min="0" step="any"></label>
+              <label>滑点 (tick)<input name="slippage" type="number" min="0" step="1"></label>
+              <label>模拟最小变动价位<input name="tick" type="number" min="0.000000000001" step="any"></label>
+            </div><p class="meta" data-btw="trade-note"></p>
+          </details>
+        </fieldset>
+      </form>
+      <section class="independent-backtest-content" aria-label="回测详情">
+        <div class="independent-backtest-actions"><button type="button" class="button" data-btw="expand" hidden>展开配置</button><button type="button" class="button" data-btw="rerun" hidden>按原设置复跑</button><button type="button" class="button subtle" data-btw="browser" hidden>在浏览器打开报告</button></div>
+        <section class="independent-backtest-editor" data-btw="editor" aria-label="策略编辑器" hidden>
+          <header><h2 data-i18n>策略编辑器</h2><button type="button" class="button subtle" data-btw="close-editor">返回报告</button></header>
+          <label>策略名称<input data-btw="draft-name" maxlength="80"></label>
+          <div class="independent-backtest-actions"><span id="independent-pine-label" data-i18n>Pine 源码</span><button type="button" class="button subtle" data-btw="open-pine">打开 .pine</button><input type="file" data-btw="pine-file" accept=".pine,.txt,text/plain" hidden></div>
+          <div data-btw="editor-host" data-i18n-ignore></div>
+          <p class="meta" id="independent-pine-status" role="status"></p>
+          <div class="independent-backtest-actions"><button type="button" class="button" data-btw="save-draft">保存草稿</button><button type="button" class="button primary" data-btw="run-draft">保存并回测</button></div>
+        </section>
+        <div data-btw="report"></div>
+      </section>
+    </div>
+    <dialog data-btw="history-dialog" aria-labelledby="independent-history-title">
+      <header><h2 id="independent-history-title" data-i18n>历史回测</h2><button type="button" class="button" data-btw="close-history">关闭</button></header>
+      <form data-btw="history-form"><label>运行 ID<input data-btw="history-id" maxlength="128" required></label><button class="button primary" type="submit">打开</button></form>
+      <p class="meta" data-btw="history-status" role="status"></p><ul data-btw="history-list"></ul>
+      <div class="independent-backtest-actions"><button type="button" class="button" data-btw="prev-history">上一页</button><button type="button" class="button" data-btw="next-history">下一页</button></div>
+    </dialog>`;
+  options.chart.after(root);
+  const find = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-btw="${name}"]`)!;
+  const button = (name: string) => find<HTMLButtonElement>(name);
+  const select = (name: string) => find<HTMLSelectElement>(name);
+  const field = (name: string) => find<HTMLInputElement>(name);
+  const setup = find<HTMLFormElement>('setup');
+  const source = select('source');
+  const picker = select('strategy');
+  const csvPicker = select('csv');
+  const draftRevision = select('revision');
+  const mode = select('mode');
+  const phase = find('status');
+  const report = createBacktestWorkspaceReport(find('report'));
+  const historyDialog = find<HTMLDialogElement>('history-dialog');
+  const editorStatus = root.querySelector<HTMLElement>('#independent-pine-status')!;
+  const control = (name: string) => setup.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
+  const numberValue = (name: string) => (control(name) as HTMLInputElement).valueAsNumber;
+  const knownStrategies = new Map<string, WorkspaceStrategy>();
+  let dataSets: CsvWorkspaceDataset[] = [];
+  let context: WorkspaceChartContext;
+  let run: StoredRun | undefined;
+  let activeDraft: DraftRevision | undefined;
+  let draftHead: number | undefined;
+  let editorDraft: DraftRevision | undefined;
+  let inputControls: ReturnType<typeof createParameterField>[] = [];
+  let inspection: Awaited<ReturnType<typeof inspectPineStrategy>> | undefined;
+  let inputError: unknown;
+  let inspectToken = 0;
+  let draftToken = 0;
+  let draftListToken = 0;
+  let catalogToken = 0;
+  let historyToken = 0;
+  let historyOffset = 0;
+  let busy = false;
+  let selecting = false;
+  let changed = false;
+  let initialized = false;
+  let opener: HTMLElement | undefined;
+  let editor: ReturnType<typeof createPineEditor> | undefined;
+  let loadedSource = '';
+  let inspectPending: Promise<void> = Promise.resolve();
+  let lastImportedId = '';
+
+  const importer = createBacktestCsvImport(root, async (sample) => {
+    const item = await invokeResearch<CsvWorkspaceDataset>('import_csv_dataset', { ...sample });
+    lastImportedId = item.dataset_id;
+  }, { async onComplete(imported) {
+    if (!imported) return;
+    field('csv-filter').value = '';
+    setSource('csv');
+    await refreshCsv(lastImportedId);
+    setCsvRange();
+    markChanged();
+  } });
+
+  const markets = Object.keys(marketPeriods) as Array<keyof typeof marketPeriods>;
+  const fillPeriods = () => {
+    const current = select('period').value;
+    const periods = context?.market && !markets.includes(context.market.period as keyof typeof marketPeriods)
+      ? [...markets, context.market.period] : markets;
+    select('period').replaceChildren(...periods.map(value => new Option(t(marketPeriodLabel(value)), value)));
+    select('period').value = periods.some(value => value === current) ? current : context?.market?.period ?? '1D';
+  };
+  fillPeriods();
+
+  function showMessage(message: string, error = false) {
+    phase.textContent = message;
+    phase.dataset.error = String(error);
+    phase.hidden = !message;
+  }
+
+  function markChanged() {
+    changed = true;
+    find('stale').hidden = !run || !find('editor').hidden;
+  }
+
+  function updateAvailability() {
+    find<HTMLFieldSetElement>('settings').disabled = busy;
+    button('run').disabled = !desktopBridge || busy || selecting;
+    button('history').disabled = !desktopBridge || busy;
+    button('new').disabled = busy;
+    button('import').disabled = !desktopBridge || busy;
+    button('new-strategy').disabled = !desktopBridge || busy;
+    button('save-draft').disabled = !desktopBridge || busy;
+    button('run-draft').disabled = !desktopBridge || busy;
+    button('open-pine').disabled = busy;
+    field('draft-name').disabled = busy;
+    editor?.setReadOnly(busy);
+    button('rerun').hidden = !run || !reportOrigin(run) || !find('editor').hidden;
+    button('rerun').disabled = busy || !desktopBridge;
+    button('browser').hidden = button('rerun').hidden;
+    button('browser').disabled = busy || !desktopBridge;
+  }
+
+  async function work(action: () => Promise<void>) {
+    if (busy || !desktopBridge) return;
+    busy = true;
+    updateAvailability();
+    try { await action(); }
+    catch (error) { showMessage(reason(error), true); }
+    finally { busy = false; updateAvailability(); }
+  }
+
+  function setRun(record?: StoredRun) {
+    run = record;
+    changed = false;
+    find('stale').hidden = true;
+    report.set(record);
+    updateAvailability();
+  }
+
+  function setSource(kind: 'chart' | 'market' | 'csv') {
+    source.value = kind;
+    find('market-fields').hidden = kind !== 'market';
+    find('csv-fields').hidden = kind !== 'csv';
+    find('chart-label').hidden = kind !== 'chart';
+    find('chart-label').textContent = context?.label ?? '';
+  }
+
+  function setRange(first?: string, last?: string) {
+    field('from').value = first?.slice(0, 10) ?? '';
+    field('through').value = last?.slice(0, 10) ?? '';
+  }
+
+  function setCsvRange() {
+    const selected = dataSets.find(item => item.dataset_id === csvPicker.value);
+    find('csv-summary').textContent = selected ? `${selected.first_bar.slice(0, 10)} — ${selected.last_bar.slice(0, 10)} · ${selected.bars} ${t('根 K 线')}` : '';
+    if (selected) setRange(selected.first_bar, selected.last_bar);
+    const tick = selected?.csv?.tick_size;
+    (control('tick') as HTMLInputElement).placeholder = tick === undefined ? '' : String(tick);
+  }
+
+  function showCsvChoices(preferred: string) {
+    const query = field('csv-filter').value.trim().toUpperCase();
+    const records = query ? dataSets.filter(item => `${item.symbol ?? ''} ${item.label} ${item.period}`.toUpperCase().includes(query)) : dataSets;
+    csvPicker.replaceChildren(new Option(t('选择本地数据'), ''), ...records.map(item => new Option(
+      `${item.symbol ?? item.label} · ${item.period} · ${item.first_bar.slice(0, 10)} — ${item.last_bar.slice(0, 10)}`, item.dataset_id)));
+    csvPicker.value = records.some(item => item.dataset_id === preferred) ? preferred : records[0]?.dataset_id ?? '';
+    if (source.value === 'csv' && (csvPicker.value !== preferred || !find('csv-summary').textContent)) setCsvRange();
+  }
+
+  async function refreshCsv(preferred = csvPicker.value) {
+    if (!desktopBridge) return;
+    const token = ++catalogToken;
+    const records: CsvWorkspaceDataset[] = [];
+    for (let offset = 0; ;) {
+      const page = await invokeResearch<{ datasets: CsvWorkspaceDataset[]; total: number }>('list_csv_datasets', { limit: 100, offset });
+      if (token !== catalogToken) return;
+      records.push(...page.datasets);
+      offset += page.datasets.length;
+      if (!page.datasets.length || offset >= page.total) break;
+    }
+    dataSets = records;
+    showCsvChoices(preferred);
+  }
+
+  function strategyOptionGroup(title: string, entries: { id: string; name: string }[]) {
+    const group = document.createElement('optgroup');
+    group.label = t(title);
+    for (const entry of entries) {
+      const option = new Option(entry.name, entry.id);
+      option.dataset.i18nIgnore = '';
+      group.append(option);
+    }
+    return group;
+  }
+
+  async function refreshStrategies(preferred = picker.value) {
+    const token = ++draftListToken;
+    const entries = options.strategies();
+    if (context?.strategy) entries.unshift(context.strategy);
+    let drafts: DraftSummary[] = [];
+    if (desktopBridge) {
+      do {
+        const page = await invokeResearch<{ drafts: DraftSummary[]; total: number }>('list_drafts', { limit: 100, offset: drafts.length });
+        if (token !== draftListToken) return;
+        drafts.push(...page.drafts);
+        if (drafts.length >= page.total || !page.drafts.length) break;
+      } while (true);
+    }
+    knownStrategies.clear();
+    for (const entry of entries) if (!knownStrategies.has(entry.id)) knownStrategies.set(entry.id, entry);
+    picker.replaceChildren(
+      strategyOptionGroup('内置策略', [...knownStrategies.values()].filter(item => item.builtin)),
+      strategyOptionGroup('个人策略', [...knownStrategies.values()].filter(item => !item.builtin)),
+      strategyOptionGroup('我的草稿', drafts.map(item => ({ id: item.draft_id, name: `${item.name} · r${item.revision}` }))),
+      strategyOptionGroup('Python 模板', [...pythonStrategies]),
+    );
+    if (Array.from(picker.options).some(item => item.value === preferred)) picker.value = preferred;
+    else if (context?.strategy && knownStrategies.has(context.strategy.id)) picker.value = context.strategy.id;
+    else picker.value = Array.from(picker.options)[0]?.value ?? '';
+  }
+
+  function showInputs(parameters: Inputs = {}) {
+    inputControls = (inspection?.inputs ?? []).map(input => {
+      const item = createParameterField(input, true);
+      if (Object.hasOwn(parameters, input.id)) item.write(parameters[input.id]);
+      return item;
+    });
+    find('inputs').replaceChildren(...inputControls.map(item => item.row));
+    if (isPython()) {
+      for (const [name, label, value] of [['fast', '快线周期', '12'], ['slow', '慢线周期', '26']]) {
+        const wrapper = document.createElement('label');
+        const input = document.createElement('input');
+        input.name = name; input.type = 'number'; input.min = '2'; input.max = '500'; input.step = '1'; input.value = value;
+        wrapper.append(t(label), input);
+        find('inputs').append(wrapper);
+      }
+    }
+  }
+
+  function isPython() { return pythonStrategies.some(item => item.id === picker.value); }
+
+  function showTrading(reset: boolean) {
+    const python = isPython();
+    const props = inspection?.tradeProperties;
+    const locked = !python && mode.value !== 'override';
+    find('mode-field').hidden = python;
+    for (const name of ['capital', 'quantity', 'quantity-type', 'commission-type', 'commission', 'slippage']) {
+      control(name).disabled = locked || (python && ['quantity-type', 'commission-type', 'slippage'].includes(name));
+    }
+    control('tick').disabled = python;
+    if (reset) {
+      const defaults = backtestDefaults().python;
+      control('capital').value = String(python ? defaults.initial_capital : props?.initial_capital ?? '');
+      control('quantity').value = String(python ? defaults.quantity : props?.default_qty_value ?? '');
+      control('quantity-type').value = props?.default_qty_type ?? 'fixed';
+      control('commission-type').value = props?.commission_type ?? 'percent';
+      control('commission').value = String(python ? defaults.commission_percent : props?.commission_value ?? '');
+      control('slippage').value = String(props?.slippage ?? '');
+    }
+    (control('quantity') as HTMLInputElement).step = python ? '1' : 'any';
+    const feeLabel = { percent: '手续费 (%)', cash_per_order: '手续费（每单）', cash_per_contract: '手续费（每单位）' };
+    find('fee-label').textContent = t(feeLabel[control('commission-type').value as keyof typeof feeLabel] ?? '手续费');
+    find('trade-note').textContent = python ? t('模板固定做多、下一根开盘撮合、零滑点。') : [
+      inspection?.currency, inspection?.processOrdersOnClose === undefined ? undefined : t(inspection.processOrdersOnClose ? '收盘撮合' : '下一根开盘撮合'),
+      t('脚本指定的委托数量优先。留空的交易属性沿用脚本。'),
+    ].filter(Boolean).join(' · ');
+  }
+
+  async function inspect(script: WorkspaceStrategy | DraftRevision | undefined) {
+    const token = ++inspectToken;
+    inspection = undefined;
+    inputError = undefined;
+    showInputs();
+    showTrading(true);
+    if (!script) {
+      find('input-status').textContent = isPython() ? '' : t('请选择策略或新建 Pine 草稿。');
+      return;
+    }
+    find('input-status').textContent = t('正在读取策略参数…');
+    try {
+      const view = await inspectPineStrategy(script.source);
+      if (token !== inspectToken) return;
+      inspection = view;
+      showInputs(script.parameters);
+      showTrading(true);
+      find('input-status').textContent = inputControls.length ? '' : t('此脚本没有可调策略参数。');
+    } catch (error) {
+      if (token !== inspectToken) return;
+      inputError = error;
+      find('input-status').textContent = reason(error);
+    }
+  }
+
+  async function chooseStrategy(revision?: number) {
+    const token = ++draftToken;
+    const id = picker.value;
+    activeDraft = undefined;
+    draftHead = undefined;
+    draftRevision.parentElement!.hidden = !id.startsWith('draft_');
+    button('edit-strategy').hidden = isPython() || !id;
+    button('edit-strategy').textContent = t(id.startsWith('draft_') ? '编辑草稿' : '复制并编辑');
+    selecting = true;
+    updateAvailability();
+    try {
+      if (id.startsWith('draft_')) {
+        const draft = await invokeResearch<DraftRevision>('get_draft', { draft_id: id, ...(revision ? { revision } : {}) });
+        const { revisions } = await invokeResearch<{ revisions: DraftSummary[] }>('list_draft_revisions', { draft_id: id, limit: 100 });
+        if (token !== draftToken) return;
+        activeDraft = draft;
+        const numbers = new Set([draft.revision, ...revisions.map(item => item.revision)]);
+        const sorted = [...numbers].sort((a, b) => b - a);
+        draftHead = sorted[0];
+        draftRevision.replaceChildren(...sorted.map(value => new Option(`r${value}`, String(value))));
+        draftRevision.value = String(draft.revision);
+        if (draft.revision !== draftHead) button('edit-strategy').textContent = t('复制并编辑');
+      }
+      inspectPending = inspect(activeDraft ?? knownStrategies.get(id));
+      await inspectPending;
+    } catch (error) {
+      if (token === draftToken) { inputError = error; showMessage(reason(error), true); }
+    } finally {
+      if (token === draftToken) { selecting = false; updateAvailability(); }
+    }
+  }
+
+  function snapshotInputs(): Inputs {
+    return Object.fromEntries(inputControls.map(item => {
+      const value = item.read();
+      if (value === undefined || !item.control.reportValidity()) throw new Error(`${t('策略参数无效')} · ${item.input.title}`);
+      return [item.input.id, value];
+    }));
+  }
+
+  async function freeze() {
+    const dates = { from: field('from').value, through: field('through').value };
+    const bounds = sampleBounds(dates);
+    if (source.value === 'csv') {
+      if (!csvPicker.value) throw new Error(t('请选择已导入的 CSV 数据。'));
+      return invokeResearch<{ snapshot_id: string }>('freeze_csv_dataset', { dataset_id: csvPicker.value, ...bounds });
+    }
+    const market = source.value === 'market' ? marketSelection(field('symbol').value, select('period').value,
+      field('symbol').value.trim().toUpperCase() === context.market?.symbol ? context.market.tradeSessions : undefined) : context.market;
+    if (market && (source.value === 'market' || !context.dataset.priceBasis)) {
+      if (!dates.from || !dates.through) throw new Error(t('请选择回测起止日期。'));
+      const query = { selection: market, ...dates };
+      showMessage(t('正在检查缓存并补齐历史行情…'));
+      const coverage = await prepareResearchHistory(query);
+      if (coverage.warning) showMessage(coverage.warning);
+      const prepared = await readPreparedResearchSample(query);
+      return invokeResearch<{ snapshot_id: string }>('freeze_current', { ...prepared });
+    }
+    const dataset = await loadResearchSample(context.dataset, undefined, { ...dates, period: '' });
+    return invokeResearch<{ snapshot_id: string }>('freeze_current', {
+      dataset, ...bounds, ...(market && dataset.priceBasis === 'forward' ? { market: researchMarketArgs(market), origin: 'forward' } : {}),
+    });
+  }
+
+  function tradeProperties() {
+    if (mode.value !== 'override') return undefined;
+    const numeric = (name: string) => {
+      const input = control(name) as HTMLInputElement;
+      if (!input.reportValidity()) throw new Error(t('请检查交易参数。'));
+      return input.value === '' ? undefined : input.valueAsNumber;
+    };
+    const initialCapital = numeric('capital');
+    const qty = numeric('quantity');
+    const fee = numeric('commission');
+    const slippage = numeric('slippage');
+    return parsePineTradeProperties({
+      ...(initialCapital !== undefined ? { initial_capital: initialCapital } : {}),
+      ...(qty !== undefined ? { default_qty_value: qty, default_qty_type: control('quantity-type').value } : {}),
+      ...(fee !== undefined ? { commission_value: fee, commission_type: control('commission-type').value } : {}),
+      ...(slippage !== undefined ? { slippage } : {}),
+    });
+  }
+
+  async function openRecord(id: string) {
+    const record = await invokeResearch<StoredRun>('get_stored_run', { run_id: id });
+    if (!record?.dataset?.candles.length || !record?.result?.strategy) throw new Error(t('该运行缺少可打开的策略报告或行情快照。'));
+    closeEditor();
+    setRun(record);
+    showMessage('');
+  }
+
+  async function runSelected() {
+    await inspectPending;
+    if (inputError) throw inputError;
+    const selected = activeDraft ?? knownStrategies.get(picker.value);
+    const python = isPython();
+    if (!selected && !python) throw new Error(t('请选择策略或新建 Pine 草稿。'));
+    if (!setup.reportValidity()) throw new Error(t('请检查实验配置。'));
+    const parameters = snapshotInputs();
+    const tick = control('tick').value === '' || python ? undefined : numberValue('tick');
+    const properties = python ? undefined : tradeProperties();
+    const pythonInputs = python ? {
+      template: picker.value, fast: numberValue('fast'), slow: numberValue('slow'), quantity: numberValue('quantity'),
+      initial_capital: numberValue('capital'), commission_percent: numberValue('commission'),
+    } : undefined;
+    if (pythonInputs && (!Object.values(pythonInputs).slice(1).every(Number.isFinite) || pythonInputs.fast >= pythonInputs.slow)) {
+      throw new Error(t('请填写有效的 Python 参数，快线周期必须小于慢线周期。'));
+    }
+    showMessage(t('正在冻结行情样本…'));
+    const { snapshot_id } = await freeze();
+    showMessage(t('正在运行回测并保存结果…'));
+    const timing = { ...(tick === undefined ? {} : { tick_size: tick }), ...(properties && Object.keys(properties).length ? { trade_properties: properties } : {}) };
+    const draft = activeDraft;
+    const task = pythonInputs ? invokeResearch<{ run_id: string }>('run_python_backtest', { snapshot_id, ...pythonInputs })
+      : draft ? invokeResearch<{ run_id: string }>('run_workspace_draft_backtest', {
+        snapshot_id, draft_id: draft.draft_id, revision: draft.revision, parameters, ...timing,
+      }) : invokeResearch<{ run_id: string }>('run_backtest', { snapshot_id, name: selected!.name, source: selected!.source, parameters, ...timing });
+    await openRecord((await task).run_id);
+  }
+
+  function editing() { return !find('editor').hidden; }
+
+  function closeEditor() {
+    find('editor').hidden = true;
+    find('report').hidden = false;
+    find('stale').hidden = !changed || !run;
+    updateAvailability();
+  }
+
+  function editStrategy(copy: boolean) {
+    if (busy || !desktopBridge) return;
+    if (!editor) editor = createPineEditor(find('editor-host'), {
+      inputId: 'independent-pine-source', labelId: 'independent-pine-label', descriptionId: 'independent-pine-status',
+      onEdit: () => { editorStatus.textContent = t('有未保存的编辑'); }, onRun: () => { void work(saveAndRun); },
+    });
+    const selected = copy ? activeDraft ?? knownStrategies.get(picker.value) : undefined;
+    editorDraft = copy && activeDraft?.revision === draftHead ? activeDraft : undefined;
+    loadedSource = selected?.source ?? starter;
+    editor.load(loadedSource);
+    field('draft-name').value = selected ? `${selected.name}${editorDraft ? '' : t('（副本）')}`.slice(0, 80) : t('我的策略');
+    find('editor').hidden = false;
+    find('report').hidden = true;
+    find('stale').hidden = true;
+    editorStatus.textContent = editorDraft ? `${t('草稿修订')} · r${editorDraft.revision}` : t('新策略草稿');
+    updateAvailability();
+    editor.focus();
+  }
+
+  async function saveDraft() {
+    if (!editor || !editing()) return;
+    const name = field('draft-name').value.trim();
+    const nextSource = editor.read(loadedSource);
+    if (!name || !nextSource.trim() || nextSource.length > maxScriptSize) throw new Error(t('请填写策略名称和有效长度的 Pine 源码。'));
+    // A different source can have different input IDs. Keep saved inputs only for identical source.
+    const previous = editorDraft;
+    const saved = previous ? await invokeResearch<DraftRevision>('update_draft', { draft_id: previous.draft_id,
+      expected_revision: previous.revision, name, source: nextSource, ...(previous.source === nextSource ? {} : { parameters: {} }) })
+      : await invokeResearch<DraftRevision>('create_draft', { name, source: nextSource });
+    editorDraft = saved;
+    loadedSource = nextSource;
+    editorStatus.textContent = `${t('已保存草稿')} · r${saved.revision}`;
+    await refreshStrategies(saved.draft_id);
+    await chooseStrategy(saved.revision);
+    markChanged();
+  }
+
+  async function saveAndRun() {
+    await saveDraft();
+    await runSelected();
+  }
+
+  function reset(next: WorkspaceChartContext) {
+    context = next;
+    initialized = true;
+    setSource(next.csvId ? 'csv' : 'chart');
+    fillPeriods();
+    field('symbol').value = next.market?.symbol ?? '';
+    select('period').value = backtestDefaults().samplePeriod || next.market?.period || '1D';
+    control('tick').value = next.tickSize === undefined ? '' : String(next.tickSize);
+    mode.value = 'script';
+    setRange(next.sample?.from || (next.dataset.candles[0] && sampleDate(next.dataset.candles[0].time)),
+      next.sample?.through || (next.dataset.candles.at(-1) && sampleDate(next.dataset.candles.at(-1)!.time)));
+    if (next.sample?.period && Array.from(select('period').options).some(option => option.value === next.sample?.period)) {
+      select('period').value = next.sample.period;
+    }
+    if (next.market && next.sample?.period && next.sample.period !== next.market.period) setSource('market');
+    closeEditor();
+    setRun(next.preview);
+    void refreshStrategies(next.strategy?.id ?? '').then(() => chooseStrategy()).catch(error => showMessage(reason(error), true));
+  }
+
+  function close() {
+    if (root.hidden) return;
+    root.hidden = true;
+    options.chart.hidden = false;
+    delete document.body.dataset.backtestOpen;
+    opener?.focus({ preventScroll: true });
+  }
+
+  function open(origin?: HTMLElement, fromChart = false) {
+    if (!root.hidden) return;
+    opener = origin;
+    root.hidden = false;
+    options.chart.hidden = true;
+    document.body.dataset.backtestOpen = 'true';
+    const next = options.capture();
+    if (!initialized || (fromChart && !busy && context.id !== next.id)) reset(next);
+    if (fromChart && next.csvId && csvPicker.value !== next.csvId) field('csv-filter').value = '';
+    void refreshCsv(fromChart ? next.csvId : (!csvPicker.value ? context?.csvId : undefined)).catch(error => showMessage(reason(error), true));
+    button('return').focus();
+  }
+
+  function openImport(origin?: HTMLElement) {
+    open(origin);
+    setSource('csv');
+    importer.open();
+  }
+
+  async function listHistory() {
+    const token = ++historyToken;
+    const status = find('history-status');
+    status.textContent = t('正在读取…');
+    try {
+      const response = await invokeResearch<{ total: number; runs: { id: string; name: string; created_at: string }[] }>('list_runs', { limit: 20, offset: historyOffset });
+      if (token !== historyToken || !historyDialog.open) return;
+      const rows = response.runs.map(item => {
+        const row = document.createElement('li');
+        const action = document.createElement('button');
+        action.type = 'button'; action.className = 'button';
+        const date = new Date(item.created_at);
+        action.textContent = [item.name, Number.isFinite(date.getTime()) ? date.toLocaleString(getLocale()) : undefined].filter(Boolean).join(' · ');
+        action.addEventListener('click', () => openHistoryRecord(item.id));
+        row.append(action);
+        return row;
+      });
+      find('history-list').replaceChildren(...rows);
+      status.textContent = rows.length ? '' : t('还没有已保存的回测。');
+      button('prev-history').disabled = historyOffset === 0;
+      button('next-history').disabled = historyOffset + 20 >= response.total;
+    } catch (error) { if (token === historyToken) status.textContent = reason(error); }
+  }
+
+  function openHistoryRecord(id: string) {
+    void work(async () => {
+      try { await openRecord(id); historyDialog.close(); }
+      catch (error) { find('history-status').textContent = reason(error); }
+    });
+  }
+
+  setup.addEventListener('submit', event => { event.preventDefault(); });
+  setup.addEventListener('input', markChanged);
+  setup.addEventListener('change', markChanged);
+  source.addEventListener('change', () => {
+    setSource(source.value as 'chart' | 'market' | 'csv');
+    if (source.value === 'csv') setCsvRange();
+  });
+  csvPicker.addEventListener('change', setCsvRange);
+  field('csv-filter').addEventListener('input', () => showCsvChoices(csvPicker.value));
+  picker.addEventListener('change', () => { mode.value = 'script'; closeEditor(); void chooseStrategy(); });
+  draftRevision.addEventListener('change', () => { closeEditor(); void chooseStrategy(Number(draftRevision.value)); });
+  mode.addEventListener('change', () => showTrading(false));
+  control('commission-type').addEventListener('change', () => showTrading(false));
+  button('return').addEventListener('click', close);
+  button('new').addEventListener('click', () => { showMessage(''); reset(options.capture()); setRun(); });
+  button('collapse').addEventListener('click', () => { setup.hidden = false; setup.dataset.collapsed = 'true'; button('expand').hidden = false; button('expand').focus(); });
+  button('expand').addEventListener('click', () => { delete setup.dataset.collapsed; button('expand').hidden = true; source.focus(); });
+  button('import').addEventListener('click', () => importer.open());
+  button('guide').addEventListener('click', () => window.dispatchEvent(new Event('workbench-csv-guide')));
+  button('new-strategy').addEventListener('click', () => editStrategy(false));
+  button('edit-strategy').addEventListener('click', () => editStrategy(true));
+  button('close-editor').addEventListener('click', closeEditor);
+  button('open-pine').addEventListener('click', () => field('pine-file').click());
+  field('pine-file').addEventListener('change', () => {
+    const input = field('pine-file');
+    const file = input.files?.[0]; input.value = '';
+    if (!file || file.size > maxScriptSize * 4 || busy) return;
+    void file.text().then(code => {
+      if (!editing() || busy || !editor) return;
+      editor.load(code); field('draft-name').value = file.name.replace(/\.[^.]*$/, '').slice(0, 80);
+      editorStatus.textContent = t('有未保存的编辑');
+    }).catch(error => { editorStatus.textContent = reason(error); });
+  });
+  button('save-draft').addEventListener('click', () => { void work(saveDraft); });
+  button('run-draft').addEventListener('click', () => { void work(saveAndRun); });
+  button('run').addEventListener('click', () => { void work(editing() ? saveAndRun : runSelected); });
+  button('history').addEventListener('click', () => {
+    if (!historyDialog.open && !document.querySelector('dialog[open]')) { historyDialog.showModal(); historyOffset = 0; void listHistory(); }
+  });
+  button('close-history').addEventListener('click', () => historyDialog.close());
+  button('prev-history').addEventListener('click', () => { historyOffset = Math.max(0, historyOffset - 20); void listHistory(); });
+  button('next-history').addEventListener('click', () => { historyOffset += 20; void listHistory(); });
+  find<HTMLFormElement>('history-form').addEventListener('submit', event => { event.preventDefault(); openHistoryRecord(field('history-id').value.trim()); });
+  button('rerun').addEventListener('click', () => { void work(async () => {
+    if (!run || !reportOrigin(run)) return;
+    showMessage(t('正在用原样本和设置复跑…'));
+    const result = await invokeResearch<{ run_id: string }>('rerun_backtest', { run_id: run.id });
+    await openRecord(result.run_id);
+  }); });
+  button('browser').addEventListener('click', () => { void work(async () => {
+    if (!run || !desktopBridge || !reportOrigin(run)) return;
+    const locale = getLocale();
+    const { run_id } = await invokeResearch<{ run_id: string }>('create_report_page', { run_id: run.id, locale });
+    await desktopBridge.core.invoke('open_research_report', { runId: run_id, locale });
+  }); });
+  root.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]') && !editing()) close();
+  });
+  translateChrome(root);
+  onLocaleChange(() => { fillPeriods(); inputControls.forEach(input => input.localize()); showTrading(false); });
+  updateAvailability();
+  return { open, close, openImport, refreshCsv, isOpen: () => !root.hidden };
+}

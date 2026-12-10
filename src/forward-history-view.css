@@ -1,0 +1,54 @@
+.forward-history-launch[data-forward-history-active] {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.forward-history-dialog {
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100dvh - 26px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.forward-history-dialog [hidden] { display: none; }
+.forward-history-header, .forward-history-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 10px 14px;
+}
+.forward-history-header { border-bottom: 1px solid var(--edge); }
+.forward-history-header > div { min-width: 0; }
+.forward-history-header button { flex: none; min-width: 31px; }
+.forward-history-header h2 { margin: 0; font-size: 16px; }
+.forward-history-dialog [data-forward-history-part='target'] { margin: 3px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.forward-history-body { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; }
+.forward-history-snapshot {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--surface-raised);
+  font-size: 12px;
+}
+.forward-history-snapshot > div { display: grid; grid-template-columns: minmax(105px, auto) minmax(0, 1fr); gap: 4px 8px; }
+.forward-history-snapshot dt { color: var(--muted); }
+.forward-history-snapshot dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.forward-history-date { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; }
+.forward-history-date label { grid-column: 1 / -1; font-size: 12px; font-weight: 650; }
+.forward-history-date input { width: 100%; }
+.forward-history-date:has(button[hidden]) input { grid-column: 1 / -1; }
+.forward-history-dialog :is([data-forward-history-part='date-hint'], [data-forward-history-part='status'], [data-forward-history-part='warning']) {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.forward-history-dialog [data-forward-history-part='warning'] { color: var(--warning); }
+.forward-history-dialog [data-forward-history-part='status']:empty { position: absolute; }
+.forward-history-actions { flex-wrap: wrap; border-top: 1px solid var(--edge); }
+.forward-history-return, .forward-history-submit { display: flex; flex-wrap: wrap; gap: 5px; }
+.forward-history-submit { margin-inline-start: auto; }

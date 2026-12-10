@@ -1,0 +1,173 @@
+import type { Dataset } from './data';
+import type { PineTradeProperties } from './pine-trade-properties';
+
+export type Placement = 'auto' | 'main' | 'pane';
+
+export type PineInputValue = string | number | boolean;
+export const pineCandleSources = ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'hlcc4', 'ohlc4'] as const;
+
+export interface PineInput {
+  id: string;
+  title: string;
+  type: 'int' | 'float' | 'bool' | 'string' | 'price' | 'time' | 'timeframe' | 'session' | 'color' | 'source';
+  defaultValue: PineInputValue;
+  value: PineInputValue;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: PineInputValue[];
+  tooltip?: string;
+  group?: string;
+}
+
+export interface StrategyTrade {
+  id: string;
+  entryId: string;
+  entryTime: number;
+  entryPrice: number;
+  size: number;
+  commission: number;
+}
+
+export interface ClosedStrategyTrade extends StrategyTrade {
+  exitId: string;
+  exitTime: number;
+  exitPrice: number;
+  profit: number;
+}
+
+export interface StrategyResult {
+  initialCapital: number;
+  finalEquity: number;
+  netProfit: number;
+  openProfit: number;
+  maxDrawdown: number;
+  maxDrawdownPercent: number;
+  currency: string;
+  defaultQtyType?: string;
+  defaultQtyValue?: number;
+  wins: number;
+  positionSize: number;
+  processOrdersOnClose: boolean;
+  calcOnOrderFills: boolean;
+  slippage: number;
+  tickSize?: number;
+  commissionType: string;
+  commissionValue: number;
+  equity: { time: number; value: number }[];
+  closedTrades: ClosedStrategyTrade[];
+  openTrades: StrategyTrade[];
+  warnings: string[];
+}
+
+interface PlotOptions {
+  editable?: boolean;
+  style?: string;
+  color?: string;
+  linewidth?: number;
+  linestyle?: string;
+  location?: string;
+  shape?: string;
+  size?: string;
+  text?: string;
+  char?: string;
+  textcolor?: string | null;
+  overlay?: boolean;
+  offset?: number;
+  display?: number | string;
+  histbase?: number;
+  plot1?: string;
+  plot2?: string;
+}
+
+export interface Plot {
+  data: { time: number; value: unknown; options?: PlotOptions }[];
+  options: PlotOptions;
+}
+
+export interface PineAlertEvent {
+  type: 'alert' | 'alertcondition';
+  conditionId?: string;
+  time: number;
+  message: string;
+}
+
+export interface PineResult {
+  overlay: boolean;
+  plots: Record<string, Plot>;
+  inputs: PineInput[];
+  warnings?: string[];
+  strategy?: StrategyResult;
+  alertConditions?: { id: string; title: string }[];
+  hasAlertCalls?: boolean;
+  alertEvents?: PineAlertEvent[];
+}
+
+export interface PineRequest {
+  dataset: Dataset;
+  source: string;
+  inputs?: Record<string, PineInputValue>;
+  confirmedBars?: boolean;
+  tickSize?: number;
+  tradeProperties?: PineTradeProperties;
+}
+
+export interface PineStrategyInspection {
+  inputs: PineInput[];
+  tradeProperties: PineTradeProperties;
+  currency?: string;
+  processOrdersOnClose?: boolean;
+  calcOnOrderFills?: boolean;
+}
+
+export type PineWorkerRequest = { kind: 'run'; request: PineRequest } | { kind: 'inspect'; source: string };
+
+export const maxScriptSize = 160_000;
+
+export function runPine(dataset: Dataset, source: string, inputs?: Record<string, PineInputValue>, signal?: AbortSignal,
+  options?: Pick<PineRequest, 'confirmedBars'>): Promise<PineResult> {
+  return requestPineWorker({ kind: 'run', request: { dataset, source, inputs, confirmedBars: options?.confirmedBars } }, signal);
+}
+
+export function inspectPineStrategy(source: string, signal?: AbortSignal): Promise<PineStrategyInspection> {
+  return requestPineWorker({ kind: 'inspect', source }, signal);
+}
+
+function requestPineWorker<Result>(request: PineWorkerRequest, signal?: AbortSignal): Promise<Result> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const worker = new Worker(new URL('./pine.worker.ts', import.meta.url), { type: 'module' });
+    const timer = window.setTimeout(() => {
+      finish();
+      reject(new Error('脚本运行超时，请缩短数据范围或简化脚本'));
+    }, 8_000);
+
+    function finish() {
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      worker.terminate();
+    }
+
+    function abort() {
+      finish();
+      reject(signal?.reason);
+    }
+
+    signal?.addEventListener('abort', abort, { once: true });
+
+    worker.onmessage = ({ data }: MessageEvent<{ result: Result } | { error: string }>) => {
+      finish();
+      if ('error' in data) reject(new Error(data.error));
+      else resolve(data.result);
+    };
+    worker.onerror = () => {
+      finish();
+      reject(new Error('本地 Pine 运行器启动失败'));
+    };
+    worker.onmessageerror = () => {
+      finish();
+      reject(new Error('本地 Pine 运行器无法返回结果'));
+    };
+    worker.postMessage(request);
+  });
+}

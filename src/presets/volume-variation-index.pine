@@ -1,0 +1,33 @@
+// Volume Variation Index by The Quant Science, published as open-source on TradingView.
+// Source: https://www.tradingview.com/script/ZfAEZqOJ-Volume-Variation-Index-Indicator/
+// Mozilla Public License 2.0 (TradingView's default for open-source scripts): https://mozilla.org/MPL/2.0/
+// Local adaptation: use the chart foreground and explicit positive and negative gradient bounds.
+//@version=6
+indicator("Volume Variation Index [The Quant Science]", overlay = false)
+
+vol_var = volume[1] - volume
+
+green_vol = vol_var > 0 ? vol_var : 0
+red_vol = vol_var < 0 ? vol_var : 0
+
+plot(green_vol, title = "Volume Increase", style = plot.style_columns, color = color.rgb(0, 255, 8))
+plot(red_vol, title = "Volume Decrease", style = plot.style_columns, color = color.rgb(255, 0, 0))
+
+active_avg = input.string("YES", title = "Show Average Variation", options = ["NO", "YES"]) == "YES"
+avg_period = input.int(10, title = "Avarage Period")
+
+avg_vol_var = ta.sma(vol_var, avg_period)
+Average = active_avg ? avg_vol_var : na
+
+pLine = plot(Average, title = "Average Variation", color = chart.fg_color, linewidth = 1)
+pZero = plot(0, title = "Baseline Zero", color = color.new(color.gray, 100)) 
+
+fill(
+  pLine, 
+  pZero, 
+  top_value = math.max(Average, 0),
+  bottom_value = math.min(Average, 0),
+  top_color = Average >= 0 ? color.new(color.green, 50) : color.new(color.red, 90),
+  bottom_color = Average >= 0 ? color.new(color.green, 90) : color.new(color.red, 50),
+  title = "Variation Gradient"
+ )

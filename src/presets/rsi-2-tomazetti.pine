@@ -1,0 +1,46 @@
+//@version=5
+// Source: https://www.tradingview.com/script/iHSFQFog/
+// Author: Tomazetti. Strategy concept: Larry Connors.
+// TradingView release: 1.0
+// Mozilla Public License 2.0 (TradingView default): https://mozilla.org/MPL/2.0/
+// Workbench adaptation: Pine v3 to v5. The original date window is optional and disabled by default.
+// When enabled, the protective stop is refreshed while a long position is open.
+strategy("2-Period RSI Strategy (with filter)", overlay=true,
+    default_qty_type=strategy.percent_of_equity, default_qty_value=100)
+
+rsiLength = input.int(2, "RSI Length", minval=1)
+oversoldRsi = input.int(10, "RSI Oversold Level", minval=0, maxval=100)
+shortLength = input.int(5, "Short MA Length", minval=1)
+longLength = input.int(200, "Long MA Length", minval=1)
+
+useRsiFilter = input.bool(true, "RSI Moving Average Filter")
+filterLength = input.int(4, "RSI Moving Average Length", minval=1)
+oversoldFilter = input.int(30, "RSI Moving Average Oversold Level", minval=0, maxval=100)
+
+useStop = input.bool(false, "Apply Stop Loss")
+stopPercent = input.int(10, "Stop Loss (%)", minval=1, maxval=99)
+
+useDateWindow = input.bool(false, "Use Date Window", group="Backtest Period")
+startYear = input.int(2009, "Start Year", group="Backtest Period")
+startMonth = input.int(1, "Start Month", minval=1, maxval=12, group="Backtest Period")
+startDay = input.int(2, "Start Day", minval=1, maxval=31, group="Backtest Period")
+endYear = input.int(2020, "End Year", group="Backtest Period")
+endMonth = input.int(12, "End Month", minval=1, maxval=12, group="Backtest Period")
+endDay = input.int(30, "End Day", minval=1, maxval=31, group="Backtest Period")
+startTime = timestamp(startYear, startMonth, startDay, 0, 0)
+endTime = timestamp(endYear, endMonth, endDay, 0, 0)
+inDateWindow = not useDateWindow or (time >= startTime and time <= endTime)
+
+rsiValue = ta.rsi(close, rsiLength)
+slowMA = ta.sma(close, longLength)
+fastMA = ta.sma(close, shortLength)
+rsiAverage = ta.sma(rsiValue, filterLength)
+
+if inDateWindow and not na(rsiValue)
+    if rsiValue < oversoldRsi and close > slowMA and (not useRsiFilter or rsiAverage < oversoldFilter)
+        strategy.entry("RsiLE", strategy.long, comment="Open")
+    if close > fastMA
+        strategy.close_all()
+
+if useStop and strategy.position_size > 0
+    strategy.exit("RSI Stop", "RsiLE", stop=strategy.position_avg_price * (1.0 - stopPercent / 100.0))

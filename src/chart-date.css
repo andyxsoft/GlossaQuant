@@ -1,0 +1,55 @@
+.chart-date-dialog {
+  box-sizing: border-box;
+  width: min(390px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: 0;
+}
+.chart-date-dialog [hidden] { display: none; }
+.chart-date-form { display: grid; gap: 10px; padding: 16px; }
+.chart-date-header, .chart-date-actions { display: flex; align-items: flex-start; gap: 8px; }
+.chart-date-header { justify-content: space-between; }
+.chart-date-header > div { min-width: 0; }
+.chart-date-header h2 { font-size: 16px; }
+.chart-date-symbol { margin-top: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.chart-date-close { padding: 2px 6px; font-size: 16px; }
+.chart-date-label { color: var(--muted); font-size: 12px; }
+.chart-date-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+.chart-date-tabs button {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chart-date-tabs button[aria-selected='true'] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+.chart-date-tabs button:disabled { cursor: default; }
+.chart-date-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chart-date-fields, .chart-date-ends label { display: grid; min-width: 0; gap: 5px; }
+.chart-date-ends { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.chart-date-ends label, .chart-date-range-clock { color: var(--muted); font-size: 12px; }
+.chart-date-range-clock { margin: 1px 0 0; }
+.chart-date-fields input { width: 100%; }
+.chart-date-status { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.chart-date-status[data-error='true'] { color: var(--danger); }
+.chart-date-actions { justify-content: flex-end; margin-top: 3px; }
+@media (max-width: 340px) {
+  .chart-date-ends { grid-template-columns: minmax(0, 1fr); }
+}

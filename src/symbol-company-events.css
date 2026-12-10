@@ -1,0 +1,19 @@
+.market-company-events { border-top: 1px solid var(--edge); }
+.market-company-events > summary { padding: 10px 0; color: var(--text); cursor: pointer; font-weight: 650; font-size: 13px; }
+.market-company-content { display: grid; gap: 7px; padding-bottom: 4px; }
+.market-company-refresh { justify-self: end; }
+.market-company-results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr); gap: 9px; }
+.market-company-section { min-width: 0; padding: 9px; border: 1px solid var(--edge); border-radius: 7px; background: var(--surface-raised); }
+.market-company-section h3 { margin-bottom: 6px; font-size: 12px; }
+.market-company-note, .market-dividend-description { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.market-company-date { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.market-company-estimate { font-size: 10px; color: var(--warning); }
+.market-dividend-list { display: grid; gap: 7px; padding: 0; margin: 0; list-style-type: none; }
+.market-dividend-list > li + li { border-top: 1px solid var(--edge); padding-top: 6px; }
+.market-dividend-dates { display: flex; flex-wrap: wrap; gap: 4px 9px; margin: 0; font-variant-numeric: tabular-nums; }
+.market-dividend-dates dt { font-size: 10px; color: var(--muted); }
+.market-dividend-dates dd { margin: 0; font-size: 11px; }
+.market-dividend-description { padding-top: 3px; white-space: pre-line; }
+@media (max-width: 560px) {
+  .market-company-results { grid-template-columns: minmax(0, 1fr); }
+}

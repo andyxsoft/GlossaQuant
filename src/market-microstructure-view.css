@@ -1,0 +1,105 @@
+.market-microstructure {
+  min-width: 0;
+  border-block-start: 1px solid var(--edge);
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.market-microstructure > .market-microstructure-title {
+  display: list-item;
+  padding: 5px 6px;
+  color: var(--text);
+  background: var(--surface-raised);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.market-microstructure-title:focus-visible { outline-offset: -2px; }
+.market-microstructure-content {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 5px 0 0;
+}
+
+.market-microstructure-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.market-microstructure-selector {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: 1 1 92px;
+  gap: 1px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--surface-raised);
+}
+
+.market-microstructure-selector label { position: relative; min-width: 0; cursor: pointer; }
+.market-microstructure-selector label > span {
+  display: block;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.market-microstructure-selector label:hover > span { background: var(--control-hover); }
+.market-microstructure-selector input:checked + span {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+.market-microstructure-selector input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -1px; }
+.market-microstructure-controls .market-microstructure-refresh { padding: 3px 5px; font-size: 10px; }
+.market-microstructure-refresh[aria-disabled='true'] { opacity: .62; cursor: default; }
+.market-microstructure-source, .market-microstructure-status, .market-microstructure-spread {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.market-microstructure-source { display: flex; flex-wrap: wrap; gap: 1px 5px; }
+.market-microstructure-status[data-phase='error'] { color: var(--danger); }
+.market-microstructure-status[data-phase='unavailable'] { color: var(--warning); }
+.market-microstructure-spread { padding-block: 1px 3px; }
+.market-microstructure-spread strong { color: var(--text); font-weight: 620; }
+.market-microstructure-output { min-width: 0; }
+.market-microstructure-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 10px; }
+.market-microstructure-table :is(th, td) {
+  padding: 2px;
+  border-bottom: 1px solid var(--edge);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.market-microstructure-table th { color: var(--muted); font-weight: 580; }
+.market-microstructure-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.market-microstructure-book thead th:first-child { width: 10%; }
+.market-microstructure-book thead :is(th:nth-child(2), th:nth-child(4)) { width: 25%; }
+.market-microstructure-book thead :is(th:nth-child(3), th:nth-child(5)) { width: 20%; }
+.market-microstructure-book :is(th, td):first-child { text-align: start; }
+.market-microstructure-table [data-side='bid'], .market-microstructure-table [data-tick='up'] { color: var(--positive); }
+.market-microstructure-table [data-side='ask'], .market-microstructure-table [data-tick='down'] { color: var(--danger); }
+.market-microstructure-depth-size[data-side='bid'] {
+  background: linear-gradient(to left, color-mix(in srgb, var(--positive) 12%, transparent) var(--market-depth-fill), transparent var(--market-depth-fill));
+}
+.market-microstructure-depth-size[data-side='ask'] {
+  background: linear-gradient(to left, color-mix(in srgb, var(--danger) 12%, transparent) var(--market-depth-fill), transparent var(--market-depth-fill));
+}
+.market-microstructure-trades thead th:first-child { width: 33%; }
+.market-microstructure-trades thead th:nth-child(2) { width: 28%; }
+.market-microstructure-trades thead th:nth-child(3) { width: 23%; }
+.market-microstructure-trades :is(th, td):first-child { text-align: start; }
+.market-microstructure-trades td:last-child { font-weight: 650; }
+.market-microstructure-trade-meta { display: block; color: var(--muted); font-size: 9px; line-height: 1.15; }

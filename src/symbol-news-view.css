@@ -1,0 +1,56 @@
+.symbol-news {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.symbol-news[hidden] { display: none; }
+.symbol-news > summary {
+  padding: 6px 8px;
+  outline-offset: -2px;
+  border-radius: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.symbol-news > summary:hover { background: var(--control-hover); }
+.symbol-news-body { min-width: 0; padding: 0 8px 7px; }
+.symbol-news-toolbar, .symbol-news-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.symbol-news-toolbar { justify-content: space-between; margin-bottom: 2px; }
+.symbol-news-status, .symbol-news-article-meta {
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.symbol-news-status { flex: 1 1 100px; }
+.symbol-news-status.symbol-news-warning { color: var(--warning); }
+.symbol-news :is(.symbol-news-refresh, .symbol-news-more, .symbol-news-full) { padding: 2px 6px; font-size: 11px; }
+.symbol-news-refresh[aria-disabled='true'] { color: var(--muted); cursor: default; }
+.symbol-news-articles { min-width: 0; margin: 0; padding: 0; list-style: none; }
+.symbol-news-article { display: grid; min-width: 0; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--edge); }
+.symbol-news-compact .symbol-news-article { padding-block: 5px; }
+.symbol-news-article:last-child { border-bottom: 0; }
+.symbol-news-headline {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 630;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+a.symbol-news-headline:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
+.symbol-news-article-meta { display: flex; flex-wrap: wrap; gap: 1px 6px; }
+.symbol-news-article-meta time { font-variant-numeric: tabular-nums; }
+.symbol-news-actions { justify-content: space-between; padding-top: 5px; border-top: 1px solid var(--edge); }
+.symbol-news :is(.symbol-news-articles, .symbol-news-actions, .symbol-news-more)[hidden] { display: none; }

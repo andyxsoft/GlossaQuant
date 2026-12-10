@@ -1,0 +1,54 @@
+.chart-display-settings {
+  width: min(430px, calc(100vw - 24px));
+  max-height: calc(100dvh - 26px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.chart-display-settings-header, .chart-display-settings-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 10px 14px;
+}
+.chart-display-settings-header { flex-wrap: nowrap; border-bottom: 1px solid var(--edge); }
+.chart-display-settings-header > div { min-width: 0; }
+.chart-display-settings-header button { flex: none; min-inline-size: 31px; }
+.chart-display-settings-header h2 { margin: 0; font-size: 17px; }
+.chart-display-settings-header p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.chart-display-settings-body { display: grid; gap: 10px; padding: 10px 14px; }
+.chart-display-settings-body fieldset {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 9px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.chart-display-settings-body legend { padding: 0 4px; font-weight: 650; }
+.chart-display-settings-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.chart-display-settings-select :is(select, input[type='number']) { width: 100%; }
+.chart-display-settings-select select { text-overflow: ellipsis; }
+.chart-display-settings-hint { margin: 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.chart-display-settings-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.chart-display-settings-check input { flex: none; accent-color: var(--accent); }
+.chart-display-settings-body fieldset:disabled .chart-display-settings-check { color: var(--muted); cursor: default; }
+.chart-display-settings-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.chart-display-settings-footer { border-top: 1px solid var(--edge); }
+.chart-display-settings-status { margin: 0; color: var(--danger); font-size: 11px; overflow-wrap: anywhere; }
+.chart-display-settings-status:empty { position: absolute; }

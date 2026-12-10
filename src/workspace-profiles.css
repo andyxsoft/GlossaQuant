@@ -1,0 +1,20 @@
+.workspace-profiles {
+  max-width: min(560px, calc(100vw - 28px));
+  width: 100%;
+  max-height: min(72dvh, 620px);
+  padding: 15px;
+}
+.workspace-profiles header, .workspace-profile-name, .workspace-profile-actions, .workspace-profile-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.workspace-profiles header { justify-content: space-between; margin-bottom: 10px; }
+.workspace-profiles h2 { font-size: 15px; }
+.workspace-profiles label { color: var(--muted); font-size: 12px; }
+.workspace-profile-name input { flex: 1; min-width: 120px; padding: 6px 8px; color: var(--text); background: var(--field); border: 1px solid var(--control-border); border-radius: 6px; }
+.workspace-profile-list { display: grid; gap: 5px; padding: 0; list-style: none; }
+.workspace-profile-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border: 1px solid var(--edge); border-radius: 7px; }
+.workspace-profile-list li > div:first-child { display: grid; gap: 0; overflow-wrap: anywhere; }
+.workspace-profile-list li .meta { margin: 0; }

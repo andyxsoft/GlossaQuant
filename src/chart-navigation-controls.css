@@ -1,0 +1,54 @@
+.chart-navigation-host#chart { position: relative; }
+.chart-navigation-controls {
+  position: absolute;
+  z-index: 7;
+  inset-inline-start: 50%;
+  inset-block-end: calc(var(--chart-navigation-axis-height, 0px) + 7px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgb(10 14 24 / .12);
+}
+.chart-navigation-controls[hidden], .chart-navigation-selection[hidden] { display: none; }
+.chart-navigation-button {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--text);
+  background: transparent;
+  touch-action: manipulation;
+}
+.chart-navigation-glyph { font: 600 16px/1 system-ui, sans-serif; }
+.chart-navigation-area-glyph { width: 13px; height: 10px; border: 1px dashed currentColor; border-radius: 2px; }
+.chart-navigation-button:hover:not([aria-disabled='true']) { background: var(--control-hover); }
+.chart-navigation-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.chart-navigation-button[aria-disabled='true'] { color: var(--muted); opacity: .62; cursor: default; }
+.chart-navigation-button[aria-pressed='true'] { border-color: var(--accent-border); color: var(--accent); background: var(--accent-soft); }
+.chart-navigation-selection {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+[data-chart-area-zoom='true'] canvas { cursor: crosshair !important; touch-action: none !important; }
+
+@media (hover: hover) and (pointer: fine) {
+  .chart-navigation-host:not(:hover):not(:focus-within) > .chart-navigation-controls:not([data-area-active]) {
+    visibility: var(--chart-navigation-idle-visibility, hidden);
+  }
+}
+@media (any-pointer: coarse) {
+  .chart-navigation-controls { --chart-navigation-idle-visibility: visible; }
+  .chart-navigation-button { width: 34px; height: 33px; }
+}

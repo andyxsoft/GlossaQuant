@@ -1,0 +1,45 @@
+.chart-range-control { display: grid; gap: 2px; min-width: 0; max-width: 100%; }
+.chart-range-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.chart-range-shortcuts .button {
+  min-inline-size: 23px;
+  min-block-size: 23px;
+  padding: 2px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.chart-range-shortcuts .button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.chart-range-shortcuts .button[aria-disabled='true'], .chart-range-retry[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}
+.chart-range-shortcuts .button[data-chart-range-loading] { color: var(--accent); }
+.chart-range-control-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.chart-range-control-feedback-empty { position: absolute; }
+.chart-range-control-status {
+  min-width: 0;
+  margin: 0;
+  padding-inline: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.chart-range-control-status[data-tone='warning'] { color: var(--warning); }
+.chart-range-control-status:empty { padding: 0; }
+.chart-range-retry.button { min-block-size: 22px; padding: 2px 5px; font-size: 11px; }

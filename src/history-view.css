@@ -1,0 +1,7 @@
+#replay-controls { grid-row: 5; }
+#chart-navigation-status:empty { display: none; }
+#study-chart-badge { color: var(--accent); border: 1px solid var(--accent-border); border-radius: 5px; padding: 1px 5px; font-size: 10px; white-space: nowrap; }
+.workspace:is([data-study='history'], [data-study='replay'], [data-study='forward'])
+  :is(#market-state, #instrument-quote, #market-setup-notice, #refresh-market, #reset-data, #data-error) { display: none; }
+.workspace[data-study='forward'] #open-chart-objects { display: none; }
+.workspace[data-picking-replay='true'] #chart { cursor: crosshair; }

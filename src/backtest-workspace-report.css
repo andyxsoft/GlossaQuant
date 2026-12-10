@@ -1,0 +1,50 @@
+.backtest-workspace-result { min-width: 0; }
+.backtest-workspace-empty { color: var(--muted); padding: 22px 14px; text-align: center; }
+.backtest-workspace-run-title h2 { font-size: 19px; overflow-wrap: anywhere; }
+.backtest-workspace-run-title > p { font-size: 12px; overflow-wrap: anywhere; }
+.backtest-workspace-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 1px;
+  margin: 12px 0;
+  background: var(--edge);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.backtest-workspace-metrics > div { background: var(--surface-raised); min-width: 0; padding: 8px 10px; }
+.backtest-workspace-metrics dt { color: var(--muted); font-size: 11px; }
+.backtest-workspace-metrics dd { margin: 2px 0 0; font-weight: 680; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.backtest-workspace-metrics [data-tone='positive'] { color: var(--positive); }
+.backtest-workspace-metrics [data-tone='negative'] { color: var(--danger); }
+.backtest-workspace-report-nav { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 12px; }
+.backtest-workspace-report-nav [aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border); }
+.backtest-workspace-result .backtest-performance-plot { height: clamp(290px, 49dvh, 660px); }
+.backtest-workspace-result .backtest-performance-plot[data-show-drawdown='true'] { height: clamp(350px, 53dvh, 730px); }
+.backtest-workspace-price-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.backtest-workspace-price-head h3, .backtest-workspace-result [data-bwr-panel] h3 { margin: 4px 0; font-size: 13px; }
+.backtest-workspace-result [data-bwr-selected] { min-height: 19px; }
+.backtest-workspace-price-plot {
+  height: clamp(220px, 35dvh, 470px);
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.backtest-workspace-trade-list { margin-top: 12px; }
+.backtest-workspace-report-details {
+  display: grid;
+  grid-template-columns: minmax(94px, 28%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 5px 14px;
+  margin: 0 0 12px;
+  padding: 10px;
+  font-size: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--surface-raised);
+}
+.backtest-workspace-report-details dt { color: var(--muted); overflow-wrap: anywhere; }
+.backtest-workspace-report-details dd { margin: 0; overflow-wrap: anywhere; }
+.backtest-workspace-report-notes { color: var(--warning); font-size: 12px; }
+.backtest-workspace-report-notes ul { margin: 4px 0; padding-inline-start: 18px; }

@@ -1,0 +1,4 @@
+interface:
+  display_name: "长桥行情配置"
+  short_description: "为量化工作台配置长桥行情授权并验证历史数据和本地缓存"
+  default_prompt: "用 $longbridge-workbench-setup 帮我给量化工作台配置长桥行情并验证连接。"

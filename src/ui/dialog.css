@@ -1,0 +1,12 @@
+/* Feature styles own positioning, dimensions and scroll layout. */
+:where(dialog:modal) {
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  box-shadow: 0 20px 62px rgb(10 14 24 / .22);
+}
+
+:where(dialog:modal)::backdrop {
+  background: rgb(8 12 22 / .48);
+}

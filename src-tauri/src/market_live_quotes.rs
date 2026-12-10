@@ -1,0 +1,570 @@
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, PoisonError, RwLock,
+    },
+    time::{Duration, Instant},
+};
+
+use longbridge::quote::{PushQuote, QuoteContext, SubFlags};
+use serde::Serialize;
+use tauri::{async_runtime, AppHandle, Emitter, State};
+use tokio::{sync::Mutex, time::timeout};
+
+use super::{
+    market_session,
+    symbols::{market_symbol, positive_quote_value, reported_quote_volume, MAX_QUOTE_SYMBOLS},
+    CandleTradeSession, MarketState, SUBSCRIPTION_TIMEOUT,
+};
+
+const SUBSCRIPTION_RETRY: Duration = Duration::from_secs(45);
+const SPLIT_BUDGET: usize = 8;
+
+#[derive(Clone, Default)]
+struct RequestedQuotes {
+    generation: u64,
+    symbols: BTreeSet<String>,
+    unavailable: BTreeSet<String>,
+}
+
+#[derive(Default)]
+pub(super) struct QuoteWatch {
+    requested: RwLock<RequestedQuotes>,
+    sequence: AtomicU64,
+}
+
+impl QuoteWatch {
+    fn requested(&self) -> RequestedQuotes {
+        self.requested
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn replace(&self, symbols: Vec<String>) {
+        let mut desired = BTreeSet::new();
+        let mut unavailable = BTreeSet::new();
+        for symbol in symbols {
+            if let Ok(symbol) = market_symbol(&symbol) {
+                if symbol.ends_with(".SG")
+                    || (!desired.contains(&symbol) && desired.len() >= MAX_QUOTE_SYMBOLS)
+                {
+                    unavailable.insert(symbol);
+                } else {
+                    desired.insert(symbol);
+                }
+            }
+        }
+        let mut requested = self
+            .requested
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        if requested.symbols != desired || requested.unavailable != unavailable {
+            requested.generation = requested.generation.wrapping_add(1);
+            requested.symbols = desired;
+            requested.unavailable = unavailable;
+        }
+    }
+
+    pub(super) fn wants_quotes(&self) -> bool {
+        !self
+            .requested
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .symbols
+            .is_empty()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct QuoteSubscriptions {
+    subscribed: BTreeSet<String>,
+    attempted: BTreeSet<String>,
+    retry: BTreeMap<String, Instant>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketQuoteSubscription {
+    generation: u64,
+    subscribed: Vec<String>,
+    unavailable: Vec<String>,
+}
+
+impl QuoteSubscriptions {
+    fn status(&self, requested: &RequestedQuotes) -> MarketQuoteSubscription {
+        MarketQuoteSubscription {
+            generation: requested.generation,
+            subscribed: self
+                .subscribed
+                .intersection(&requested.symbols)
+                .cloned()
+                .collect(),
+            unavailable: requested
+                .symbols
+                .difference(&self.subscribed)
+                .chain(requested.unavailable.iter())
+                .cloned()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    pub(super) fn has_quote(&self, symbol: &str) -> bool {
+        self.attempted.contains(symbol)
+    }
+
+    async fn reconcile(
+        &mut self,
+        quotes: &QuoteContext,
+        requested: &BTreeSet<String>,
+        open: &AtomicBool,
+    ) {
+        let now = Instant::now();
+        let removed = self
+            .attempted
+            .difference(requested)
+            .cloned()
+            .collect::<Vec<_>>();
+        self.subscribed.retain(|symbol| requested.contains(symbol));
+        self.retry
+            .retain(|symbol, due| requested.contains(symbol) && *due > now);
+        if !removed.is_empty()
+            && open.load(Ordering::Relaxed)
+            && matches!(
+                timeout(
+                    SUBSCRIPTION_TIMEOUT,
+                    quotes.unsubscribe(&removed, SubFlags::QUOTE)
+                )
+                .await,
+                Ok(Ok(()))
+            )
+        {
+            for symbol in removed {
+                self.attempted.remove(&symbol);
+            }
+        }
+
+        let mut markets = BTreeMap::new();
+        for symbol in requested.difference(&self.subscribed) {
+            if !self.retry.contains_key(symbol) {
+                let market = symbol.rsplit_once('.').map_or("", |(_, market)| market);
+                markets
+                    .entry(market)
+                    .or_insert_with(Vec::new)
+                    .push(symbol.clone());
+            }
+        }
+        let mut batches = markets.into_values().collect::<VecDeque<_>>();
+        let mut remaining_splits = SPLIT_BUDGET;
+        while let Some(mut batch) = batches.pop_front() {
+            if !open.load(Ordering::Relaxed) {
+                break;
+            }
+            // A timed-out SDK command may finish on the connection afterwards.
+            // Track it until an unsubscribe succeeds.
+            self.attempted.extend(batch.iter().cloned());
+            match timeout(
+                SUBSCRIPTION_TIMEOUT,
+                quotes.subscribe(&batch, SubFlags::QUOTE),
+            )
+            .await
+            {
+                Ok(Ok(())) => self.subscribed.extend(batch),
+                Ok(Err(error))
+                    if matches!(error.openapi_error_code(), Some(301600 | 301603 | 301604))
+                        && batch.len() > 1
+                        && remaining_splits > 0 =>
+                {
+                    remaining_splits -= 1;
+                    let second = batch.split_off(batch.len() / 2);
+                    batches.push_back(batch);
+                    batches.push_back(second);
+                }
+                _ => {
+                    let retry_at = Instant::now() + SUBSCRIPTION_RETRY;
+                    self.retry
+                        .extend(batch.into_iter().map(|symbol| (symbol, retry_at)));
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct QuoteSubscriptionSession {
+    pub(super) subscriptions: Arc<Mutex<QuoteSubscriptions>>,
+    open: Arc<AtomicBool>,
+    quotes: QuoteContext,
+}
+
+impl QuoteSubscriptionSession {
+    pub(super) fn new(quotes: QuoteContext, open: Arc<AtomicBool>) -> Self {
+        Self {
+            subscriptions: Arc::default(),
+            open,
+            quotes,
+        }
+    }
+
+    async fn reconcile(&self, watch: &QuoteWatch) -> Option<MarketQuoteSubscription> {
+        let mut subscriptions = self.subscriptions.lock().await;
+        if !self.open.load(Ordering::Relaxed) {
+            return None;
+        }
+        let requested = watch.requested();
+        subscriptions
+            .reconcile(&self.quotes, &requested.symbols, &self.open)
+            .await;
+        self.open
+            .load(Ordering::Relaxed)
+            .then(|| subscriptions.status(&watch.requested()))
+    }
+}
+
+pub(super) fn restore_quote_watch(
+    app: &AppHandle,
+    watch: Arc<QuoteWatch>,
+    binding: QuoteSubscriptionSession,
+) {
+    if watch.wants_quotes() {
+        let app = app.clone();
+        async_runtime::spawn(async move {
+            if let Some(status) = binding.reconcile(&watch).await {
+                let _ = app.emit("market-quote-subscription", status);
+            }
+        });
+    }
+}
+
+#[tauri::command]
+pub async fn set_market_quote_symbols(
+    app: AppHandle,
+    state: State<'_, MarketState>,
+    symbols: Vec<String>,
+) -> Result<MarketQuoteSubscription, String> {
+    if symbols.len() > MAX_QUOTE_SYMBOLS {
+        return Err(format!("一次最多订阅 {MAX_QUOTE_SYMBOLS} 个标的报价"));
+    }
+    state.quote_watch.replace(symbols);
+    let binding = {
+        let guard = if state.quote_watch.wants_quotes() {
+            market_session(&app, &state).await?
+        } else {
+            state.session().await
+        };
+        guard
+            .as_ref()
+            .map(|session| session.quote_subscriptions.clone())
+    };
+    if let Some(binding) = binding {
+        if let Some(status) = binding.reconcile(&state.quote_watch).await {
+            let _ = app.emit("market-quote-subscription", &status);
+            return Ok(status);
+        }
+        // A chart session switch won the race. Its new connection restores the
+        // desired scope; this old connection no longer publishes live quotes.
+    }
+    Ok(QuoteSubscriptions::default().status(&state.quote_watch.requested()))
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MarketQuotePush {
+    symbol: String,
+    session: CandleTradeSession,
+    timestamp: i64,
+    sequence: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    open: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    high: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    low: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    volume: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turnover: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trade_status: Option<i32>,
+}
+
+#[derive(Default)]
+pub(super) struct QuotePushFilter {
+    state: HashMap<String, SeenQuote>,
+}
+
+struct SeenQuote {
+    timestamp: i64,
+    session: CandleTradeSession,
+    trusted_price: bool,
+}
+
+impl QuotePushFilter {
+    fn select(
+        &mut self,
+        watch: &QuoteWatch,
+        raw_symbol: &str,
+        quote: &PushQuote,
+    ) -> Option<MarketQuotePush> {
+        let symbol = market_symbol(raw_symbol).ok()?;
+        let timestamp = quote.timestamp.unix_timestamp();
+        let session = CandleTradeSession::from(quote.trade_session);
+        if timestamp <= 0 {
+            return None;
+        }
+
+        let requested = watch
+            .requested
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !requested.symbols.contains(&symbol) {
+            return None;
+        }
+        if self.state.len() > MAX_QUOTE_SYMBOLS * 2 {
+            self.state
+                .retain(|code, _| requested.symbols.contains(code));
+        }
+        let seen = self.state.get(&symbol);
+        if seen.is_some_and(|sample| timestamp < sample.timestamp) {
+            return None;
+        }
+
+        // SDK 5.7 fills omitted values from one cache per symbol, regardless
+        // of session. A US phase needs its own first trade before trusting a
+        // carried price. Session-specific daily statistics come from the pull.
+        let us_stock = symbol.ends_with(".US") && !symbol.starts_with('.');
+        let same_phase_trade = seen.is_some_and(|sample| {
+            sample.session == session
+                && sample.trusted_price
+                && timestamp - sample.timestamp < 30 * 60
+        });
+        let has_trade =
+            quote.current_volume > 0 || quote.current_turnover > longbridge::Decimal::ZERO;
+        let trustworthy_price =
+            has_trade || same_phase_trade || (!us_stock && session == CandleTradeSession::Regular);
+        let last = trustworthy_price
+            .then(|| positive_quote_value(quote.last_done))
+            .flatten();
+        let phase_marker = seen.is_none_or(|sample| sample.session != session);
+        self.state.insert(
+            symbol.clone(),
+            SeenQuote {
+                timestamp,
+                session,
+                trusted_price: last.is_some(),
+            },
+        );
+        let regular_stats = !us_stock && session == CandleTradeSession::Regular;
+        let status = quote.trade_status as i32;
+        if !phase_marker && last.is_none() && !regular_stats && status == 0 {
+            return None;
+        }
+        let sequence = watch
+            .sequence
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1);
+        Some(MarketQuotePush {
+            symbol,
+            session,
+            timestamp,
+            sequence: sequence.to_string(),
+            last,
+            open: regular_stats
+                .then(|| positive_quote_value(quote.open))
+                .flatten(),
+            high: regular_stats
+                .then(|| positive_quote_value(quote.high))
+                .flatten(),
+            low: regular_stats
+                .then(|| positive_quote_value(quote.low))
+                .flatten(),
+            volume: regular_stats
+                .then(|| reported_quote_volume(quote.volume))
+                .flatten(),
+            turnover: regular_stats
+                .then(|| positive_quote_value(quote.turnover))
+                .flatten(),
+            // The SDK maps absent status to Normal (zero); the snapshot is
+            // authoritative when clearing a non-normal status.
+            trade_status: (status != 0).then_some(status),
+        })
+    }
+
+    pub(super) fn emit(
+        &mut self,
+        app: &AppHandle,
+        watch: &QuoteWatch,
+        open: &AtomicBool,
+        symbol: &str,
+        quote: &PushQuote,
+    ) {
+        if let Some(push) = self.select(watch, symbol, quote) {
+            if open.load(Ordering::Relaxed) {
+                let _ = app.emit("market-quote", push);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use longbridge::{
+        quote::{PushEventDetail, TradeSession},
+        Decimal,
+    };
+    use time::OffsetDateTime;
+
+    fn set(watch: &QuoteWatch, symbols: &[&str]) {
+        watch.replace(symbols.iter().map(|symbol| (*symbol).to_owned()).collect());
+    }
+
+    fn quote(timestamp: i64, session: TradeSession, current_volume: i64) -> PushQuote {
+        PushQuote {
+            last_done: Decimal::new(2345, 1),
+            open: Decimal::new(2350, 1),
+            high: Decimal::new(2370, 1),
+            low: Decimal::new(2300, 1),
+            timestamp: OffsetDateTime::from_unix_timestamp(timestamp).unwrap(),
+            volume: 1_000,
+            turnover: Decimal::new(240000, 0),
+            current_volume,
+            trade_session: session,
+            ..PushQuote::default()
+        }
+    }
+
+    #[test]
+    fn desired_scope_normalizes_without_rebinding_identical_sets() {
+        let watch = QuoteWatch::default();
+        set(&watch, &["00700.hk", "700.HK", "AAPL.US", "D05.SG"]);
+        let status = QuoteSubscriptions::default().status(&watch.requested());
+        assert_eq!(status.generation, 1);
+        assert!(status.subscribed.is_empty());
+        assert_eq!(status.unavailable, ["700.HK", "AAPL.US", "D05.SG"]);
+        set(&watch, &["AAPL.US", "700.HK", "D05.SG"]);
+        assert_eq!(watch.requested().generation, 1);
+        set(&watch, &["AAPL.US"]);
+        assert_eq!(watch.requested().generation, 2);
+    }
+
+    #[test]
+    fn quote_stream_does_not_carry_a_previous_us_phase_price_or_daily_metrics() {
+        let watch = QuoteWatch::default();
+        set(&watch, &["AAPL.US"]);
+        let mut filter = QuotePushFilter::default();
+        let pre = quote(100, TradeSession::Pre, 5);
+        let received = filter.select(&watch, "AAPL.US", &pre).unwrap();
+        assert_eq!(received.session, CandleTradeSession::Pre);
+        assert_eq!(received.last, Some(234.5));
+        assert_eq!(received.sequence, "1");
+        assert!(received.volume.is_none() && received.open.is_none());
+
+        let first_regular = quote(101, TradeSession::Intraday, 0);
+        let received = filter.select(&watch, "AAPL.US", &first_regular).unwrap();
+        assert_eq!(received.session, CandleTradeSession::Regular);
+        assert!(received.last.is_none());
+        assert!(filter.select(&watch, "AAPL.US", &first_regular).is_none());
+        assert!(filter.select(&watch, "AAPL.US", &pre).is_none());
+        let live = quote(101, TradeSession::Intraday, 10);
+        assert_eq!(
+            filter.select(&watch, "AAPL.US", &live).unwrap().last,
+            Some(234.5)
+        );
+        set(&watch, &[]);
+        assert!(filter.select(&watch, "AAPL.US", &live).is_none());
+    }
+
+    #[test]
+    fn regular_hong_kong_quotes_include_reported_metrics_in_the_same_payload() {
+        let watch = QuoteWatch::default();
+        set(&watch, &["700.HK"]);
+        let mut filter = QuotePushFilter::default();
+        let received = filter
+            .select(&watch, "00700.HK", &quote(100, TradeSession::Intraday, 0))
+            .unwrap();
+        assert_eq!(received.symbol, "700.HK");
+        assert_eq!(received.open, Some(235.0));
+        assert_eq!(received.last, Some(234.5));
+        assert_eq!(received.volume, Some(1_000));
+        assert!(received.trade_status.is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "uses the locally authorized Longbridge SDK to subscribe to live quotes"]
+    async fn live_longbridge_quote_scope() {
+        let config = super::super::cached_config(&std::env::temp_dir())
+            .await
+            .unwrap();
+        let (quotes, mut receiver) = QuoteContext::new(Arc::new(config.quote));
+        let watch = QuoteWatch::default();
+        set(&watch, &["AAPL.US", "700.HK"]);
+        let open = AtomicBool::new(true);
+        let mut subscriptions = QuoteSubscriptions::default();
+        subscriptions
+            .reconcile(&quotes, &watch.requested().symbols, &open)
+            .await;
+        let result = subscriptions.status(&watch.requested());
+        assert_eq!(result.subscribed, ["700.HK", "AAPL.US"]);
+        assert!(result.unavailable.is_empty());
+        assert_eq!(
+            quotes
+                .subscriptions()
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|item| item.sub_types.contains(SubFlags::QUOTE))
+                .count(),
+            2
+        );
+        let mut filter = QuotePushFilter::default();
+        let received = timeout(Duration::from_secs(15), async {
+            while let Some(event) = receiver.recv().await {
+                if let PushEventDetail::Quote(quote) = event.detail {
+                    if let Some(push) = filter.select(&watch, &event.symbol, &quote) {
+                        return Some(push);
+                    }
+                }
+            }
+            None
+        })
+        .await
+        .expect("subscription should first push a quote snapshot")
+        .expect("quote stream closed");
+        assert!(["AAPL.US", "700.HK"].contains(&received.symbol.as_str()));
+        assert!(received.timestamp > 0);
+        println!(
+            "Longbridge first quote push: {} {:?}, price present: {}",
+            received.symbol,
+            received.session,
+            received.last.is_some()
+        );
+
+        set(&watch, &["AAPL.US"]);
+        subscriptions
+            .reconcile(&quotes, &watch.requested().symbols, &open)
+            .await;
+        assert_eq!(
+            subscriptions.status(&watch.requested()).subscribed,
+            ["AAPL.US"]
+        );
+        assert!(!subscriptions.attempted.contains("700.HK"));
+        set(&watch, &[]);
+        subscriptions
+            .reconcile(&quotes, &watch.requested().symbols, &open)
+            .await;
+        assert!(subscriptions.attempted.is_empty());
+        // The SDK also lists cached security records after unsubscription.
+        assert!(quotes
+            .subscriptions()
+            .await
+            .unwrap()
+            .into_iter()
+            .all(|item| item.sub_types.is_empty() && item.candlesticks.is_empty()));
+    }
+}

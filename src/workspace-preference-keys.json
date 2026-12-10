@@ -1,0 +1,43 @@
+{
+  "fixed": [
+    "local-indicator-workbench.appearance.v1",
+    "local-indicator-workbench.backtest-defaults.v1",
+    "local-indicator-workbench.backtest-position.v1",
+    "local-indicator-workbench.backtest-presets.v1",
+    "local-indicator-workbench.chart-presentation.v1",
+    "local-indicator-workbench.collapsed-drawing-groups.v1",
+    "local-indicator-workbench.drawings.v1",
+    "local-indicator-workbench.drawings.v2",
+    "local-indicator-workbench.indicator-template-restore.v1",
+    "local-indicator-workbench.indicator-templates.v1",
+    "local-indicator-workbench.last-demo.v1",
+    "local-indicator-workbench.layout.v1",
+    "local-indicator-workbench.locale.v1",
+    "local-indicator-workbench.market-period-options.v1",
+    "local-indicator-workbench.market-regular-only.v1",
+    "local-indicator-workbench.market-setup-seen.v1",
+    "local-indicator-workbench.market.v1",
+    "local-indicator-workbench.multi-chart.v1",
+    "local-indicator-workbench.pine-screener-selection.v1",
+    "local-indicator-workbench.pine-word-wrap.v1",
+    "local-indicator-workbench.preferences.v1",
+    "local-indicator-workbench.profiles.v1",
+    "local-indicator-workbench.quick-search.v1",
+    "local-indicator-workbench.recent-symbols.v1",
+    "local-indicator-workbench.replay-scope.v1",
+    "local-indicator-workbench.research-tab.v1",
+    "local-indicator-workbench.script-sidebar-disclosures.v1",
+    "local-indicator-workbench.script-sidebar-scope.v1",
+    "local-indicator-workbench.stock-screener-profiles.v1",
+    "local-indicator-workbench.symbol-details-open.v1",
+    "local-indicator-workbench.time-axes.v1",
+    "local-indicator-workbench.watchlist-columns.v1",
+    "local-indicator-workbench.watchlist-flags.v1",
+    "local-indicator-workbench.watchlist.v1",
+    "local-indicator-workbench.watchlists.v2",
+    "workbench.secondary-chart-script-folds.v1"
+  ],
+  "prefixes": [
+    "local-indicator-workbench.comparison.v2:"
+  ]
+}

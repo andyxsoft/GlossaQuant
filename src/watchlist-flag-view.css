@@ -1,0 +1,98 @@
+.watchlist-flag-button,
+.watchlist-flag-filter {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-block-size: 24px;
+  padding: 2px 5px;
+}
+
+.watchlist-flag-button {
+  inline-size: 26px;
+  padding: 0;
+  border-color: transparent;
+}
+
+.watchlist-row > .watchlist-flag-button {
+  align-self: stretch;
+  inline-size: 22px;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.watchlist-flag-button:focus-visible { outline-offset: -2px; }
+.watchlist-flag-button[aria-expanded='true'], .watchlist-flag-filter[aria-expanded='true'] { background: var(--control-hover); }
+.watchlist-flag-filter:not([data-flag-filter='list']) { flex: 1 1 0; min-inline-size: 0; justify-content: flex-start; }
+.watchlist-flag-filter-label { flex: 1; min-width: 0; overflow: hidden; color: var(--text); text-align: start; text-overflow: ellipsis; }
+.watchlist-flag-filter-label[hidden] { display: none; }
+.watchlist-flag-caret { width: 5px; height: 5px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-1px) rotate(45deg); }
+
+.watchlist-flag-icon {
+  position: relative;
+  flex: 0 0 11px;
+  width: 11px;
+  height: 12px;
+  color: var(--watchlist-flag-color, var(--muted));
+}
+
+.watchlist-flag-icon::before, .watchlist-flag-icon::after { content: ''; position: absolute; background: currentColor; }
+.watchlist-flag-icon::before { inset: 0 0 4px 1px; clip-path: polygon(0 0, 100% 0, 78% 50%, 100% 100%, 0 100%); }
+.watchlist-flag-icon::after { inset: 0 auto 0 0; width: 1px; border-radius: 2px; }
+.watchlist-flag-button:not([data-flag-color]) .watchlist-flag-icon::before,
+.watchlist-flag-menu [data-flag-choice='clear'] .watchlist-flag-icon::before { opacity: .35; }
+
+[data-flag-color='red'] { --watchlist-flag-color: #ae3650; }
+[data-flag-color='orange'] { --watchlist-flag-color: #a35512; }
+[data-flag-color='green'] { --watchlist-flag-color: #177648; }
+[data-flag-color='cyan'] { --watchlist-flag-color: #08737b; }
+[data-flag-color='blue'] { --watchlist-flag-color: #355fb6; }
+[data-flag-color='purple'] { --watchlist-flag-color: #7651bc; }
+[data-flag-color='pink'] { --watchlist-flag-color: #a4397f; }
+:root[data-theme='dark'] [data-flag-color='red'] { --watchlist-flag-color: #ff90a2; }
+:root[data-theme='dark'] [data-flag-color='orange'] { --watchlist-flag-color: #ffc083; }
+:root[data-theme='dark'] [data-flag-color='green'] { --watchlist-flag-color: #8edab0; }
+:root[data-theme='dark'] [data-flag-color='cyan'] { --watchlist-flag-color: #83dde5; }
+:root[data-theme='dark'] [data-flag-color='blue'] { --watchlist-flag-color: #9dbdff; }
+:root[data-theme='dark'] [data-flag-color='purple'] { --watchlist-flag-color: #c3a1ff; }
+:root[data-theme='dark'] [data-flag-color='pink'] { --watchlist-flag-color: #ffa6d9; }
+
+.watchlist-flag-menu {
+  position: fixed;
+  z-index: 28;
+  width: min(206px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 20px rgb(8 16 31 / .22);
+}
+
+.watchlist-flag-menu[hidden], .watchlist-flag-button[hidden], .watchlist-flag-filter[hidden] { display: none; }
+.watchlist-flag-menu-title { padding: 4px 7px; color: var(--muted); overflow-wrap: anywhere; font-size: 11px; font-weight: 650; }
+.watchlist-flag-menu button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 27px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: start;
+}
+
+.watchlist-flag-menu button[aria-checked='true'] { background: var(--accent-soft); }
+.watchlist-flag-menu button[aria-checked='true']::after { content: '✓'; margin-inline-start: auto; color: var(--accent); }
+.watchlist-flag-menu button:is(:hover, :focus-visible) { background: var(--control-hover); outline-offset: -2px; }
+.watchlist-flag-menu[data-flag-menu='filter'] button[data-flag-choice='red'],
+.watchlist-flag-menu button[data-flag-choice='clear'] { margin-top: 3px; border-top: 1px solid var(--edge); }
