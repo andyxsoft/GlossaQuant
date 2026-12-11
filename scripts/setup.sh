@@ -175,7 +175,7 @@ bundle_id=$(node -p 'require("./src-tauri/tauri.conf.json").identifier')
 app="$target/release/bundle/macos/$product_name.app"
 
 printf '%s\n' '安装锁定的项目依赖…'
-npm ci --include=dev --no-audit --no-fund || fail 'npm ci 失败，已有 App 保留。'
+npm ci --include=dev --include=optional --no-audit --no-fund || fail 'npm ci 失败，已有 App 保留。'
 printf '%s\n' '构建桌面 App…'
 npm run desktop:build -- --ci -- --locked || fail '桌面构建失败，已有 App 保留。'
 [ -d "$app" ] || fail "未找到桌面构建产物 ${app}。"

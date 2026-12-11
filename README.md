@@ -30,7 +30,7 @@
 
 </details>
 
-**[Try without signing up](#try-the-browser-demo)** · [Install](#install) · [Connect an agent](#skills-and-mcp) · [Read the docs](#documentation)
+**[Install and open](#run-glossaquant-in-your-browser)** · [Run from source](#run-the-frontend-from-source) · [Connect an agent](#skills-and-mcp) · [Read the docs](#documentation)
 
 ## Demos
 
@@ -51,29 +51,30 @@
 
 Both demos use built-in simulated data. Open either image for a full-size view.
 
-## Try the browser demo
+## Run GlossaQuant in your browser
 
-Clone the repository and run these commands in the checkout with Node.js 22.20 or newer.
+GlossaQuant runs a local service and opens the full workbench in your default browser. The installer downloads the source and any missing build tools, installs the project's dependencies and research engines, and creates a launcher.
+
+Installation needs internet access. macOS may prompt you to install Apple Command Line Tools. Windows may prompt for administrator approval when installing Build Tools or the Windows SDK.
+
+**macOS 13.5+**
 
 ```sh
-npm ci
-npm run dev
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
 ```
 
-1. Open the local address printed in the terminal.
-2. Select **EMA crossover backtest** under **Indicators and strategies → Workbench strategy examples**.
-3. Click **Backtest** beside the strategy in **Chart strategies** to see equity, drawdown and simulated trades.
+**Ubuntu 24.04 Desktop**
 
-Run `npm run build` to create a production build of the frontend.
-
-## Install
-
-Run the command for your platform from any directory to download and build the source and create a launcher. Installation needs internet access and, on macOS, the Apple Command Line Tools.
-
-**macOS 13.5+ / Ubuntu 24.04 Desktop**
-
-```sh
-bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+```bash
+bash -o pipefail -c '
+  if ! command -v curl >/dev/null 2>&1; then
+    apt=()
+    if (( EUID != 0 )); then apt=(sudo); fi
+    "${apt[@]}" apt-get update &&
+      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
+  fi
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh
+'
 ```
 
 **Windows 11 x64 (PowerShell)**
@@ -86,7 +87,7 @@ bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com
 
 | Platform | Fresh install location | Launcher |
 | --- | --- | --- |
-| macOS | `~/Applications/` | Open **GlossaQuant.app** or **GlossaQuant Browser.app** in Finder. |
+| macOS | `~/Applications/` | Open **GlossaQuant Browser.app** in Finder. **GlossaQuant.app** opens the same workbench in a desktop window. |
 | Ubuntu | `~/.local/opt/GlossaQuant/` | Open **GlossaQuant** from the applications menu. |
 | Windows | `%LOCALAPPDATA%\GlossaQuant\` | Open **GlossaQuant** from the Start menu. |
 
@@ -95,15 +96,14 @@ bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com
 <details>
 <summary>Show custom commands, shortcuts and source installation</summary>
 
-Set `WORKBENCH_INSTALL_DIR` to an absolute path before running the installer.
+Set `WORKBENCH_INSTALL_DIR` to an absolute path, then run the corresponding installer above.
 
 ```sh
-WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant" bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+export WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant"
 ```
 
 ```powershell
 $env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.ps1').Content))
 ```
 
 macOS creates links for both app bundles in `~/Applications`. Ubuntu creates `~/.local/share/applications/quant-workbench.desktop` by default, or places it in `$XDG_DATA_HOME/applications/` when set. Windows creates `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`.
@@ -117,6 +117,23 @@ If you already have the source, run the installer for your platform from the rep
 | Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1` |
 
 </details>
+
+## Run the frontend from source
+
+The standalone frontend supports charts and Pine backtests with built-in data or your CSV files. Use the browser workbench above for live market data, saved research, and MCP.
+
+In a checkout, run these commands with Node.js 22.20 or later.
+
+```sh
+npm ci --include=optional
+npm run dev
+```
+
+1. Open the local address printed in the terminal.
+2. Select **EMA crossover backtest** under **Indicators and strategies → Workbench strategy examples**.
+3. Click **Backtest** beside the strategy in **Chart strategies** to see equity, drawdown and simulated trades.
+
+Run `npm run build` to create a production build of the frontend.
 
 ## Skills and MCP
 

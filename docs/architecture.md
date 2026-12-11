@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TB
-    browser["Installed browser UI<br/>Up to four windows"]
+    browser["Browser workbench<br/>Up to four windows"]
     desktop["macOS desktop app<br/>Tauri WebView"]
     agent["Codex, Qoder and other MCP clients"]
     host["Local Rust service<br/>Market data, settings and alerts"]
@@ -25,7 +25,7 @@ flowchart TB
     research <-->|"Save or reopen by ID"| archive
 ```
 
-- The installed browser workbench and macOS app use the same TypeScript UI. Lightweight Charts renders charts, CodeMirror edits Pine, and a PineTS Web Worker computes indicators and chart backtests. The standalone Vite demo runs with built-in or imported CSV data. [Frontend host](../src/workbench-host.ts) · [Pine worker](../src/pine.worker.ts)
+- The browser workbench is the main interface on all three platforms. The macOS app uses the same TypeScript UI. Lightweight Charts renders charts, CodeMirror edits Pine, and a PineTS Web Worker computes indicators and chart backtests. The standalone Vite frontend supports built-in or imported CSV data. [Frontend host](../src/workbench-host.ts) · [Pine worker](../src/pine.worker.ts)
 - The local service shares equivalent Longbridge subscriptions, history requests, and quote snapshots across browser windows. Each screen restores its own symbols, intervals, indicators, and layout. The service keeps shared preferences, scripts, and alert rules in local SQLite databases. [Browser service](../src-tauri/src/browser_service.rs) · [Market data adapters](../src-tauri/src/market.rs)
 - The installed workbench can use saved market history or imported CSV for research. Longbridge supplies both historical and live data where the account has access. Tencent Quotes and Yahoo Finance supply completed daily bars. [Data source capabilities](../src/market-data-gateway.ts)
 - STDIO MCP can open research archives and run experiments with the GUI closed. Chart and script-library operations require user authorization in the target workbench view. [Agent setup](agent.md) · [MCP entry](../research/entry.mjs)

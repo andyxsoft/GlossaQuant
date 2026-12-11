@@ -30,7 +30,7 @@
 
 </details>
 
-**[免註冊試跑](#試用瀏覽器版)** · [安裝工作台](#安裝工作台) · [連接 Agent](#skills-與-mcp) · [查看文件](#文件)
+**[安裝並啟動](#在瀏覽器中執行-glossaquant)** · [從原始碼執行](#從原始碼執行前端) · [連接 Agent](#skills-與-mcp) · [查看文件](#文件)
 
 ## 功能示範
 
@@ -51,29 +51,30 @@
 
 兩段示範都使用內建模擬行情。點選圖片可看原始尺寸。
 
-## 試用瀏覽器版
+## 在瀏覽器中執行 GlossaQuant
 
-複製程式碼儲存庫後，在來源目錄使用 Node.js 22.20 或更新版本執行。
+GlossaQuant 在本機執行服務，並在預設瀏覽器開啟完整工作台。安裝指令會下載原始碼、補齊缺少的建置工具、安裝專案相依套件和研究引擎，並建立啟動捷徑。
+
+安裝需要網路。macOS 可能提示安裝 Apple 命令列工具。Windows 安裝 C++ 建置工具或 Windows SDK 時可能需要系統管理員核准。
+
+**macOS 13.5+**
 
 ```sh
-npm ci
-npm run dev
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
 ```
 
-1. 打開終端機顯示的本機位址。
-2. 在 **指標與策略 → 工作台策略示例** 選擇 **均線交叉回測**。
-3. 在 **圖表策略** 按策略旁的 **回測**，查看權益曲線、回撤與模擬成交。
+**Ubuntu 24.04 Desktop**
 
-執行 `npm run build` 產生前端建置結果。
-
-## 安裝工作台
-
-在任意資料夾執行對應系統的指令，下載並建置原始碼，再建立啟動捷徑。安裝需要網路，macOS 也需要 Apple 命令列工具。
-
-**macOS 13.5+ / Ubuntu 24.04 桌面版**
-
-```sh
-bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+```bash
+bash -o pipefail -c '
+  if ! command -v curl >/dev/null 2>&1; then
+    apt=()
+    if (( EUID != 0 )); then apt=(sudo); fi
+    "${apt[@]}" apt-get update &&
+      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
+  fi
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh
+'
 ```
 
 **Windows 11 x64（PowerShell）**
@@ -86,7 +87,7 @@ bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com
 
 | 平台 | 全新安裝位置 | 啟動方式 |
 | --- | --- | --- |
-| macOS | `~/Applications/` | 在 Finder 開啟 **GlossaQuant.app** 或 **GlossaQuant Browser.app**。 |
+| macOS | `~/Applications/` | 從 Finder 開啟 **GlossaQuant Browser.app**。**GlossaQuant.app** 會在桌面視窗開啟同一個工作台。 |
 | Ubuntu | `~/.local/opt/GlossaQuant/` | 在應用程式選單開啟 **GlossaQuant**。 |
 | Windows | `%LOCALAPPDATA%\GlossaQuant\` | 在開始功能表開啟 **GlossaQuant**。 |
 
@@ -95,15 +96,14 @@ bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com
 <details>
 <summary>查看自訂命令、捷徑及從原始碼安裝</summary>
 
-執行安裝命令前，將 `WORKBENCH_INSTALL_DIR` 設定為絕對路徑。
+將 `WORKBENCH_INSTALL_DIR` 設為絕對路徑，再執行上方對應系統的安裝指令。
 
 ```sh
-WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant" bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+export WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant"
 ```
 
 ```powershell
 $env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.ps1').Content))
 ```
 
 macOS 在 `~/Applications` 建立兩個應用程式的連結。Ubuntu 預設寫入 `~/.local/share/applications/quant-workbench.desktop`，有設定 `XDG_DATA_HOME` 時會使用其 `applications/` 目錄。Windows 開始功能表捷徑位於 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`。
@@ -117,6 +117,23 @@ macOS 在 `~/Applications` 建立兩個應用程式的連結。Ubuntu 預設寫�
 | Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1` |
 
 </details>
+
+## 從原始碼執行前端
+
+獨立前端可使用內建樣本或本機 CSV 查看圖表並執行 Pine 回測。即時行情、研究紀錄及 MCP 可透過上方安裝的瀏覽器工作台使用。
+
+複製程式碼儲存庫後，在原始碼目錄中使用 Node.js 22.20 或更新版本執行。
+
+```sh
+npm ci --include=optional
+npm run dev
+```
+
+1. 打開終端機顯示的本機位址。
+2. 在 **指標與策略 → 工作台策略示例** 選擇 **均線交叉回測**。
+3. 在 **圖表策略** 按策略旁的 **回測**，查看權益曲線、回撤與模擬成交。
+
+執行 `npm run build` 產生前端建置結果。
 
 ## Skills 與 MCP
 

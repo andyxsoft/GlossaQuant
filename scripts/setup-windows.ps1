@@ -15,6 +15,7 @@ if (!(Test-Path "package-lock.json") -or !(Test-Path "src-tauri/Cargo.lock")) {
 $setupRoot = Join-Path (Get-Location) "src-tauri/target/setup"
 $cargoBin = if ($env:CARGO_HOME) { Join-Path $env:CARGO_HOME "bin" } else { Join-Path $env:USERPROFILE ".cargo/bin" }
 $nodeVersion = "24.22.3"
+$rustToolchain = "1.100.0-x86_64-pc-windows-msvc"
 $nodeFolder = Join-Path $setupRoot "node-v$nodeVersion-win-x64"
 $env:Path = "$env:Path;$cargoBin;$nodeFolder"
 $env:RUSTUP_AUTO_INSTALL = "0"
@@ -35,17 +36,49 @@ function Test-Rust {
     } catch { return $false }
 }
 
+function Find-Rust {
+    if (Test-Rust) { return $true }
+    if (!(Get-Command rustup.exe -ErrorAction SilentlyContinue)) { return $false }
+    try {
+        $compiler = & rustup.exe which --toolchain $rustToolchain rustc 2>$null
+        if ($LASTEXITCODE -ne 0 -or !$compiler) { return $false }
+    } catch { return $false }
+    $originalPath = $env:Path
+    $env:Path = "$(Split-Path -Parent $compiler);$originalPath"
+    if (Test-Rust) { return $true }
+    $env:Path = $originalPath
+    return $false
+}
+
+function Test-Python([string]$Executable) {
+    if (!$Executable -or !(Test-Path -LiteralPath $Executable -PathType Leaf)) { return $false }
+    try {
+        & $Executable -IB -c "import ensurepip, sys, venv; sys.exit(not (sys.version_info[:2] == (3, 12) and sys.maxsize > 2**32))" >$null 2>$null
+        return $LASTEXITCODE -eq 0
+    } catch { return $false }
+}
+
 function Get-Python {
-    if ($env:WORKBENCH_PYTHON -and (Test-Path $env:WORKBENCH_PYTHON)) {
-        return $env:WORKBENCH_PYTHON
-    }
     $known = Join-Path $env:LOCALAPPDATA "Programs/Python/Python312/python.exe"
-    if (Test-Path $known) { return $known }
+    foreach ($candidate in @($env:WORKBENCH_PYTHON, $known)) {
+        if (Test-Python $candidate) { return $candidate }
+    }
     if (Get-Command py.exe -ErrorAction SilentlyContinue) {
         try {
-            $python = & py.exe -3.12 -c "import sys; print(sys.executable)" 2>$null
-            if ($LASTEXITCODE -eq 0 -and (Test-Path $python)) { return $python }
-        } catch { return $null }
+            $registered = & py.exe -0p 2>$null
+            foreach ($entry in $registered) {
+                if ($entry -match '^\s*-(?:V:)?(?:\S+/)?3\.12(?:-64)?\s+(?:\*\s+)?(.+?python\.exe)\s*$') {
+                    $candidate = $Matches[1]
+                    if (Test-Python $candidate) { return $candidate }
+                }
+            }
+        } catch { Write-Verbose "Python Launcher did not find Python 3.12." }
+    }
+    $storeAliasPath = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\*"
+    foreach ($command in (Get-Command python.exe -CommandType Application -All -ErrorAction SilentlyContinue)) {
+        if ($command.Source -notlike $storeAliasPath -and (Test-Python $command.Source)) {
+            return $command.Source
+        }
     }
     return $null
 }
@@ -57,22 +90,44 @@ function Test-BuildTools {
     return [bool](& $finder -latest -products "*" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
 }
 
+function Test-WindowsSdk {
+    $sdkRoot = Get-ItemPropertyValue -Path "HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots" `
+        -Name KitsRoot10 -ErrorAction SilentlyContinue
+    if (!$sdkRoot) { return $false }
+    $libraries = Join-Path $sdkRoot "Lib"
+    foreach ($version in (Get-ChildItem -LiteralPath $libraries -Directory -ErrorAction SilentlyContinue)) {
+        $rc = Join-Path $sdkRoot "bin\$($version.Name)\x64\rc.exe"
+        if ((Test-Path -LiteralPath (Join-Path $version.FullName "um\x64\kernel32.lib") -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $version.FullName "ucrt\x64\ucrt.lib") -PathType Leaf) -and
+            (Test-Path -LiteralPath $rc -PathType Leaf)) { return $true }
+    }
+    return $false
+}
+
 function Use-Winget {
+    if (Get-Command winget.exe -ErrorAction SilentlyContinue) { return }
+    try {
+        Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
+    } catch { Write-Verbose "Windows App Installer could not be registered." }
+    $appAliases = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps"
+    $env:Path = "$env:Path;$appAliases"
     if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-        throw "缺少 Windows App Installer。请安装 WinGet 后重试。"
+        throw "无法使用 WinGet。请在 Microsoft Store 安装或更新 App Installer 后重试。"
     }
 }
 
 $hasNode = Test-Node
-$hasRust = Test-Rust
+$hasRust = Find-Rust
 $hasBuildTools = Test-BuildTools
+$hasWindowsSdk = Test-WindowsSdk
 $python = Get-Python
 if ($Check) {
     if (!$hasNode) { Write-Host "缺少 Node.js 22.20+ 或 npm。" }
     if (!$hasRust) { Write-Host "缺少 Rust 1.95+ 或 Cargo。" }
     if (!$hasBuildTools) { Write-Host "缺少 Visual Studio C++ Build Tools。" }
-    if (!$python) { Write-Host "缺少 Python 3.12。" }
-    if (!$hasNode -or !$hasRust -or !$hasBuildTools -or !$python) { exit 1 }
+    if (!$hasWindowsSdk) { Write-Host "缺少 Windows SDK 的 x64 库或资源编译器。" }
+    if (!$python) { Write-Host "缺少支持 venv 和 pip 的 64 位 Python 3.12。" }
+    if (!$hasNode -or !$hasRust -or !$hasBuildTools -or !$hasWindowsSdk -or !$python) { exit 1 }
     Write-Host "环境检查通过。"
     exit 0
 }
@@ -86,11 +141,17 @@ if (!$hasNode) {
     }
     Expand-Archive -LiteralPath $archive -DestinationPath $setupRoot -Force
     $env:Path = "$nodeFolder;$env:Path"
+    if (!(Test-Node)) { throw "下载的 Node.js 或 npm 无法运行。" }
 }
 if (!$hasBuildTools) {
     Use-Winget
     & winget.exe install --exact --id Microsoft.VisualStudio.2022.BuildTools --source winget --override "--passive --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
     if ($LASTEXITCODE -ne 0 -or !(Test-BuildTools)) { throw "C++ Build Tools 准备失败，请完成系统安装后重试。" }
+}
+if (!(Test-WindowsSdk)) {
+    Use-Winget
+    & winget.exe install --exact --id Microsoft.WindowsSDK.10.0.26100 --source winget
+    if ($LASTEXITCODE -ne 0 -or !(Test-WindowsSdk)) { throw "Windows SDK 准备失败，请完成系统安装后重试。" }
 }
 if (!$hasRust) {
     if (!(Get-Command rustup.exe -ErrorAction SilentlyContinue)) {
@@ -99,10 +160,9 @@ if (!$hasRust) {
         & $installer -y --profile minimal --default-toolchain none --no-modify-path
         if ($LASTEXITCODE -ne 0) { throw "Rust 初始化失败。" }
     }
-    & rustup.exe toolchain install 1.100.0-x86_64-pc-windows-msvc --profile minimal --no-self-update
+    & rustup.exe toolchain install $rustToolchain --profile minimal --no-self-update
     if ($LASTEXITCODE -ne 0) { throw "Rust 工具链安装失败。" }
-    $compiler = & rustup.exe which --toolchain 1.100.0-x86_64-pc-windows-msvc rustc
-    $env:Path = "$(Split-Path -Parent $compiler);$env:Path"
+    if (!(Find-Rust)) { throw "已安装的 Rust 工具链无法运行。" }
 }
 if (!$python) {
     Use-Winget
@@ -121,7 +181,7 @@ if (!$env:WORKBENCH_INSTALL_DIR) {
         Join-Path $env:LOCALAPPDATA $config.productName
     }
 }
-& npm.cmd ci --include=dev --no-audit --no-fund
+& npm.cmd ci --include=dev --include=optional --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { throw "npm ci 失败。" }
 & npm.cmd run workbench:install
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

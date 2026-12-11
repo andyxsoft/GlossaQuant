@@ -30,7 +30,7 @@
 
 </details>
 
-**[가입 없이 체험](#브라우저에서-체험)** · [설치](#작업대-설치) · [에이전트 연결](#skills-및-mcp) · [문서 보기](#문서)
+**[설치 후 실행](#브라우저에서-glossaquant-실행)** · [소스에서 실행](#소스에서-프런트엔드-실행) · [에이전트 연결](#skills-및-mcp) · [문서 보기](#문서)
 
 ## 기능 데모
 
@@ -51,29 +51,30 @@
 
 두 데모 모두 내장 모의 시세를 사용합니다. 이미지를 열면 원본 크기로 볼 수 있습니다.
 
-## 브라우저에서 체험
+## 브라우저에서 GlossaQuant 실행
 
-저장소를 복제한 뒤, 해당 디렉터리에서 Node.js 22.20 이상으로 아래 명령을 실행합니다.
+GlossaQuant는 로컬 서비스를 실행하고 기본 브라우저에서 전체 작업대를 엽니다. 설치 프로그램은 소스를 내려받고, 부족한 빌드 도구와 프로젝트 의존성, 연구 엔진을 설치한 뒤 바로가기를 만듭니다.
+
+인터넷 연결이 필요합니다. macOS에서 Apple 명령줄 도구 설치를 요청할 수 있습니다. Windows에서 C++ 빌드 도구나 Windows SDK를 설치하려면 관리자 승인이 필요할 수 있습니다.
+
+**macOS 13.5+**
 
 ```sh
-npm ci
-npm run dev
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
 ```
 
-1. 터미널에 표시된 로컬 주소를 엽니다.
-2. **지표 및 전략 → 전략 예제**에서 **EMA 교차 백테스트**를 선택합니다.
-3. **차트 전략**에서 전략 옆의 **백테스트**를 클릭해 자산 곡선, 낙폭과 모의 체결을 확인합니다.
+**Ubuntu 24.04 Desktop**
 
-`npm run build`로 프런트엔드 빌드를 생성할 수 있습니다.
-
-## 작업대 설치
-
-아무 디렉터리에서 운영체제에 맞는 명령을 실행하면 소스를 내려받아 빌드하고 실행 바로가기를 만듭니다. 인터넷 연결이 필요하며 macOS에서는 Apple 명령줄 도구도 필요합니다.
-
-**macOS 13.5+ / Ubuntu 24.04 데스크톱**
-
-```sh
-bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+```bash
+bash -o pipefail -c '
+  if ! command -v curl >/dev/null 2>&1; then
+    apt=()
+    if (( EUID != 0 )); then apt=(sudo); fi
+    "${apt[@]}" apt-get update &&
+      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
+  fi
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh
+'
 ```
 
 **Windows 11 x64(PowerShell)**
@@ -86,7 +87,7 @@ bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com
 
 | 운영체제 | 새 설치 경로 | 실행 방법 |
 | --- | --- | --- |
-| macOS | `~/Applications/` | Finder에서 **GlossaQuant.app** 또는 **GlossaQuant Browser.app**을 엽니다. |
+| macOS | `~/Applications/` | Finder에서 **GlossaQuant Browser.app**을 엽니다. **GlossaQuant.app**은 같은 작업대를 데스크톱 창에서 엽니다. |
 | Ubuntu | `~/.local/opt/GlossaQuant/` | 응용 프로그램 메뉴에서 **GlossaQuant**를 엽니다. |
 | Windows | `%LOCALAPPDATA%\GlossaQuant\` | 시작 메뉴에서 **GlossaQuant**를 엽니다. |
 
@@ -95,15 +96,14 @@ bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com
 <details>
 <summary>사용자 지정 명령, 바로 가기, 소스에서 설치</summary>
 
-설치 명령을 실행하기 전에 `WORKBENCH_INSTALL_DIR`을 절대 경로로 설정합니다.
+`WORKBENCH_INSTALL_DIR`에 절대 경로를 설정한 뒤 위의 설치 명령을 실행합니다.
 
 ```sh
-WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant" bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+export WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant"
 ```
 
 ```powershell
 $env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.ps1').Content))
 ```
 
 macOS는 `~/Applications`에 두 앱의 링크를 만듭니다. Ubuntu의 기본 바로 가기는 `~/.local/share/applications/quant-workbench.desktop`이며, `XDG_DATA_HOME`을 설정하면 그 아래 `applications/` 디렉터리에 생성됩니다. Windows 시작 메뉴 바로 가기는 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`에 있습니다.
@@ -117,6 +117,23 @@ macOS는 `~/Applications`에 두 앱의 링크를 만듭니다. Ubuntu의 기본
 | Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1` |
 
 </details>
+
+## 소스에서 프런트엔드 실행
+
+독립 프런트엔드에서는 내장 데이터나 CSV로 차트와 Pine 백테스트를 사용할 수 있습니다. 실시간 시세, 저장된 연구 기록과 MCP는 위에서 설치한 브라우저 작업대에서 사용할 수 있습니다.
+
+저장소를 복제한 뒤, 해당 디렉터리에서 Node.js 22.20 이상으로 아래 명령을 실행합니다.
+
+```sh
+npm ci --include=optional
+npm run dev
+```
+
+1. 터미널에 표시된 로컬 주소를 엽니다.
+2. **지표 및 전략 → 전략 예제**에서 **EMA 교차 백테스트**를 선택합니다.
+3. **차트 전략**에서 전략 옆의 **백테스트**를 클릭해 자산 곡선, 낙폭과 모의 체결을 확인합니다.
+
+`npm run build`로 프런트엔드 빌드를 생성할 수 있습니다.
 
 ## Skills 및 MCP
 

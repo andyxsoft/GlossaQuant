@@ -30,7 +30,7 @@
 
 </details>
 
-**[登録なしで試す](#ブラウザーで試す)** · [インストール](#インストール) · [エージェント連携](#skills-と-mcp) · [ドキュメント](#ドキュメント)
+**[インストールして起動](#ブラウザーで-glossaquant-を起動)** · [ソースから起動](#ソースからフロントエンドを起動) · [エージェント連携](#skills-と-mcp) · [ドキュメント](#ドキュメント)
 
 ## 操作デモ
 
@@ -51,29 +51,30 @@
 
 内蔵のシミュレーションデータを使用しています。画像を開くと原寸で確認できます。
 
-## ブラウザーで試す
+## ブラウザーで GlossaQuant を起動
 
-リポジトリをクローンし、そのディレクトリで Node.js 22.20 以上を使って実行します。
+GlossaQuant はローカルサービスを起動し、既定のブラウザーでワークベンチを開きます。インストーラーはソースコードを取得し、不足しているビルドツール、依存パッケージ、検証エンジンを準備して、起動用のショートカットを作成します。
+
+インターネット接続が必要です。macOS では Apple のコマンドラインツールのインストールを求められる場合があります。Windows で C++ ビルドツールや Windows SDK をインストールするには、管理者の承認が必要な場合があります。
+
+**macOS 13.5+**
 
 ```sh
-npm ci
-npm run dev
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
 ```
 
-1. ターミナルに表示されたローカルアドレスを開きます。
-2. **インジケーターと戦略 → 戦略のサンプル** で **EMA クロスのバックテスト** を選びます。
-3. **チャートの戦略** で戦略の横の **バックテスト** をクリックすると、資産曲線、ドローダウン、模擬約定が表示されます。
+**Ubuntu 24.04 Desktop**
 
-`npm run build` でフロントエンドをビルドできます。
-
-## インストール
-
-任意のディレクトリから OS に合ったコマンドを実行すると、ソースコードを取得してビルドし、起動用のショートカットを作成します。ネット接続が必要です。macOS では Apple のコマンドラインツールも必要です。
-
-**macOS 13.5+ / Ubuntu 24.04 Desktop**
-
-```sh
-bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+```bash
+bash -o pipefail -c '
+  if ! command -v curl >/dev/null 2>&1; then
+    apt=()
+    if (( EUID != 0 )); then apt=(sudo); fi
+    "${apt[@]}" apt-get update &&
+      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
+  fi
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh
+'
 ```
 
 **Windows 11 x64（PowerShell）**
@@ -86,7 +87,7 @@ bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com
 
 | OS | 新規インストール先 | 起動方法 |
 | --- | --- | --- |
-| macOS | `~/Applications/` | Finder から **GlossaQuant.app** または **GlossaQuant Browser.app** を開きます。 |
+| macOS | `~/Applications/` | Finder から **GlossaQuant Browser.app** を開きます。**GlossaQuant.app** は同じワークベンチをデスクトップウィンドウで開きます。 |
 | Ubuntu | `~/.local/opt/GlossaQuant/` | アプリケーションメニューから **GlossaQuant** を開きます。 |
 | Windows | `%LOCALAPPDATA%\GlossaQuant\` | スタートメニューから **GlossaQuant** を開きます。 |
 
@@ -95,15 +96,14 @@ bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com
 <details>
 <summary>個別のインストール先、ショートカット、ソースからのインストール</summary>
 
-実行前に `WORKBENCH_INSTALL_DIR` に絶対パスを設定します。
+`WORKBENCH_INSTALL_DIR` に絶対パスを設定してから、上記のインストールコマンドを実行します。
 
 ```sh
-WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant" bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+export WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant"
 ```
 
 ```powershell
 $env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.ps1').Content))
 ```
 
 macOS では `~/Applications` に両方の App のリンクを作成します。Ubuntu の既定のショートカットは `~/.local/share/applications/quant-workbench.desktop` にあり、`XDG_DATA_HOME` が設定されている場合はその `applications/` に作成されます。Windows のショートカットは `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk` です。
@@ -117,6 +117,23 @@ macOS では `~/Applications` に両方の App のリンクを作成します。
 | Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1` |
 
 </details>
+
+## ソースからフロントエンドを起動
+
+単体のフロントエンドでは、内蔵データや CSV でチャートと Pine のバックテストを利用できます。リアルタイム相場、検証結果の保存、MCP には上記の手順でインストールしたワークベンチを使います。
+
+リポジトリをクローンし、そのディレクトリで Node.js 22.20 以上を使って実行します。
+
+```sh
+npm ci --include=optional
+npm run dev
+```
+
+1. ターミナルに表示されたローカルアドレスを開きます。
+2. **インジケーターと戦略 → 戦略のサンプル** で **EMA クロスのバックテスト** を選びます。
+3. **チャートの戦略** で戦略の横の **バックテスト** をクリックすると、資産曲線、ドローダウン、模擬約定が表示されます。
+
+`npm run build` でフロントエンドをビルドできます。
 
 ## Skills と MCP
 

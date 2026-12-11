@@ -25,7 +25,7 @@ case "$arch" in
 esac
 test -f package-lock.json && test -f src-tauri/Cargo.lock || { printf '%s\n' '源码或锁文件不完整。' >&2; exit 1; }
 
-dependencies='build-essential curl file libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev bubblewrap python3.12 python3.12-venv xdg-utils'
+dependencies='apparmor bubblewrap build-essential ca-certificates curl file libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev libxdo-dev pkg-config python3.12 python3.12-venv util-linux xdg-utils'
 missing=
 for package in $dependencies; do
   if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q '^install ok installed$'; then
@@ -38,6 +38,7 @@ fi
 
 cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
 runtime="$(pwd -P)/src-tauri/target/research-runtime"
+rust_version=1.100.0
 export PATH="$PATH:$cargo_bin:$runtime"
 export RUSTUP_AUTO_INSTALL=0
 
@@ -57,6 +58,13 @@ rust_ok() {
   version=$(rustc --version 2>/dev/null) || return 1
   version=${version#rustc }
   minimum_version "${version%% *}" 1 95 && cargo --version >/dev/null 2>&1
+}
+find_rust() {
+  if rust_ok; then return 0; fi
+  compiler=$(rustup which --toolchain "$rust_version" rustc 2>/dev/null) || return 1
+  compiler_dir=$(dirname "$compiler")
+  (export PATH="$compiler_dir:$PATH"; rust_ok) || return 1
+  export PATH="$compiler_dir:$PATH"
 }
 sandbox_ok() {
   /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind / / -- /usr/bin/true >/dev/null 2>&1
@@ -89,7 +97,7 @@ if [ "${1:-}" = --check ]; then
   result=0
   [ -z "$missing" ] || result=1
   node_ok || { printf '%s\n' '缺少 Node.js 22.20+ 或 npm。' >&2; result=1; }
-  rust_ok || { printf '%s\n' '缺少 Rust 1.95+ 或 Cargo。' >&2; result=1; }
+  find_rust || { printf '%s\n' '缺少 Rust 1.95+ 或 Cargo。' >&2; result=1; }
   sandbox_ok || { printf '%s\n' '隔离回测所需的 bubblewrap 命名空间当前不可用。' >&2; result=1; }
   if [ "$result" = 0 ]; then printf '%s\n' '环境检查通过。'; fi
   exit "$result"
@@ -105,16 +113,15 @@ if ! node_ok; then
   export PATH="$runtime:$PATH"
   node_ok
 fi
-if ! rust_ok; then
+if ! find_rust; then
   if ! command -v rustup >/dev/null 2>&1; then
     installer=$(mktemp)
     trap 'rm -f "$installer"' EXIT
     curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location https://sh.rustup.rs --output "$installer"
     sh "$installer" -y --profile minimal --default-toolchain none --no-modify-path
   fi
-  rustup toolchain install 1.100.0 --profile minimal --no-self-update
-  compiler=$(rustup which --toolchain 1.100.0 rustc)
-  export PATH="$(dirname "$compiler"):$PATH"
+  rustup toolchain install "$rust_version" --profile minimal --no-self-update
+  find_rust
 fi
-npm ci --include=dev --no-audit --no-fund
+npm ci --include=dev --include=optional --no-audit --no-fund
 npm run workbench:install
