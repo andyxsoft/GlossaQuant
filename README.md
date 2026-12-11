@@ -4,7 +4,9 @@
 
 <h1 align="center">GlossaQuant</h1>
 
-<p align="center"><strong>Free local backtesting for compatible TradingView Pine Script strategies</strong></p>
+<p align="center"><strong>A personal quantitative trading workbench inspired by TradingView</strong></p>
+
+<p align="center">Run it in your browser for free, modify the source, and connect Codex or other agents through local MCP.</p>
 
 <p align="center">
   <strong aria-current="page">English</strong> · <a href="readme/README.zh-CN.md">简体中文</a> · <a href="readme/README.zh-TW.md">繁體中文</a> · <a href="readme/README.ja.md">日本語</a> · <a href="readme/README.ko.md">한국어</a>
@@ -30,7 +32,9 @@
 
 </details>
 
-**[Install and open](#run-glossaquant-in-your-browser)** · [Run from source](#run-the-frontend-from-source) · [Connect an agent](#skills-and-mcp) · [Read the docs](#documentation)
+**[Install and open](#run-glossaquant-in-your-browser)** · [Run from source](#run-the-frontend-from-source)
+
+[Indicators](#built-in-indicators) · [Four screens](#monitor-four-screens) · [Market data](#choose-a-free-market-data-source) · [Import Pine](#import-pine-scripts-from-tradingview) · [Backtests](#backtest-and-cross-check-with-three-engines) · [Agent setup](#connect-your-agent)
 
 ## Demos
 
@@ -60,7 +64,7 @@ Installation needs internet access. macOS may prompt you to install Apple Comman
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -73,14 +77,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64 (PowerShell)**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
 ### Default install locations
@@ -118,6 +122,8 @@ If you already have the source, run the installer for your platform from the rep
 
 </details>
 
+For a first backtest in the installed workbench, select **Simulated prices**, add **EMA crossover backtest** under **Indicators and strategies → Workbench strategy examples**, then choose **Backtest** beside the strategy in **Chart strategies**.
+
 ## Run the frontend from source
 
 The standalone frontend supports charts and Pine backtests with built-in data or your CSV files. Use the browser workbench above for live market data, saved research, and MCP.
@@ -135,15 +141,173 @@ npm run dev
 
 Run `npm run build` to create a production build of the frontend.
 
-## Skills and MCP
+## Built-in indicators
 
-In **Settings → Agent access**, copy the setup command for Codex or Qoder. It installs four Skills and prints the STDIO registration command for `quant_workbench`.
+Add these from **Indicators and strategies → Workbench indicator examples**. The screenshots use the same simulated price series. [Indicator guide and example strategies](docs/indicators/README.md)
 
-Use local MCP to freeze data, run backtests and read reports. Enable Agent control in the workbench before operating the active chart.
+| Indicator | Chart preview | What it shows |
+| --- | --- | --- |
+| EMA crossovers | <img src="readme/indicator-images/ema-cross.en.png" width="380" alt="Fast and slow EMA lines on a candlestick chart"> | Where the 20- and 50-bar EMAs cross. [Calculation and signals](docs/indicators/README.md#ema-crossovers) |
+| RSI | <img src="readme/indicator-images/rsi.en.png" width="380" alt="RSI in a separate pane with 30 and 70 guides"> | Relative strength of recent gains and losses on a 0–100 scale. [Calculation and settings](docs/indicators/README.md#rsi) |
+| MACD histogram | <img src="readme/indicator-images/macd.en.png" width="380" alt="MACD and signal lines with a histogram"> | How the gap between MACD and its signal line changes. [Lines and histogram](docs/indicators/README.md#macd) |
+| Bollinger Bands | <img src="readme/indicator-images/bollinger-bands.en.png" width="380" alt="Candlesticks within a shaded Bollinger Bands channel"> | How the range around the 20-bar average widens and narrows. [Band calculation](docs/indicators/README.md#bollinger-bands) |
+| Supertrend | <img src="readme/indicator-images/supertrend.en.png" width="380" alt="Green and red Supertrend lines with direction markers"> | Direction changes along an ATR-based trailing line. [Parameters and flips](docs/indicators/README.md#supertrend) |
 
-- [Connect to the workbench](skills/quant-workbench/SKILL.md) · [Write and review Pine scripts](skills/pine-script-authoring/SKILL.md) · [Run a backtest](skills/quant-backtest-run/SKILL.md) · [Audit a backtest](skills/quant-backtest-audit/SKILL.md)
+## Monitor four screens
 
-The installed executable also accepts `--agent-setup codex` or `--agent-setup qoder`. The MCP entry point is `--research-mcp`. Keep `--data-dir` in the registration command if you use a separate workspace.
+1. Open the **installed browser workbench**. On macOS, use **GlossaQuant Browser.app** or choose **Open in Browser** from the native app.
+2. In the top toolbar, choose **Multi-screen → Open screen 2**, then open screens 3 and 4 as needed. Drag each window onto the display you want to use.
+3. Set the symbol, interval, indicators, and layout in each window. Reopen the same screen number to restore its chart setup. For live charts, connect a Longbridge account with streaming access for the instruments you want to follow.
+
+| Screen | What to look for |
+| --- | --- |
+| 1 · 5 min | Follow short-term momentum with **EMA crossovers** and **RSI**. |
+| 2 · 15 min | Track the price range with **Bollinger Bands** and momentum with **MACD**. |
+| 3 · 1 hour | Run a **Supertrend backtest** and find simulated entries and exits on the chart. |
+| 4 · Daily | Compare fast and slow averages with an **EMA crossover backtest**. |
+
+Find the presets under **Indicators and strategies**, or search by script name or author. [Community indicator sources](src/community-presets.ts)
+
+All windows share the same watchlists, script library, historical data, and saved research. The local service reuses one live subscription when windows request the same symbol, source interval, and trading session. It also shares equivalent history requests and recent quote snapshots. Closing a window releases its subscriptions once the remaining windows no longer need them.
+
+## Choose a free market data source
+
+**Longbridge comes first for development and validation of every feature that uses market data.** Its OpenAPI covers the US, Hong Kong, and mainland China, with historical bars at multiple intervals and quote updates. Eligible accounts get free basic data. Coverage and update speed depend on the market and account permissions. [Longbridge coverage](https://open.longbridge.com/docs#quote-coverage) · [Market data pricing](https://open.longbridge.com/pricing)
+
+**Longbridge supports all the market-data workflows below and is the first choice for live monitoring.** Tencent Quotes and Yahoo Finance provide completed historical daily bars for charts and backtests.
+
+| Data in GlossaQuant | Longbridge (recommended) | Tencent Quotes | Yahoo Finance |
+| --- | --- | --- | --- |
+| Supported stocks | US, Hong Kong, Shanghai and Shenzhen | Hong Kong, Shanghai and Shenzhen | US, Hong Kong, Shanghai and Shenzhen |
+| Historical daily bars | Yes | Yes, completed sessions | Yes, completed sessions |
+| Intraday history and multiple intervals | Yes | Daily only | Daily only |
+| Intraday quotes and live updates | Yes, subject to entitlement | No | No |
+| Streaming quotes and chart updates | Yes, subject to entitlement | No | No |
+| Pre-market and after-hours data | Yes, for supported markets and symbols | No | No |
+| Live price, watchlist, and Pine alerts | Yes | No | No |
+| Security profiles, news, and company events | Yes | No | No |
+| Order book and tick-by-tick trades | Yes | No | No |
+| Exchange calendar and session status | Yes | No | No |
+| Stock and Pine screeners | Yes | No | No |
+| Frozen samples and historical backtests | Yes | Yes | Yes |
+| Price basis | Unadjusted by default. Some charts support forward adjustment. | Unadjusted | Split-adjusted |
+| Account setup | Account, OpenAPI, and authorization. Free basic data for eligible accounts. | No account required | No account required |
+
+### Open a daily chart without an account
+
+In the installed workbench, choose **Market data source** above the main chart, select Tencent Quotes or Yahoo Finance, and enter a ticker such as `700.HK` or `AAPL.US`. For backtests, use **Backtest → Online price history** to set the provider and date range. The report records the source and price adjustment basis.
+
+### Connect Longbridge
+
+1. Open an account in the Longbridge app. [Longbridge US account opening guide](https://longbridge.com/us/en/support/articles/17852034260879)
+2. Activate OpenAPI access for the account. [OpenAPI setup](https://open.longbridge.com/docs)
+3. In the workbench, open **Settings → Data Sources → Online Data Sources** and choose **Connect Longbridge**. Select **I have a Longbridge account** and continue to browser authorization, or select **I need a Longbridge account** to see the Singapore signup offer. [Longbridge Singapore signup offer](https://sg.longbridge.com/VnDyu48KLm6qRJSS6j)
+
+Eligible accounts include free basic market data. Some advanced feeds require a subscription. [Longbridge market data pricing](https://open.longbridge.com/pricing)
+
+![English Longbridge OpenAPI settings and account setup guide](readme/images/longbridge-setup.png)
+
+### CSV and simulated data
+
+Start with the built-in simulated prices to learn the charts and test Pine strategies without an account. For your own data, open **Backtest**, import a CSV with `time,open,high,low,close,volume` columns, and confirm the symbol and interval. Keep each data source and price-adjustment basis consistent when comparing frozen runs.
+
+## Import Pine scripts from TradingView
+
+The installed workbench can read public Pine source from TradingView publication links and save it to your script library.
+
+1. Copy the TradingView publication URL for an indicator or strategy with visible source code.
+2. In **Indicators and strategies → Add TradingView link**, paste the URL and choose **Import and add to chart**.
+3. Plot the imported indicator or choose **Backtest** next to an imported strategy.
+
+![English TradingView script import dialog with a public publication URL](readme/images/tradingview-import.png)
+
+[Try the same public script](https://www.tradingview.com/script/rfqg1mLY/)
+
+To bring your own code, paste the complete source into the **Pine editor** or open a local `.pine` file. Protected and invite-only public publications can be saved as links. To run one locally, supply source you have permission to use. Local execution supports compatible Pine scripts. [TradingView publication types](https://www.tradingview.com/support/solutions/43000482573-what-are-the-different-types-of-published-scripts/)
+
+## Chart and research features
+
+### Link charts in one window
+
+Choose **Add chart** to build a two-chart layout or a grid with up to four charts. Each chart can have its own symbol, interval, and indicators. Link crosshairs or time ranges to inspect the same moment across charts. Use the **Layout** menu to save a setup and reopen it later.
+
+### Replay bars and simulate orders
+
+On a chart, choose **Bar replay** and pick a historical starting point. Step forward one bar at a time or play at your chosen speed. Open the paper-trading panel to set capital, commission, and size. A market order fills at the next replay bar’s open, and the panel shows the order record, position, cash, and equity.
+
+### Screen stocks and Pine signals
+
+Use **Stock screener** to filter Longbridge stocks by price, change, market cap, turnover, valuation, or supported daily RSI and MACD signals. Save recurring filter sets and open a result on the chart. Use **Pine screener** to select an indicator and check its outputs across a watchlist.
+
+### Set price, watchlist, and Pine alerts
+
+Use **Price alerts** for threshold conditions on an individual symbol, **Watchlist alerts** for members of a list or group, and **Script alerts** for supported Pine conditions, calls, or simulated fills. The local workbench service monitors saved rules while it is running, including after the browser window closes. Reopen the alert panels to review the rules and trigger history.
+
+## Backtest and cross-check with three engines
+
+| Engine | What to use it for |
+| --- | --- |
+| **PineTS** | Run compatible Pine strategies on the chart or a frozen sample, then inspect equity, drawdown, and simulated trades. |
+| **OpenPineScript** | Independently rerun a supported Pine strategy using the original source, frozen market data, and inputs. The report shows what was checked and the first difference for each field. |
+| **ML4T Backtest (Python)** | Run a built-in SMA or EMA crossover template on the same frozen sample. Compare it with the corresponding Pine rules using matching assumptions. |
+
+Align the signal rules, starting capital, order sizes, fees, and fill timing. Compare the outputs the engines share, such as simulated trades, fees, and equity.
+
+![English independent verification report comparing an SMA backtest in PineTS and OpenPineScript](readme/images/independent-verification.png)
+
+*The English report shows PineTS and OpenPineScript checks for the SMA demo. ML4T independently matched ending equity on the same sample.*
+
+### Save, reopen, and compare reports
+
+Use saved historical data, import your own CSV, or start with built-in sample data. Freeze the sample in the installed workbench to save a reproducible run. Reopen the result from **Saved backtests** using its run ID, or export an interactive HTML report.
+
+Compare a baseline and a candidate on the same market sample to see how changes affect equity, drawdown, and trade count.
+
+Open **Parameter and cost experiments** to compare multiple input and fee combinations on a frozen sample. Saved experiments keep progress and can resume. Reports identify the warm-up and scoring windows and retain the original strategy inputs and costs.
+
+<table width="100%">
+  <tr>
+    <th width="50%">Offline report</th>
+    <th width="50%">Compare two runs</th>
+  </tr>
+  <tr>
+    <td><a href="readme/images/backtest-report.png"><img src="readme/images/backtest-report.png" alt="Offline backtest report showing performance metrics, a price chart, and an equity curve" width="420"></a></td>
+    <td><a href="readme/images/run-comparison.png"><img src="readme/images/run-comparison.png" alt="Run comparison showing two strategy equity curves on the same sample" width="420"></a></td>
+  </tr>
+</table>
+
+## Connect your agent
+
+Use MCP to select saved market data from Longbridge, Tencent, Yahoo Finance, or imported CSV, then freeze or reuse a sample. Inspect Pine inputs, run a draft with experimental settings, and audit the saved inputs, trades, and equity. Research commands work while the workbench window is closed. [Setup, examples, and MCP tool reference (Simplified Chinese)](skills/quant-workbench/references/mcp.md)
+
+| Client | Setup |
+| --- | --- |
+| Codex, Qoder | Choose the client under **Settings → Agent access**. Run the generated command to install the Skills, then register the MCP server using its output. |
+| Claude Code | Register the installed workbench as a local STDIO MCP server and load the repository's Skills under `.claude/skills/`. [MCP setup](https://code.claude.com/docs/en/mcp) · [Skills setup](https://code.claude.com/docs/en/skills) |
+| DeepSeek Harness | Use the project's `skills/` and configure the Harness MCP client with the workbench's local STDIO command. [MCP setup](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills setup](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
+
+For manual MCP setup, use the **installed workbench executable** as the command and `--research-mcp` as its first argument. Add `--data-dir` and the absolute workspace path when using a separate workspace. Chart control requires permission in the current workbench view. Your agent provider may charge for model usage.
+
+Try asking your agent
+
+> Write a Pine EMA crossover strategy. Save 5/13 and 8/21 as separate drafts, run both on the same frozen data, and compare return, drawdown, trade count, and fees.
+
+[Workbench Skill](skills/quant-workbench/SKILL.md) · [Pine authoring Skill](skills/pine-script-authoring/SKILL.md) · [Backtest Skill](skills/quant-backtest-run/SKILL.md) · [Backtest audit Skill](skills/quant-backtest-audit/SKILL.md)
+
+## How the local workbench fits together
+
+The browser connects to a service on your computer. The service manages market data, alerts, and the workspace. MCP can run saved research while the browser window is closed.
+
+```mermaid
+flowchart TB
+    Browser["Browser workbench"] <-->|HTTP| Service["Local workbench service"]
+    Desktop["macOS desktop window"] <-->|IPC| Service
+    Providers["Market data providers"] --> Service
+    Service <--> Storage[("SQLite and saved reports")]
+    Service <--> Research["Research engines"]
+    Agent["Agent via local MCP"] <-->|STDIO| Research
+    Research <--> Storage
+```
 
 ## Documentation
 

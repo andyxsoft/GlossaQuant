@@ -16,8 +16,8 @@ install_workbench() (
 
   printf '%s\n' '下载 GlossaQuant 源码包…'
   curl --disable --proto '=https' --proto-redir '=https' --fail --silent --show-error \
-    --location --retry 2 --connect-timeout 15 --output "$workbench_temp/source.tar.gz" \
-    'https://codeload.github.com/andyxsoft/tradingview-free-backtester/tar.gz/refs/heads/main'
+    --location --retry 2 --retry-all-errors --connect-timeout 15 --output "$workbench_temp/source.tar.gz" \
+    'https://codeload.github.com/andyxsoft/GlossaQuant/tar.gz/refs/heads/main'
 
   mkdir "$workbench_temp/source"
   tar -xzf "$workbench_temp/source.tar.gz" -C "$workbench_temp/source" --strip-components=1

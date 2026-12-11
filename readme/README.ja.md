@@ -4,7 +4,9 @@
 
 <h1 align="center">GlossaQuant</h1>
 
-<p align="center"><strong>TradingView Pine Script の戦略を手元で検証できる無料のワークベンチ</strong></p>
+<p align="center"><strong>TradingView を参考にした個人向けのクオンツ取引ワークベンチ</strong></p>
+
+<p align="center">ブラウザーで無料で使え、ソースを変更したり、ローカル MCP 経由で Codex などのツールと連携したりできます。</p>
 
 <p align="center">
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <strong aria-current="page">日本語</strong> · <a href="README.ko.md">한국어</a>
@@ -30,7 +32,9 @@
 
 </details>
 
-**[インストールして起動](#ブラウザーで-glossaquant-を起動)** · [ソースから起動](#ソースからフロントエンドを起動) · [エージェント連携](#skills-と-mcp) · [ドキュメント](#ドキュメント)
+**[インストールして起動](#ブラウザーで-glossaquant-を起動)** · [ソースから起動](#ソースからフロントエンドを起動)
+
+[組み込み指標](#組み込みインジケーター) · [4 画面表示](#4-画面で相場を見る) · [相場データ](#無料の相場データソースを選ぶ) · [Pine の取り込み](#tradingview-の-pine-スクリプトを取り込む) · [バックテスト](#三つのエンジンでバックテストを照合する) · [エージェント連携](#エージェントと連携する)
 
 ## 操作デモ
 
@@ -60,7 +64,7 @@ GlossaQuant はローカルサービスを起動し、既定のブラウザー�
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -73,14 +77,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64（PowerShell）**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
 ### 既定のインストール先
@@ -118,6 +122,8 @@ macOS では `~/Applications` に両方の App のリンクを作成します。
 
 </details>
 
+インストール後は、**シミュレーションデータ**を選び、**インジケーターと戦略 → 戦略のサンプル**で **EMA クロスのバックテスト**を追加します。**チャートの戦略**から **バックテスト**を実行できます。
+
 ## ソースからフロントエンドを起動
 
 単体のフロントエンドでは、内蔵データや CSV でチャートと Pine のバックテストを利用できます。リアルタイム相場、検証結果の保存、MCP には上記の手順でインストールしたワークベンチを使います。
@@ -135,15 +141,156 @@ npm run dev
 
 `npm run build` でフロントエンドをビルドできます。
 
-## Skills と MCP
+## 組み込みインジケーター
 
-**設定 → エージェント連携** から Codex または Qoder のセットアップコマンドをコピーします。4つの Skill をインストールし、`quant_workbench` の STDIO 登録コマンドを表示します。
+**インジケーターと戦略 → インジケーターのサンプル**から追加できます。各画面は同じシミュレーション相場を使用しています。 [インジケーターとサンプル戦略の解説](../docs/indicators/README.ja.md)
 
-ローカル MCP で相場の固定、バックテスト、レポートの取得ができます。開いているチャートを操作する場合は、画面でエージェント制御を有効にします。
+| インジケーター | チャート画面 | 表示内容 |
+| --- | --- | --- |
+| EMA クロス | <img src="indicator-images/ema-cross.ja.png" width="380" alt="ローソク足と短期・長期 EMA"> | 20期間 EMA と50期間 EMA が交差した足。 [計算とシグナル](../docs/indicators/README.ja.md#ema-クロス) |
+| RSI | <img src="indicator-images/rsi.ja.png" width="380" alt="30と70の基準線を表示した RSI パネル"> | 直近の上昇幅と下落幅の相対的な強さを0〜100で表示。 [計算と設定](../docs/indicators/README.ja.md#rsi) |
+| MACD ヒストグラム | <img src="indicator-images/macd.ja.png" width="380" alt="MACD 線、シグナル線、ヒストグラム"> | MACD 線とシグナル線の差の変化。 [2本の線とヒストグラム](../docs/indicators/README.ja.md#macd) |
+| ボリンジャーバンド | <img src="indicator-images/bollinger-bands.ja.png" width="380" alt="ローソク足と塗りつぶされたボリンジャーバンド"> | 20期間の移動平均を中心にした価格のばらつき。 [バンドの計算](../docs/indicators/README.ja.md#ボリンジャーバンド) |
+| Supertrend | <img src="indicator-images/supertrend.ja.png" width="380" alt="切り替わりの目印が付いた緑と赤の Supertrend ライン"> | ATR による追従線と方向の切り替わり。 [パラメーターと方向転換](../docs/indicators/README.ja.md#supertrend) |
 
-- [ワークベンチの接続](../skills/quant-workbench/SKILL.md) · [Pine スクリプトの作成と確認](../skills/pine-script-authoring/SKILL.md) · [バックテストの実行](../skills/quant-backtest-run/SKILL.md) · [バックテスト結果の検証](../skills/quant-backtest-audit/SKILL.md)
+## 4 画面で相場を見る
 
-インストール済みの実行ファイルでは `--agent-setup codex` または `--agent-setup qoder` も使えます。MCP の起動引数は `--research-mcp` です。別のワークスペースを使う場合は登録コマンドの `--data-dir` を保持してください。
+1. インストールしたブラウザーのワークベンチを起動します。macOS では **GlossaQuant Browser.app** を開きます。
+2. ツールバーのマルチスクリーンメニューから画面 2、3、4 を開き、それぞれのディスプレイに移動します。
+3. 窓ごとに銘柄、時間足、インジケーター、レイアウトを設定します。同じ番号を開くと前回の状態に戻ります。リアルタイムの監視には対象銘柄の相場配信権限がある Longbridge 口座を接続します。
+
+ウォッチリスト、スクリプト、過去データ、保存済みの検証結果を各ウィンドウで共有します。同一銘柄、時間足、取引セッションへの購読はローカルサービスがまとめます。
+
+## 無料の相場データソースを選ぶ
+
+**相場データを使うすべての機能は、Longbridge のデータを優先して開発・検証します。** Longbridge OpenAPI は米国、香港、中国本土などをカバーし、複数の時間足の履歴や相場データの配信に対応します。対象口座では基本データを無料で利用できます。実際の対象範囲と更新頻度は、市場と口座の権限によって異なります。 [Longbridge の対象範囲](https://open.longbridge.com/docs#quote-coverage) · [相場データの料金](https://open.longbridge.com/pricing)
+
+**Longbridge は下表の相場データ機能をすべて提供します。** 銘柄の監視、戦略シグナルの追跡、アラートには Longbridge を優先してください。Tencent Quotes と Yahoo Finance は、取引終了済みの日足をチャート表示やバックテストに利用できます。
+
+| ワークベンチで利用できるデータ | Longbridge（推奨） | Tencent Quotes | Yahoo Finance |
+| --- | --- | --- | --- |
+| 対応する株式市場 | 米国、香港、上海・深圳 | 香港、上海・深圳 | 米国、香港、上海・深圳 |
+| 過去の日足 | 対応 | 対応、取引終了済みの日 | 対応、取引終了済みの日 |
+| 分足など複数の時間足の履歴 | 対応 | 日足のみ | 日足のみ |
+| 取引時間中の相場とリアルタイム更新 | 対応、口座の権限による | 非対応 | 非対応 |
+| 相場データのプッシュ配信とチャート更新 | 対応、口座の権限による | 非対応 | 非対応 |
+| 時間外取引データ | 対象市場・銘柄で対応 | 非対応 | 非対応 |
+| 価格・ウォッチリスト・Pine のリアルタイムアラート | 対応 | 非対応 | 非対応 |
+| 銘柄情報、ニュース、企業イベント | 対応 | 非対応 | 非対応 |
+| 板情報と約定履歴 | 対応 | 非対応 | 非対応 |
+| 取引カレンダーと取引所の状態 | 対応 | 非対応 | 非対応 |
+| 銘柄スクリーナーと Pine スクリーナー | 対応 | 非対応 | 非対応 |
+| サンプルの固定と過去データのバックテスト | 対応 | 対応 | 対応 |
+| 株価データの調整 | 標準は未調整、一部の時間足は前方調整に対応 | 未調整 | 株式分割を調整 |
+| 利用手続き | 口座開設、OpenAPI の有効化、認証。対象口座では基本データが無料。 | 登録不要 | 登録不要 |
+
+### 登録せずに過去の日足を開く
+
+インストールしたワークベンチでメインチャート上部の **相場データソース**を開き、Tencent Quotes または Yahoo Finance を選びます。`700.HK` や `AAPL.US` などの対応銘柄を入力してください。**バックテスト → オンライン過去相場**ではソースと期間を選べます。レポートにはデータソースと株価の調整方式が記録されます。
+
+### Longbridge の相場データを使う
+
+1. Longbridge アプリで口座を開設します。 [Longbridge 米国口座の開設ガイド](https://longbridge.com/us/en/support/articles/17852034260879)
+2. 口座で OpenAPI の利用を有効にします。 [OpenAPI の設定](https://open.longbridge.com/docs)
+3. ワークベンチの **設定 → データソース → オンラインデータソース**で Longbridge への接続を選びます。**口座を持っています**を選ぶとブラウザーの認証へ進みます。**口座を持っていません**を選ぶとシンガポールの口座開設特典が表示されます。 [Longbridge シンガポールの口座開設特典](https://sg.longbridge.com/VnDyu48KLm6qRJSS6j)
+
+対象口座では基本の相場データを無料で利用できます。一部の高度なデータは有料です。 [Longbridge の相場データ料金](https://open.longbridge.com/pricing)
+
+![英語表示の Longbridge OpenAPI 設定と口座開設ガイド](images/longbridge-setup.png)
+
+### CSV とシミュレーションデータ
+
+内蔵のシミュレーションデータでチャートを開き、Pine 戦略を試せます。手持ちのデータを使う場合は **バックテスト** で `time,open,high,low,close,volume` 列のある CSV を取り込み、銘柄と時間足を確認します。実行結果を比較するときは、同じサンプルと価格調整方式を使います。
+
+## TradingView の Pine スクリプトを取り込む
+
+ワークベンチをインストールすると、TradingView の公開ページから Pine ソースを読み込み、ローカルのスクリプトライブラリに保存できます。
+
+1. TradingView で、ソースを閲覧できるインジケーターや戦略の公開ページの URL をコピーします。
+2. ワークベンチの **インジケーターと戦略 → TradingView リンクを追加**で URL を貼り付け、取り込みを確定します。
+3. 取り込んだインジケーターをチャートに表示するか、戦略の横にある **バックテスト**をクリックします。
+
+![公開ページの URL を入力した英語の TradingView スクリプト取り込み画面](images/tradingview-import.png)
+
+[スクリーンショットと同じ公開スクリプトを試す](https://www.tradingview.com/script/rfqg1mLY/)
+
+自作コードも使えます。**Pine エディター**にソース全体を貼り付けるか、ローカルの `.pine` ファイルを開きます。保護付きや招待制の公開ページはリンクとして保存し、利用権限のあるソースを入手してから取り込めます。ローカルで実行するには Pine エンジンとの互換性が必要です。 [TradingView の公開タイプ](https://www.tradingview.com/support/solutions/43000482573-what-are-the-different-types-of-published-scripts/)
+
+## チャート設定や検証結果を次に活かす
+
+- **よく使うチャートとスクリプトを保存。** ウォッチリストの整理、チャートの連動、ローソク足のリプレイができ、インジケーターや戦略をお気に入りに追加できます。 [TradingView のプラン比較](https://www.tradingview.com/pricing/) · [TradingView Lightweight Charts](https://github.com/tradingview/lightweight-charts)
+- **手持ちのデータを活用。** CSV を読み込んで自分のデータでバックテストしたり、内蔵デモデータで新しいスクリプトを試したりできます。
+- **同じサンプルで変更の効果を確認。** 相場データを固定し、戦略のパラメーターや取引コストを一つずつ変えて、基準と変更後の結果を比較します。
+
+- **チャートの連動。** 1 画面に最大 4 チャートを配置できます。銘柄・時間足・インジケーターを個別に設定でき、十字カーソルや表示範囲を連動できます。
+- **バーリプレイと模擬注文。** 過去のバーを 1 本ずつ進め、資金・手数料・数量を設定します。成行注文は次のバーの始値で模擬約定します。
+- **スクリーナーとアラート。** Longbridge の銘柄を絞り込んだり、ウォッチリストの Pine 指標出力を走査したりできます。サービスの実行中は保存済みの価格・ウォッチリスト・Pine のアラートが動作します。
+
+## 三つのエンジンでバックテストを照合する
+
+| エンジン | 用途 |
+| --- | --- |
+| **PineTS** | 現在のチャートや固定サンプルで対応する Pine 戦略を動かし、資産曲線、ドローダウン、模擬約定を確認します。 |
+| **OpenPineScript** | 同じ Pine ソース、固定した相場データ、実際の入力値を使って対応する戦略を独立検証します。検証範囲と項目ごとに最初に差が出た箇所をレポートに記録します。 |
+| **ML4T Backtest（Python）** | 同じ固定サンプルで内蔵の SMA／EMA クロスのテンプレートを実行し、等価な Pine 戦略の結果と比較します。 |
+
+シグナルのルール、初期資金、注文数量、手数料、約定時点をそろえたうえで、模擬約定、手数料、資産曲線など共通の結果を比較します。
+
+![PineTS と OpenPineScript の SMA 戦略を照合した英語の独立検証レポート](images/independent-verification.png)
+
+*英語のレポートは SMA デモの PineTS と OpenPineScript の照合結果です。同じサンプルを ML4T で独立に実行した最終資産額も一致しました。*
+
+### レポートを保存・閲覧・比較する
+
+ローカルワークベンチでサンプルを固定し、バックテストを保存します。**保存済みバックテスト**で実行 ID から結果を開き直したり、インタラクティブな HTML を書き出してオフラインで閲覧したりできます。
+
+同じサンプルで基準となる実行と変更後の実行を比較し、資産曲線、ドローダウン、取引件数の変化を確認できます。
+
+**パラメーターとコストの実験**では、同じ固定データに対して入力値や手数料を変えた結果を比較できます。進行状況を保存し、後から再開できます。レポートにはウォームアップ区間、評価区間、入力値、コストが記録されます。
+
+<table width="100%">
+  <tr>
+    <th width="50%">オフラインレポート</th>
+    <th width="50%">2 件の結果を比較</th>
+  </tr>
+  <tr>
+    <td><a href="images/backtest-report.png"><img src="images/backtest-report.png" alt="成績指標、価格チャート、資産曲線を表示したオフラインレポート" width="420"></a></td>
+    <td><a href="images/run-comparison.png"><img src="images/run-comparison.png" alt="同じ相場データで二つの戦略の資産曲線を比較した結果" width="420"></a></td>
+  </tr>
+</table>
+
+## エージェントと連携する
+
+Skills が研究手順を案内します。エージェントはローカル MCP を通じて、作成した Pine スクリプトの下書き保存、データの固定、戦略のバックテスト、結果の確認ができます。調査用コマンドはワークベンチのウィンドウを閉じた状態でも実行できます。
+
+| クライアント | 連携方法 |
+| --- | --- |
+| Codex、Qoder | **設定 → Agent 連携**でクライアントを選択します。表示されたコマンドで Skills をインストールし、出力に従ってローカル MCP サーバーを登録します。 |
+| Claude Code | インストール済みのワークベンチをローカル STDIO MCP サーバーとして登録し、リポジトリの Skills を `.claude/skills/` に配置します。 [MCP の設定](https://code.claude.com/docs/en/mcp) · [Skills の設定](https://code.claude.com/docs/en/skills) |
+| DeepSeek Harness | プロジェクトの `skills/` を使い、Harness の MCP クライアントにワークベンチのローカル STDIO コマンドを設定します。 [MCP の設定](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills の設定](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
+
+手動で連携する場合は、**インストール済みのワークベンチの実行ファイル**をコマンドに、`--research-mcp` を第 1 引数に指定します。別のワークスペースを使う場合は `--data-dir` とその絶対パスを追加します。エージェントにチャート操作を許可するには、現在の画面で操作権限を有効にします。モデルの利用料金は、各エージェントの提供元の料金体系に従います。
+
+エージェントに次のように依頼できます。
+
+> Pine で EMA クロス戦略を書いてください。5/13 と 8/21 を別々の下書きに保存し、同じ固定データでバックテストして、収益率、ドローダウン、取引件数、手数料を比較してください。
+
+[ワークベンチ Skill](../skills/quant-workbench/SKILL.md) · [バックテスト Skill](../skills/quant-backtest-run/SKILL.md) · [検証 Skill](../skills/quant-backtest-audit/SKILL.md)
+
+## ローカルワークベンチの構成
+
+ブラウザーは手元のコンピューター上のサービスに接続します。サービスが相場データ、アラート、ワークスペースを管理し、ブラウザーを閉じた状態でも MCP から保存済みの研究データを使えます。
+
+```mermaid
+flowchart TB
+    Browser["ブラウザーのワークベンチ"] <-->|HTTP| Service["ローカルサービス"]
+    Desktop["macOS アプリ"] <-->|IPC| Service
+    Providers["相場データ提供元"] --> Service
+    Service <--> Storage[("SQLite と検証結果")]
+    Service <--> Research["検証エンジン"]
+    Agent["ローカル MCP とエージェント"] <-->|STDIO| Research
+    Research <--> Storage
+```
 
 ## ドキュメント
 

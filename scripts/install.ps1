@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Path $workbenchTemp | Out-Null
 try {
     $archive = Join-Path $workbenchTemp "source.tar.gz"
     $source = Join-Path $workbenchTemp "source"
-    $archiveUrl = "https://codeload.github.com/andyxsoft/tradingview-free-backtester/tar.gz/refs/heads/main"
+    $archiveUrl = "https://codeload.github.com/andyxsoft/GlossaQuant/tar.gz/refs/heads/main"
     Write-Host "Downloading the GlossaQuant source archive..."
     Invoke-WebRequest -Uri $archiveUrl -UseBasicParsing -TimeoutSec 120 -OutFile $archive
 

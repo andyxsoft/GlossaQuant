@@ -4,7 +4,9 @@
 
 <h1 align="center">GlossaQuant</h1>
 
-<p align="center"><strong>TradingView Pine Script 전략을 검증하는 무료 로컬 백테스트 작업대</strong></p>
+<p align="center"><strong>TradingView에서 영감을 얻은 개인 퀀트 트레이딩 작업대</strong></p>
+
+<p align="center">브라우저에서 무료로 사용하고 소스를 수정할 수 있으며, 로컬 MCP로 Codex 등과 연결할 수 있습니다.</p>
 
 <p align="center">
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <strong aria-current="page">한국어</strong>
@@ -30,7 +32,9 @@
 
 </details>
 
-**[설치 후 실행](#브라우저에서-glossaquant-실행)** · [소스에서 실행](#소스에서-프런트엔드-실행) · [에이전트 연결](#skills-및-mcp) · [문서 보기](#문서)
+**[설치 후 실행](#브라우저에서-glossaquant-실행)** · [소스에서 실행](#소스에서-프런트엔드-실행)
+
+[내장 지표](#내장-지표) · [4개 화면](#4개-화면에서-시세-보기) · [시세 소스](#무료-시세-소스-선택하기) · [Pine 가져오기](#tradingview-pine-스크립트-가져오기) · [백테스트](#세-가지-엔진으로-백테스트-교차-검증하기) · [에이전트 연결](#에이전트-연결하기)
 
 ## 기능 데모
 
@@ -60,7 +64,7 @@ GlossaQuant는 로컬 서비스를 실행하고 기본 브라우저에서 전체
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -73,14 +77,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64(PowerShell)**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
 ### 기본 설치 경로
@@ -118,6 +122,8 @@ macOS는 `~/Applications`에 두 앱의 링크를 만듭니다. Ubuntu의 기본
 
 </details>
 
+설치한 작업대에서 **모의 시세**를 선택한 다음 **지표 및 전략 → 전략 예제**의 **EMA 교차 백테스트**를 추가합니다. **차트 전략**에서 **백테스트**를 실행합니다.
+
 ## 소스에서 프런트엔드 실행
 
 독립 프런트엔드에서는 내장 데이터나 CSV로 차트와 Pine 백테스트를 사용할 수 있습니다. 실시간 시세, 저장된 연구 기록과 MCP는 위에서 설치한 브라우저 작업대에서 사용할 수 있습니다.
@@ -135,15 +141,156 @@ npm run dev
 
 `npm run build`로 프런트엔드 빌드를 생성할 수 있습니다.
 
-## Skills 및 MCP
+## 내장 지표
 
-**설정 → 에이전트 연결**에서 Codex 또는 Qoder 설치 명령을 복사합니다. 네 가지 Skill을 설치하고 `quant_workbench`의 STDIO 등록 명령을 표시합니다.
+**지표 및 전략 → 지표 예제**에서 다음 지표를 추가할 수 있습니다. 모든 화면은 같은 모의 시세를 사용합니다. [지표 및 예제 전략 안내서](../docs/indicators/README.ko.md)
 
-로컬 MCP로 시세를 고정하고 백테스트를 실행하고 보고서를 읽을 수 있습니다. 현재 차트를 조작하려면 작업대에서 에이전트 제어를 활성화합니다.
+| 지표 | 차트 화면 | 확인할 내용 |
+| --- | --- | --- |
+| EMA 교차 | <img src="indicator-images/ema-cross.ko.png" width="380" alt="캔들 차트의 단기 및 장기 EMA"> | 20기간 EMA와 50기간 EMA가 교차한 봉을 찾습니다. [계산과 신호](../docs/indicators/README.ko.md#ema-교차) |
+| RSI | <img src="indicator-images/rsi.ko.png" width="380" alt="30과 70 기준선이 표시된 RSI 보조 패널"> | 최근 상승과 하락의 상대적인 강도를 0~100으로 표시합니다. [계산과 설정](../docs/indicators/README.ko.md#rsi) |
+| MACD 히스토그램 | <img src="indicator-images/macd.ko.png" width="380" alt="MACD선, 시그널선 및 히스토그램"> | MACD선과 시그널선 사이의 차이를 막대로 표시합니다. [두 선과 히스토그램](../docs/indicators/README.ko.md#macd) |
+| 볼린저 밴드 | <img src="indicator-images/bollinger-bands.ko.png" width="380" alt="캔들 주변에 음영으로 표시된 볼린저 밴드"> | 20기간 이동평균 주변의 변동 폭을 보여 줍니다. [밴드 계산](../docs/indicators/README.ko.md#볼린저-밴드) |
+| Supertrend | <img src="indicator-images/supertrend.ko.png" width="380" alt="방향 전환 표시가 있는 빨간색과 녹색 Supertrend선"> | ATR 추적선과 방향 전환 시점을 표시합니다. [설정과 방향 전환](../docs/indicators/README.ko.md#supertrend) |
 
-- [작업대 연결](../skills/quant-workbench/SKILL.md) · [Pine 스크립트 작성 및 검토](../skills/pine-script-authoring/SKILL.md) · [백테스트 실행](../skills/quant-backtest-run/SKILL.md) · [백테스트 검증](../skills/quant-backtest-audit/SKILL.md)
+## 4개 화면에서 시세 보기
 
-설치된 프로그램은 `--agent-setup codex` 또는 `--agent-setup qoder`도 지원합니다. MCP 실행 옵션은 `--research-mcp`이며 별도 작업 공간을 쓸 경우 등록 명령에 `--data-dir`을 유지합니다.
+1. 설치한 브라우저 작업대를 엽니다. macOS에서는 **GlossaQuant Browser.app**을 실행합니다.
+2. 도구 모음의 다중 화면 메뉴에서 화면 2, 3, 4를 열고 각각 원하는 모니터로 옮깁니다.
+3. 창마다 종목, 주기, 지표, 레이아웃을 설정합니다. 같은 번호의 창을 다시 열면 기존 설정이 복원됩니다. 실시간 시세는 해당 종목에 대한 권한이 있는 Longbridge 계정으로 연결합니다.
+
+창들은 관심 종목, 스크립트, 과거 시세, 저장된 연구 기록을 공유합니다. 종목, 주기, 거래 세션이 같은 구독은 로컬 서비스가 통합합니다.
+
+## 무료 시세 소스 선택하기
+
+**시세를 사용하는 모든 기능은 Longbridge 데이터를 우선으로 개발하고 검증합니다.** Longbridge OpenAPI는 미국, 홍콩, 중국 본토 시장을 폭넓게 지원하며 여러 주기의 과거 봉과 시세 업데이트를 제공합니다. 자격을 충족하는 계정에는 무료 기본 시세가 포함됩니다. 실제 범위와 갱신 속도는 시장과 계정 권한에 따라 달라집니다. [Longbridge 시세 범위](https://open.longbridge.com/docs#quote-coverage) · [시세 요금](https://open.longbridge.com/pricing)
+
+**Longbridge는 아래의 시세 기능을 모두 지원하는 기본 선택입니다.** 종목 모니터링, 전략 신호 추적, 알림에는 Longbridge를 사용하세요. Tencent Quotes와 Yahoo Finance는 거래가 끝난 날의 과거 일봉을 차트와 백테스트에 제공합니다.
+
+| 작업대에서 지원하는 데이터 | Longbridge (권장) | Tencent Quotes | Yahoo Finance |
+| --- | --- | --- | --- |
+| 지원하는 주식 시장 | 미국, 홍콩, 상하이·선전 | 홍콩, 상하이·선전 | 미국, 홍콩, 상하이·선전 |
+| 과거 일봉 | 지원 | 지원, 완료된 거래일 | 지원, 완료된 거래일 |
+| 분봉과 여러 주기의 과거 데이터 | 지원 | 일봉만 지원 | 일봉만 지원 |
+| 장중 시세 및 실시간 갱신 | 지원, 계정 권한에 따름 | 미지원 | 미지원 |
+| 시세 구독 및 차트 실시간 갱신 | 지원, 계정 권한에 따름 | 미지원 | 미지원 |
+| 장전·장후 시세 | 지원 대상 시장과 종목 | 미지원 | 미지원 |
+| 가격·관심 종목·Pine 실시간 알림 | 지원 | 미지원 | 미지원 |
+| 종목 정보, 뉴스, 기업 이벤트 | 지원 | 미지원 | 미지원 |
+| 호가창과 개별 체결 내역 | 지원 | 미지원 | 미지원 |
+| 거래 일정 및 거래소 상태 | 지원 | 미지원 | 미지원 |
+| 종목 스크리너와 Pine 스크리너 | 지원 | 미지원 | 미지원 |
+| 고정 샘플과 과거 데이터 백테스트 | 지원 | 지원 | 지원 |
+| 가격 조정 기준 | 기본은 미조정, 일부 차트 주기는 수정주가 지원 | 미조정 | 주식 분할 조정 |
+| 설정 조건 | 계좌 개설, OpenAPI 활성화 및 인증. 대상 계정에 무료 기본 시세 제공. | 가입 불필요 | 가입 불필요 |
+
+### 가입 없이 과거 일봉 보기
+
+설치한 작업대의 메인 차트 위에서 **시세 데이터 소스**를 열고 Tencent Quotes 또는 Yahoo Finance를 고른 뒤 `700.HK`나 `AAPL.US` 등 지원되는 종목 코드를 입력하세요. **백테스트 → 온라인 과거 시세**에서 소스와 날짜 범위를 선택할 수 있습니다. 보고서에 데이터 소스와 가격 조정 기준이 기록됩니다.
+
+### Longbridge 시세 연결하기
+
+1. Longbridge 앱에서 계좌를 개설합니다. [Longbridge 미국 계좌 개설 안내](https://longbridge.com/us/en/support/articles/17852034260879)
+2. 계정의 OpenAPI 권한을 활성화합니다. [OpenAPI 설정](https://open.longbridge.com/docs)
+3. 작업대의 **설정 → 데이터 소스 → 온라인 데이터 소스**에서 Longbridge 연결을 선택합니다. **Longbridge 계좌가 있습니다**를 선택하면 브라우저 인증을 계속할 수 있습니다. **Longbridge 계좌가 없습니다**를 선택하면 싱가포르 계좌 개설 혜택이 표시됩니다. [Longbridge 싱가포르 계좌 개설 혜택](https://sg.longbridge.com/VnDyu48KLm6qRJSS6j)
+
+자격을 충족하는 계정에는 무료 기본 시세가 포함됩니다. 일부 고급 시세에는 별도 구독이 필요합니다. [Longbridge 시세 요금](https://open.longbridge.com/pricing)
+
+![영어 Longbridge OpenAPI 설정 및 계좌 개설 안내](images/longbridge-setup.png)
+
+### CSV와 모의 시세
+
+내장 모의 시세로 차트를 열고 Pine 전략을 테스트할 수 있습니다. 자체 데이터를 쓰려면 **백테스트**에서 `time,open,high,low,close,volume` 열이 있는 CSV를 가져온 뒤 종목과 주기를 확인합니다. 결과를 비교할 때는 같은 데이터 스냅샷과 가격 조정 방식을 사용합니다.
+
+## TradingView Pine 스크립트 가져오기
+
+작업대를 설치하면 TradingView 게시물의 공개 Pine 소스를 읽어 로컬 스크립트 라이브러리에 저장할 수 있습니다.
+
+1. TradingView에서 소스가 공개된 지표나 전략의 게시물 주소를 복사합니다.
+2. 작업대의 **지표 및 전략 → TradingView 링크 추가**에서 주소를 붙여 넣고 가져오기를 확인합니다.
+3. 가져온 지표를 차트에 표시하거나, 가져온 전략 옆의 **백테스트**를 클릭합니다.
+
+![공개 게시물 URL이 입력된 영어 TradingView 스크립트 가져오기 창](images/tradingview-import.png)
+
+[스크린샷의 공개 스크립트 사용해 보기](https://www.tradingview.com/script/rfqg1mLY/)
+
+직접 작성한 코드도 사용할 수 있습니다. **Pine 편집기**에 전체 소스를 붙여 넣거나 로컬 `.pine` 파일을 여세요. 보호되거나 초대가 필요한 공개 게시물은 링크로 저장할 수 있습니다. 사용할 권한이 있는 소스를 확보하면 가져올 수 있습니다. 스크립트를 로컬에서 실행하려면 Pine 엔진과 호환되어야 합니다. [TradingView 게시 유형](https://www.tradingview.com/support/solutions/43000482573-what-are-the-different-types-of-published-scripts/)
+
+## 차트와 연구 기록 다시 사용하기
+
+- **자주 쓰는 차트와 스크립트를 보관하세요.** 관심 종목을 정리하고 차트를 연동하며, 봉을 하나씩 재생하고 지표와 전략을 즐겨찾기에 추가할 수 있습니다. [TradingView 요금제 비교](https://www.tradingview.com/pricing/) · [TradingView Lightweight Charts](https://github.com/tradingview/lightweight-charts)
+- **보유한 데이터를 사용하세요.** CSV를 가져와 보유한 샘플을 백테스트하거나 내장 데모 시세로 새 스크립트를 시험할 수 있습니다.
+- **같은 샘플로 변경 사항을 검증하세요.** 데이터를 고정하고 전략 변수나 거래 비용을 하나씩 변경한 뒤 기준 결과와 후보 결과를 비교합니다.
+
+- **차트 연동.** 창 하나에 차트를 최대 4개 배치해 종목, 주기, 지표를 다르게 설정하고 십자선이나 시간 범위를 동기화할 수 있습니다.
+- **봉 재생과 모의 주문.** 과거 봉을 하나씩 진행하며 초기 자금, 수수료와 수량을 설정합니다. 시장가 주문은 다음 봉의 시가에 모의 체결됩니다.
+- **검색과 알림.** Longbridge 종목을 필터링하거나 관심 목록에서 Pine 지표 출력을 검색합니다. 로컬 서비스가 실행되는 동안 가격, 관심 목록 및 Pine 알림을 계속 감시합니다.
+
+## 세 가지 엔진으로 백테스트 교차 검증하기
+
+| 엔진 | 용도 |
+| --- | --- |
+| **PineTS** | 현재 차트나 고정 샘플에서 호환되는 Pine 전략을 실행하고 자산 곡선, 낙폭, 모의 체결을 확인합니다. |
+| **OpenPineScript** | 같은 Pine 소스, 고정 시세 데이터, 실제 입력값으로 지원되는 전략을 독립 검증합니다. 보고서에 검증 범위와 항목별 첫 차이가 표시됩니다. |
+| **ML4T Backtest (Python)** | 같은 고정 샘플에서 내장 SMA 또는 EMA 교차 템플릿을 실행하고, 동등한 Pine 규칙의 결과와 비교합니다. |
+
+신호 규칙, 초기 자금, 주문 수량, 수수료, 체결 시점을 맞춘 뒤 모의 체결, 수수료, 자산 가치 등 엔진에 공통으로 제공되는 결과를 비교하세요.
+
+![PineTS와 OpenPineScript의 SMA 전략 결과를 비교한 영어 독립 검증 보고서](images/independent-verification.png)
+
+*영어 보고서에는 SMA 데모의 PineTS와 OpenPineScript 검증 결과가 표시됩니다. ML4T로 같은 샘플을 독립 실행한 최종 자산 가치도 일치했습니다.*
+
+### 보고서 저장, 다시 열기, 비교
+
+설치한 작업대에서 데이터 샘플을 고정하고 백테스트 결과를 저장합니다. **저장된 백테스트**에서 실행 ID로 결과를 다시 열거나 인터랙티브 HTML 보고서를 내보내 오프라인에서 볼 수 있습니다.
+
+같은 샘플에서 기준 실행과 후보 실행을 비교해 자산 가치, 낙폭, 체결 횟수의 차이를 확인합니다.
+
+**매개변수 및 비용 실험**에서 같은 데이터 스냅샷을 바탕으로 여러 입력값과 수수료를 비교할 수 있습니다. 진행 상황을 저장하고 나중에 이어서 실행할 수 있습니다. 보고서에는 준비 구간, 평가 구간, 전략 입력값과 비용이 기록됩니다.
+
+<table width="100%">
+  <tr>
+    <th width="50%">오프라인 보고서</th>
+    <th width="50%">두 실행 결과 비교</th>
+  </tr>
+  <tr>
+    <td><a href="images/backtest-report.png"><img src="images/backtest-report.png" alt="성과 지표, 가격 차트, 자산 가치 곡선이 있는 오프라인 백테스트 보고서" width="420"></a></td>
+    <td><a href="images/run-comparison.png"><img src="images/run-comparison.png" alt="동일한 시세 샘플에서 두 전략의 자산 가치 곡선을 비교한 보고서" width="420"></a></td>
+  </tr>
+</table>
+
+## 에이전트 연결하기
+
+Skills는 연구 절차를 안내합니다. 에이전트는 로컬 MCP로 작성한 Pine 스크립트를 저장하고 데이터를 고정하며, 전략을 백테스트하고 결과를 읽을 수 있습니다. 작업대 창을 닫아도 연구 명령을 실행할 수 있습니다.
+
+| 클라이언트 | 연결 방법 |
+| --- | --- |
+| Codex, Qoder | **설정 → Agent 연결**에서 클라이언트를 선택합니다. 표시된 명령으로 Skills를 설치한 뒤 출력에 따라 로컬 MCP 서버를 등록합니다. |
+| Claude Code | 설치한 작업대를 로컬 STDIO MCP 서버로 등록하고 저장소의 Skills를 `.claude/skills/`에 배치합니다. [MCP 설정](https://code.claude.com/docs/en/mcp) · [Skills 설정](https://code.claude.com/docs/en/skills) |
+| DeepSeek Harness | 프로젝트의 `skills/`를 사용하고 Harness의 MCP 클라이언트에 작업대의 로컬 STDIO 명령을 설정합니다. [MCP 설정](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills 설정](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
+
+수동 연결 시 **설치된 작업대 실행 파일**을 명령으로, `--research-mcp`를 첫 인수로 지정합니다. 별도 작업 공간을 사용하려면 `--data-dir`와 작업 공간의 절대 경로를 추가합니다. 에이전트의 차트 제어 권한은 현재 작업대 화면에서 켤 수 있습니다. 모델 사용료는 에이전트 제공업체의 요금 정책을 따릅니다.
+
+에이전트에 다음과 같이 요청해 보세요.
+
+> Pine으로 EMA 교차 전략을 작성해 줘. 5/13과 8/21을 별도의 초안으로 저장하고 같은 고정 시세 데이터로 백테스트한 뒤 수익률, 낙폭, 거래 건수, 수수료를 비교해 줘.
+
+[작업대 Skill](../skills/quant-workbench/SKILL.md) · [백테스트 Skill](../skills/quant-backtest-run/SKILL.md) · [검증 Skill](../skills/quant-backtest-audit/SKILL.md)
+
+## 로컬 작업대 구조
+
+브라우저는 컴퓨터에서 실행 중인 로컬 서비스에 연결됩니다. 서비스가 시세, 알림과 작업 공간을 관리하므로 브라우저를 닫은 상태에서도 MCP로 저장된 연구 기록을 사용할 수 있습니다.
+
+```mermaid
+flowchart TB
+    Browser["브라우저 작업대"] <-->|HTTP| Service["로컬 서비스"]
+    Desktop["macOS 데스크톱 창"] <-->|IPC| Service
+    Providers["시세 제공처"] --> Service
+    Service <--> Storage[("SQLite 및 저장된 보고서")]
+    Service <--> Research["연구 엔진"]
+    Agent["로컬 MCP와 에이전트"] <-->|STDIO| Research
+    Research <--> Storage
+```
 
 ## 문서
 

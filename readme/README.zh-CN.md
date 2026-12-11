@@ -4,7 +4,9 @@
 
 <h1 align="center">GlossaQuant</h1>
 
-<p align="center"><strong>免费的本机 TradingView Pine Script 回测工作台</strong></p>
+<p align="center"><strong>充分借鉴 TradingView 的个人量化交易工作台</strong></p>
+
+<p align="center">在浏览器里完全免费使用，源码可修改，可通过本机 MCP 接入 Codex 等工具。</p>
 
 <p align="center">
   <a href="../README.md">English</a> · <strong aria-current="page">简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
@@ -30,7 +32,9 @@
 
 </details>
 
-**[安装并启动](#在浏览器中运行-glossaquant)** · [从源码运行](#从源码运行前端) · [接入 Agent](#skills-和-mcp) · [查看文档](#文档)
+**[安装并启动](#在浏览器中运行-glossaquant)** · [从源码运行](#从源码运行前端)
+
+[内置指标](#内置指标) · [四屏看盘](#四屏看盘) · [行情来源](#免费行情怎么选) · [导入 Pine](#导入-tradingview-的-pine-脚本) · [回测与复核](#三种回测方案与交叉验证) · [接入 Agent](#接入你的-agent)
 
 ## 功能演示
 
@@ -60,7 +64,7 @@ GlossaQuant 在本机运行服务，通过默认浏览器打开完整工作台�
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -73,14 +77,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64（PowerShell）**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
 ### 默认安装位置
@@ -118,6 +122,8 @@ macOS 在 `~/Applications` 为两个应用包创建链接。Ubuntu 默认写入 
 
 </details>
 
+安装后可先选 **模拟行情**，在 **指标与策略 → 工作台策略示例** 添加 **均线交叉回测**，然后在 **图表策略** 点击策略旁的 **回测**。
+
 ## 从源码运行前端
 
 独立前端可用内置样本和本地 CSV 看图、运行 Pine 回测。实时行情、研究档案和 MCP 通过上方安装的浏览器工作台使用。
@@ -135,15 +141,177 @@ npm run dev
 
 运行 `npm run build` 生成前端产物。
 
-## Skills 和 MCP
+## 内置指标
 
-在 **设置 → Agent 接入** 复制 Codex 或 Qoder 的安装命令。它会安装四个 Skill，并输出 `quant_workbench` 的 STDIO 注册命令。
+在 **指标与策略 → 工作台指标示例** 中添加下列指标。截图使用同一份模拟行情。 [指标与示例策略手册](../docs/indicators/README.zh-CN.md)
 
-通过本机 MCP 冻结行情、运行回测和读取报告。操作当前图表前，在工作台开启 Agent 控制。
+| 指标 | 图表截图 | 看什么 |
+| --- | --- | --- |
+| EMA 均线交叉 | <img src="indicator-images/ema-cross.zh-CN.png" width="380" alt="K 线图上的 EMA 快线和慢线"> | 20 期和 50 期 EMA 在哪里交叉。 [计算与信号](../docs/indicators/README.zh-CN.md#ema-均线交叉) |
+| RSI | <img src="indicator-images/rsi.zh-CN.png" width="380" alt="显示 30 和 70 参考线的 RSI 副图"> | 近期上涨和下跌的相对强度，取值 0 到 100。 [计算与参数](../docs/indicators/README.zh-CN.md#rsi) |
+| MACD 柱图 | <img src="indicator-images/macd.zh-CN.png" width="380" alt="MACD 线、信号线和柱图"> | MACD 线与信号线的差值如何变化。 [双线与柱体](../docs/indicators/README.zh-CN.md#macd) |
+| 布林带 | <img src="indicator-images/bollinger-bands.zh-CN.png" width="380" alt="布林带阴影通道与 K 线"> | 20 期均线周围的波动范围如何扩张和收窄。 [通道的计算](../docs/indicators/README.zh-CN.md#布林带) |
+| Supertrend | <img src="indicator-images/supertrend.zh-CN.png" width="380" alt="带方向标记的红绿 Supertrend 追踪线"> | ATR 追踪线何时切换方向。 [参数与翻转](../docs/indicators/README.zh-CN.md#supertrend) |
 
-- [工作台接入与操作](../skills/quant-workbench/SKILL.md) · [编写与审查 Pine 脚本](../skills/pine-script-authoring/SKILL.md) · [运行策略回测](../skills/quant-backtest-run/SKILL.md) · [复核回测结果](../skills/quant-backtest-audit/SKILL.md)
+## 四屏看盘
 
-已安装的程序也可用 `--agent-setup codex` 或 `--agent-setup qoder` 生成配置。MCP 入口是 `--research-mcp`，使用独立工作区时保留 `--data-dir`。
+1. 打开安装版网页。macOS 可以双击 **GlossaQuant Browser.app**，也可以从原生 App 选择 **在浏览器中打开**。
+2. 点顶部 **多屏 → 打开屏幕 2**，按需要再打开屏幕 3 和屏幕 4，把各窗口拖到对应显示器。
+3. 每屏独立选择标的、周期、指标和布局。再次打开同一编号会恢复该屏设置。实时看盘需要连接长桥，并具备对应标的的推送权限。
+
+| 屏幕 | 画面展示 |
+| --- | --- |
+| 第 1 屏 · 5 分钟 | 用 **EMA 均线交叉** 和 **RSI** 看短线趋势和动量。 |
+| 第 2 屏 · 15 分钟 | 用 **布林带** 看价格波动范围，用 **MACD** 看动量。 |
+| 第 3 屏 · 1 小时 | 运行 **Supertrend 回测**，在图表上定位模拟进出场。 |
+| 第 4 屏 · 日线 | 用 **均线交叉回测** 比较快线与慢线的交叉信号。 |
+
+在 **指标与策略** 中可以按脚本名或作者查找这些预设。 [社区指标来源](../src/community-presets.ts)
+
+四屏共用自选、脚本库、历史行情和研究档案。标的、底层周期和交易时段相同的实时行情只订阅一份。等价的历史补载请求和近期报价快照也可复用。某一屏关闭后，其余窗口需要的行情会继续更新。
+
+## 免费行情怎么选
+
+**所有依赖行情的功能，优先用长桥数据开发与验证。** 长桥 OpenAPI 覆盖美股、港股和 A 股等市场，支持多周期历史 K 线与行情推送。符合条件的账号可用免费基础行情，实际覆盖和更新时效取决于市场与账号权限。 [长桥行情覆盖](https://open.longbridge.com/zh-CN/docs) · [行情定价](https://open.longbridge.com/zh-CN/pricing)
+
+**长桥覆盖下表中的行情功能，需要看盘、追踪策略信号或接收提醒时优先选长桥。** 腾讯行情和 Yahoo Finance 在本应用中提供已收盘交易日的历史日线，可用于看历史图表和回测。
+
+| 本应用接入的数据维度 | 长桥（首选） | 腾讯行情 | Yahoo Finance |
+| --- | --- | --- | --- |
+| 覆盖的股票市场 | 美股、港股、沪深 A 股 | 港股、沪深 A 股 | 美股、港股、沪深 A 股 |
+| 历史日线 | 有 | 有，限已收盘交易日 | 有，限已收盘交易日 |
+| 分钟线等多周期历史 K 线 | 有 | 仅日线 | 仅日线 |
+| 盘中报价和实时更新 | 有，按市场和账号权限 | 无 | 无 |
+| 行情订阅推送、图表盘中更新 | 有，按市场和账号权限 | 无 | 无 |
+| 盘前盘后行情 | 有，限支持的市场和标的 | 无 | 无 |
+| 价格、自选及 Pine 实时提醒 | 有 | 无 | 无 |
+| 证券资料、新闻和公司事件 | 有 | 无 | 无 |
+| 盘口和逐笔成交 | 有 | 无 | 无 |
+| 交易日历与交易所状态 | 有 | 无 | 无 |
+| 股票筛选和 Pine 筛选 | 有 | 无 | 无 |
+| 冻结样本与历史回测 | 有 | 有 | 有 |
+| 价格口径 | 默认不复权，部分图表周期支持前复权 | 不复权 | 按拆股调整 |
+| 接入条件 | 注册开户、开通 OpenAPI 并授权，符合条件的账号可用免费基础行情 | 免注册 | 免注册 |
+
+### 免注册打开历史日线
+
+安装工作台后，在主图上方点 **行情来源**，选择腾讯行情或 Yahoo Finance，再输入 `700.HK` 或 `AAPL.US` 等支持的代码。回测时可以在 **回测 → 在线历史行情** 选择来源和日期范围，报告会记录数据来源和价格口径。
+
+### 接入长桥行情
+
+1. 在长桥 App 注册并开户。 [长桥美国开户指南](https://longbridge.com/us/en/support/articles/17852034260879)
+2. 为账号开通 OpenAPI 权限。 [OpenAPI 开通说明](https://open.longbridge.cn/zh-CN/docs)
+3. 在工作台打开 **设置 → 数据接入 → 在线数据接入**，点击 **连接长桥**。选择 **已有长桥账号** 后继续在浏览器完成授权，或选择 **还没有长桥账号** 查看新加坡开户活动。 [长桥新加坡开户活动](https://sg.longbridge.com/VnDyu48KLm6qRJSS6j)
+
+符合条件的账号可用免费基础行情，部分高级行情需要另行订阅。 [长桥行情定价](https://open.longbridge.com/zh-CN/pricing)
+
+![英文界面的长桥 OpenAPI 设置和开户指南](images/longbridge-setup.png)
+
+### CSV 和模拟行情
+
+用内置模拟行情看图和验证 Pine 策略，直接打开就能用。已有本地数据时，打开 **回测**，导入包含 `time,open,high,low,close,volume` 列的 CSV，再确认标的和周期。对照多次回测时，使用相同的冻结样本和复权口径。
+
+## 导入 TradingView 的 Pine 脚本
+
+安装完整版后，工作台可通过发布链接读取 TradingView 的公开 Pine 源码，并保存到本机脚本库。
+
+1. 在 TradingView 打开一项能查看源码的公开指标或策略，复制该发布页的链接。
+2. 在工作台点 **指标与策略 → 添加 TradingView 链接**，粘贴链接，选择 **导入并添加到图表**。
+3. 指标可叠加到图表。策略可点击旁边的 **回测**，用当前图表样本运行。
+
+![英文 TradingView 脚本导入窗口，已填入公开发布链接](images/tradingview-import.png)
+
+[试用截图里的公开脚本](https://www.tradingview.com/script/rfqg1mLY/)
+
+自己的脚本也能用。把完整源码粘贴到 **Pine 编辑器**，或打开本地 `.pine` 文件。受保护或仅限邀请的公开发布可以收藏链接，取得有权使用的源码后再导入。脚本需与本机 Pine 引擎兼容。 [TradingView 发布类型](https://www.tradingview.com/support/solutions/43000482573-what-are-the-different-types-of-published-scripts/)
+
+## 图表研究功能
+
+### 在一个窗口联动多图
+
+点 **添加副图** 可开启双图布局或最多四张图的网格。各张图可以独立选标的、周期和指标，也可以联动十字线或时间范围，在几张图上查看同一时刻。用 **布局 → 管理图表布局** 保存常用配置。
+
+### 回放 K 线和模拟下单
+
+点 **K 线回放** 选历史起点，可以逐根推进，也可以调速播放。展开 **回放模拟交易**，设置初始资金、手续费和数量。市价单在下一根回放 K 线开盘时模拟成交，面板会显示委托记录、持仓、现金和净值。
+
+### 筛选股票和 Pine 信号
+
+打开 **选股器**，按价格、涨跌幅、市值、成交额、估值或受支持的日线 RSI、MACD 信号筛选长桥覆盖的证券。常用条件可以保存，结果可以直接在图表上打开。用 **Pine 筛选** 可以选一个指标，批量查看它在自选标的上的输出。
+
+### 设置价格、自选和脚本提醒
+
+用 **价格提醒** 监测单个标的的阈值，用 **自选提醒** 监测列表或分组的成员，也可通过 **脚本提醒** 跟踪受支持的 Pine 条件、调用或模拟成交。只要本机工作台服务仍在运行，关闭浏览器窗口后也会检查已保存的规则。重新打开提醒面板即可查看规则和触发历史。
+
+在长桥分钟或小时图表应用指标后，点 **脚本提醒 → 新建提醒**。选择 **盘中实时**，再选择指标输出、Pine 命名条件或 `alert()`，即可按长桥盘中 K 线更新计算。需要分别收到买入和卖出通知时，可为两种条件各建一条规则。只在 K 线收盘计算的信号可以选择 **收盘确认**。策略的模拟成交提醒沿用收盘确认。
+
+点 **开启系统通知** 接收桌面横幅。需要停止监控时，在对应规则上点 **暂停**；只想保留触发记录时，点 **关闭系统通知**。
+
+## 三种回测方案与交叉验证
+
+| 引擎 | 用途 |
+| --- | --- |
+| **PineTS** | 在当前图表或冻结样本上运行兼容的 Pine 策略，查看净值、回撤和模拟成交。 |
+| **OpenPineScript** | 用同一份 Pine 源码、冻结行情和生效参数，对受支持的策略进行独立复验。报告列出核对范围和各项首处分歧。 |
+| **ML4T Backtest（Python）** | 在同一份冻结样本上运行内置的 SMA 或 EMA 双均线交叉模板，与等价规则的 Pine 结果对照。 |
+
+交叉验证时，先对齐信号规则、初始资金、下单数量、费用和成交时点，再对比各引擎共同覆盖的模拟成交、费用和净值。
+
+![英文独立复验报告，逐项核对 PineTS 与 OpenPineScript 的 SMA 策略结果](images/independent-verification.png)
+
+*图中是 SMA 演示的 PineTS 与 OpenPineScript 复验结果。ML4T 在同一份样本上独立计算出的期末净值也一致。*
+
+### 保存、重开和对照报告
+
+可以用已保存的历史行情、导入自己的 CSV，或用内置演示样本试跑。在本机工作台冻结样本并保存运行，随后可在 **历史回测** 用运行 ID 重开结果，也可导出可交互的离线 HTML。
+
+用同一份样本比较基线和候选，可以查看净值、回撤和成交笔数的变化。
+
+在 **参数与成本实验** 中，对同一份冻结样本测试多组参数和费率。实验保存进度，支持续跑。归档报告记录预热区间、计分区间、策略输入和成本设置。
+
+<table width="100%">
+  <tr>
+    <th width="50%">离线回测报告</th>
+    <th width="50%">两次回测对照</th>
+  </tr>
+  <tr>
+    <td><a href="images/backtest-report.png"><img src="images/backtest-report.png" alt="离线报告中的性能指标、价格图和净值曲线" width="420"></a></td>
+    <td><a href="images/run-comparison.png"><img src="images/run-comparison.png" alt="同一份行情样本上的两条策略净值曲线" width="420"></a></td>
+  </tr>
+</table>
+
+## 接入你的 Agent
+
+Codex 可以按来源选择本机已保存的长桥、腾讯、Yahoo Finance 或导入的 CSV 行情，冻结或复用快照，检查 Pine 参数，运行成本或参数不同的候选方案，并读取原始输入、成交和净值。关闭工作台界面后仍可使用研究工具。 [接入步骤、场景示例与 MCP 参数参考](../skills/quant-workbench/references/mcp.md)
+
+| 客户端 | 接入方式 |
+| --- | --- |
+| Codex、Qoder | 在 **设置 → Agent 接入** 选择客户端。执行生成的命令安装 Skills，再按输出注册 MCP 服务。 |
+| Claude Code | 将工作台注册为本机 STDIO MCP 服务，把随仓库提供的 Skills 加到项目的 `.claude/skills/`。 [MCP 配置](https://code.claude.com/docs/en/mcp) · [Skills 配置](https://code.claude.com/docs/en/skills) |
+| DeepSeek Harness | 使用项目的 `skills/`，在 Harness 的 MCP 客户端里配置工作台的本机 STDIO 命令。 [MCP 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
+
+手动接入时，将命令设为**已安装的工作台程序**，首个参数设为 `--research-mcp`。独立工作区可追加 `--data-dir` 和工作区绝对路径。需要让 Agent 操作图表时，在当前界面开启控制许可。Agent 的模型使用费由各自服务商决定。
+
+可以直接把这段交给 Agent
+
+> 写一个 Pine EMA 双均线交叉策略，把 5/13 和 8/21 存为两份草稿，用同一份冻结行情分别回测，再比较收益、回撤、成交笔数和费用。
+
+[工作台 Skill](../skills/quant-workbench/SKILL.md) · [Pine 编写 Skill](../skills/pine-script-authoring/SKILL.md) · [回测 Skill](../skills/quant-backtest-run/SKILL.md) · [回测复核 Skill](../skills/quant-backtest-audit/SKILL.md)
+
+## 本机工作台架构
+
+浏览器连接电脑上的本机服务，由服务管理行情、提醒和工作区。浏览器关闭后，MCP 依然可以操作已保存的研究档案。
+
+```mermaid
+flowchart TB
+    Browser["浏览器工作台"] <-->|HTTP| Service["本机工作台服务"]
+    Desktop["macOS 桌面窗口"] <-->|IPC| Service
+    Providers["行情提供商"] --> Service
+    Service <--> Storage[("SQLite 与研究档案")]
+    Service <--> Research["研究引擎"]
+    Agent["Agent 通过本机 MCP"] <-->|STDIO| Research
+    Research <--> Storage
+```
 
 ## 文档
 

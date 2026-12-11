@@ -117,7 +117,8 @@ if ! find_rust; then
   if ! command -v rustup >/dev/null 2>&1; then
     installer=$(mktemp)
     trap 'rm -f "$installer"' EXIT
-    curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location https://sh.rustup.rs --output "$installer"
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error --location \
+      --retry 2 --retry-all-errors --connect-timeout 15 https://sh.rustup.rs --output "$installer"
     sh "$installer" -y --profile minimal --default-toolchain none --no-modify-path
   fi
   rustup toolchain install "$rust_version" --profile minimal --no-self-update
