@@ -1,4 +1,4 @@
-# GlossaQuant · TradingView Pine Backtester
+# GlossaQuant · TradingView Free Backtester
 
 在本机用演示行情、CSV 或长桥行情回测兼容的 TradingView Pine Script v5/v6 策略。工作台提供 Pine 编辑器、模拟成交、收益与回撤、逐笔交易和可导出的离线报告。
 
@@ -43,13 +43,13 @@
 **macOS 13.5+ 和 Ubuntu 24.04 桌面版**
 
 ```sh
-bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-pine-backtester/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
 ```
 
 **Windows 11 x64**（PowerShell）
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-pine-backtester/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.ps1').Content))
 ```
 
 ### 默认安装位置
@@ -67,13 +67,13 @@ bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com
 在 macOS 或 Ubuntu 中，可直接在一键命令前加上目录。
 
 ```sh
-WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant" bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-pine-backtester/main/scripts/install.sh | sh'
+WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant" bash -o pipefail -c 'curl -fsSL --proto =https https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.sh | sh'
 ```
 
 在 Windows PowerShell 中，可在同一行设置目录并执行安装。将示例路径换成要安装的位置。
 
 ```powershell
-$env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'; & ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-pine-backtester/main/scripts/install.ps1').Content))
+$env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'; & ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/tradingview-free-backtester/main/scripts/install.ps1').Content))
 ```
 
 首次使用可选演示行情，打开 Pine 编辑器并运行一个 `strategy()` 脚本，然后查看回测报告。
