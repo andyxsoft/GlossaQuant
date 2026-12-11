@@ -39,6 +39,14 @@ pub enum NewsLocale {
     English,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum SymbolNewsKind {
+    #[default]
+    News,
+    Filings,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SymbolNewsArticle {
@@ -67,7 +75,9 @@ fn news_url(raw: &str) -> Option<(Url, String)> {
     if url.scheme() != "https"
         || !matches!(
             url.host_str(),
-            Some("longbridge.com" | "www.longbridge.com")
+            Some(
+                "longbridge.com" | "www.longbridge.com" | "longportapp.com" | "www.longportapp.com"
+            )
         )
         || !url.username().is_empty()
         || url.password().is_some()
@@ -87,6 +97,36 @@ fn news_url(raw: &str) -> Option<(Url, String)> {
     }
     let canonical = Url::parse(&format!("https://longbridge.com/news/{id}")).ok()?;
     Some((canonical, id.into()))
+}
+
+fn filing_url(raw: &str) -> Option<Url> {
+    if raw.len() > 1024 || raw.chars().any(char::is_control) {
+        return None;
+    }
+    let mut url = Url::parse(raw).ok()?;
+    if !matches!(url.scheme(), "https" | "http")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    let prefix = match url.host_str()? {
+        "www.sec.gov" => "/Archives/edgar/",
+        "www.hkexnews.hk" | "www1.hkexnews.hk" => "/listedco/",
+        "pub.lbkrs.com" => "/news-notices/",
+        "static.sse.com.cn" | "www.sse.com.cn" | "www.szse.cn" => "/disclosure/",
+        "disc.static.szse.cn" => "/download/disc/",
+        "static.cninfo.com.cn" => "/finalpage/",
+        _ => return None,
+    };
+    if !url.path().starts_with(prefix) {
+        return None;
+    }
+    url.set_scheme("https").ok()?;
+    Some(url)
 }
 
 fn plain_headline(raw: &str) -> Option<String> {
@@ -132,7 +172,7 @@ fn published_time(value: &Value, now: i64) -> Option<i64> {
     (timestamp > 0 && timestamp <= now.saturating_add(120)).then_some(timestamp)
 }
 
-fn decode_article(value: &Value, now: i64) -> Option<SymbolNewsArticle> {
+fn decode_article(value: &Value, now: i64, kind: SymbolNewsKind) -> Option<SymbolNewsArticle> {
     let id = value["id"].as_str()?.trim();
     if id.is_empty()
         || id.len() > MAX_ID
@@ -142,13 +182,28 @@ fn decode_article(value: &Value, now: i64) -> Option<SymbolNewsArticle> {
     {
         return None;
     }
-    let title = plain_headline(value["title"].as_str()?)?;
-    let published_at = published_time(&value["published_at"], now)?;
-    let url = value["url"]
-        .as_str()
-        .and_then(news_url)
-        .filter(|(_, linked)| linked == id)
-        .map(|(url, _)| url.to_string());
+    let (title, published_at, url) = match kind {
+        SymbolNewsKind::News => (
+            plain_headline(value["title"].as_str()?)?,
+            published_time(&value["published_at"], now)?,
+            value["url"]
+                .as_str()
+                .and_then(news_url)
+                .filter(|(_, linked)| linked == id)
+                .map(|(url, _)| url.to_string()),
+        ),
+        SymbolNewsKind::Filings => (
+            value["file_name"]
+                .as_str()
+                .and_then(plain_headline)
+                .or_else(|| value["title"].as_str().and_then(plain_headline))?,
+            published_time(&value["publish_at"], now)?,
+            value["file_urls"]
+                .as_array()
+                .and_then(|links| links.iter().filter_map(Value::as_str).find_map(filing_url))
+                .map(|url| url.to_string()),
+        ),
+    };
     Some(SymbolNewsArticle {
         id: id.to_owned(),
         title,
@@ -157,7 +212,12 @@ fn decode_article(value: &Value, now: i64) -> Option<SymbolNewsArticle> {
     })
 }
 
-fn decode_news(data: Value, symbol: String, now: i64) -> Result<SymbolNews, &'static str> {
+fn decode_news(
+    data: Value,
+    symbol: String,
+    now: i64,
+    kind: SymbolNewsKind,
+) -> Result<SymbolNews, &'static str> {
     let object = data.as_object().ok_or(INVALID_RESPONSE)?;
     let items = match object.get("items") {
         Some(Value::Array(entries)) => entries.as_slice(),
@@ -167,7 +227,7 @@ fn decode_news(data: Value, symbol: String, now: i64) -> Result<SymbolNews, &'st
     };
     let mut articles: Vec<_> = items
         .iter()
-        .filter_map(|row| decode_article(row, now))
+        .filter_map(|row| decode_article(row, now, kind))
         .collect();
     if articles.is_empty() && !items.is_empty() {
         return Err(INVALID_RESPONSE);
@@ -303,7 +363,7 @@ struct CacheSlot {
 #[derive(Default)]
 pub(super) struct NewsCache {
     generation: AtomicU64,
-    entries: StdMutex<HashMap<String, CacheSlot>>,
+    entries: StdMutex<HashMap<(SymbolNewsKind, String), CacheSlot>>,
 }
 
 impl NewsCache {
@@ -314,11 +374,16 @@ impl NewsCache {
         }
     }
 
-    fn entry(&self, symbol: &str) -> Result<(u64, Arc<Mutex<NewsEntry>>), &'static str> {
+    fn entry(
+        &self,
+        kind: SymbolNewsKind,
+        symbol: &str,
+    ) -> Result<(u64, Arc<Mutex<NewsEntry>>), &'static str> {
         let mut entries = self.entries.lock().map_err(|_| UNAVAILABLE)?;
         let generation = self.generation.load(Ordering::Acquire);
         let touched = Instant::now();
-        if let Some(item) = entries.get_mut(symbol) {
+        let key = (kind, symbol.to_owned());
+        if let Some(item) = entries.get_mut(&key) {
             item.touched = touched;
             return Ok((generation, item.entry.clone()));
         }
@@ -333,7 +398,7 @@ impl NewsCache {
         }
         let entry = Arc::new(Mutex::new(NewsEntry::default()));
         entries.insert(
-            symbol.to_owned(),
+            key,
             CacheSlot {
                 touched,
                 entry: entry.clone(),
@@ -353,7 +418,7 @@ async fn news_client(app: &AppHandle, state: &MarketState) -> Result<HttpClient,
         return Ok(client);
     }
     let directory = data_directory(app).map_err(|_| NewsFailure::temporary(UNAVAILABLE))?;
-    cached_config(&directory)
+    cached_config(&directory, state.region)
         .await
         .ok()
         .and_then(|config| config.screener_http)
@@ -364,14 +429,29 @@ async fn fetch_symbol_news(
     app: &AppHandle,
     state: &MarketState,
     symbol: &str,
+    kind: SymbolNewsKind,
 ) -> Result<SymbolNews, NewsFailure> {
     // Reuse the configured, authenticated HTTPS client without starting a quote connection.
-    // The documented endpoint has one symbol and no language/filter parameter.
     let client = news_client(app, state).await?;
-    let request = client
-        .request(Method::GET, format!("/v1/content/{symbol}/news"))
-        .response::<Json<Value>>()
-        .send();
+    let request = async {
+        match kind {
+            SymbolNewsKind::News => {
+                client
+                    .request(Method::GET, format!("/v1/content/{symbol}/news"))
+                    .response::<Json<Value>>()
+                    .send()
+                    .await
+            }
+            SymbolNewsKind::Filings => {
+                client
+                    .request(Method::GET, "/v1/quote/filings")
+                    .query_params([("symbol", symbol)])
+                    .response::<Json<Value>>()
+                    .send()
+                    .await
+            }
+        }
+    };
     let Json(data) = timeout(REQUEST_TIMEOUT, request)
         .await
         .map_err(|_| NewsFailure::temporary(UNAVAILABLE))?
@@ -380,6 +460,7 @@ async fn fetch_symbol_news(
         data,
         symbol.to_owned(),
         OffsetDateTime::now_utc().unix_timestamp(),
+        kind,
     )
     .map_err(NewsFailure::temporary)
 }
@@ -391,12 +472,14 @@ pub async fn read_market_symbol_news(
     symbol: String,
     locale: Option<NewsLocale>,
     refresh: Option<bool>,
+    kind: Option<SymbolNewsKind>,
 ) -> Result<SymbolNews, String> {
     let _ = locale;
+    let kind = kind.unwrap_or_default();
     let symbol = market_symbol(&symbol)?;
     let requested = Instant::now();
     let cache = &state.news;
-    let (generation, entry) = cache.entry(&symbol)?;
+    let (generation, entry) = cache.entry(kind, &symbol)?;
     let mut entry = entry.lock().await;
     if cache.generation.load(Ordering::Acquire) != generation {
         return Err(AUTH_CHANGED.into());
@@ -404,7 +487,7 @@ pub async fn read_market_symbol_news(
     if let Some(cached) = entry.current(requested, refresh.unwrap_or(false)) {
         return cached.map_err(str::to_owned);
     }
-    let response = fetch_symbol_news(&app, &state, &symbol).await;
+    let response = fetch_symbol_news(&app, &state, &symbol, kind).await;
     if cache.generation.load(Ordering::Acquire) != generation {
         return Err(AUTH_CHANGED.into());
     }
@@ -412,13 +495,18 @@ pub async fn read_market_symbol_news(
 }
 
 #[tauri::command]
-pub async fn open_market_news_article(url: String) -> Result<(), String> {
-    let (url, _) = news_url(&url).ok_or(INVALID_LINK)?;
-    let launched = async_runtime::spawn_blocking(move || {
-        crate::open_default_browser(&url).is_ok()
-    })
-    .await
-    .unwrap_or(false);
+pub async fn open_market_news_article(
+    url: String,
+    kind: Option<SymbolNewsKind>,
+) -> Result<(), String> {
+    let url = match kind.unwrap_or_default() {
+        SymbolNewsKind::News => news_url(&url).map(|(url, _)| url),
+        SymbolNewsKind::Filings => filing_url(&url),
+    }
+    .ok_or(INVALID_LINK)?;
+    let launched = async_runtime::spawn_blocking(move || crate::open_default_browser(&url).is_ok())
+        .await
+        .unwrap_or(false);
     if launched {
         Ok(())
     } else {
@@ -438,6 +526,7 @@ mod tests {
             json!({"items": [{"id": "82", "title": "Latest headline", "published_at": NOW-1}]}),
             "AAPL.US".into(),
             NOW,
+            SymbolNewsKind::News,
         )
         .unwrap()
     }
@@ -447,6 +536,7 @@ mod tests {
         let (url, id) = news_url("https://www.longbridge.com/news/279528757").unwrap();
         assert_eq!(url.as_str(), "https://longbridge.com/news/279528757");
         assert_eq!(id, "279528757");
+        assert!(news_url("https://longportapp.com/news/279528757").is_some());
         for invalid in [
             "http://longbridge.com/news/123",
             "https://longbridge.com.evil.test/news/123",
@@ -477,7 +567,7 @@ mod tests {
             {"id":"13", "title":"<img src=x>", "published_at":now-1},
             {"id":"14", "title":"Future headline", "published_at":now+300}
         ]});
-        let news = decode_news(raw, "AAPL.US".into(), now).unwrap();
+        let news = decode_news(raw, "AAPL.US".into(), now, SymbolNewsKind::News).unwrap();
         assert_eq!(
             serde_json::to_value(news).unwrap(),
             json!({"symbol":"AAPL.US", "fetchedAt":now, "articles":[
@@ -488,12 +578,40 @@ mod tests {
     }
 
     #[test]
+    fn filings_prefer_the_disclosure_name_and_keep_the_first_supported_link() {
+        let filing = decode_news(json!({"items": [{
+            "id": "722155813582083969", "title": "腾讯控股", "file_name": "翌日披露报表", "publish_at": NOW - 1,
+            "file_urls": ["https://invalid.test/report.pdf", "https://www1.hkexnews.hk/listedco/filing.pdf"]
+        }]}), "700.HK".into(), NOW, SymbolNewsKind::Filings).unwrap();
+        assert_eq!(filing.articles[0].title, "翌日披露报表");
+        assert_eq!(filing.articles[0].published_at, NOW - 1);
+        assert_eq!(
+            filing.articles[0].url.as_deref(),
+            Some("https://www1.hkexnews.hk/listedco/filing.pdf")
+        );
+        assert_eq!(
+            filing_url("http://static.sse.com.cn/disclosure/notice.pdf")
+                .unwrap()
+                .scheme(),
+            "https"
+        );
+        assert!(filing_url("https://www.sec.gov/redirect?url=https://invalid.test").is_none());
+        assert!(filing_url("https://www.sec.gov.invalid.test/Archives/edgar/report.xml").is_none());
+        assert!(filing_url(
+            "https://disc.static.szse.cn/download/disc/disk03/finalpage/filing.PDF"
+        )
+        .is_some());
+    }
+
+    #[test]
     fn provider_empty_list_is_distinct_from_invalid_payloads() {
         for raw in [json!({"items": []}), json!({"items": null}), json!({})] {
-            assert!(decode_news(raw, "AAPL.US".into(), NOW)
-                .unwrap()
-                .articles
-                .is_empty());
+            assert!(
+                decode_news(raw, "AAPL.US".into(), NOW, SymbolNewsKind::News)
+                    .unwrap()
+                    .articles
+                    .is_empty()
+            );
         }
         for raw in [
             json!({"items": {}}),
@@ -501,7 +619,7 @@ mod tests {
             json!({"items": [{"id":"123"}]}),
         ] {
             assert_eq!(
-                decode_news(raw, "AAPL.US".into(), NOW).unwrap_err(),
+                decode_news(raw, "AAPL.US".into(), NOW, SymbolNewsKind::News).unwrap_err(),
                 INVALID_RESPONSE
             );
         }
@@ -535,7 +653,13 @@ mod tests {
         );
         assert!(entry.latest.is_none());
 
-        let empty = decode_news(json!({"items": []}), "AAPL.US".into(), NOW).unwrap();
+        let empty = decode_news(
+            json!({"items": []}),
+            "AAPL.US".into(),
+            NOW,
+            SymbolNewsKind::News,
+        )
+        .unwrap();
         assert!(entry.finish(Ok(empty)).unwrap().articles.is_empty());
         assert_eq!(
             entry
@@ -546,13 +670,23 @@ mod tests {
     }
 
     #[test]
-    fn cache_uses_one_entry_per_symbol_and_invalidates_all_entries_on_auth_change() {
+    fn cache_uses_one_entry_per_symbol_and_kind_and_invalidates_on_auth_change() {
         let cache = NewsCache::default();
-        let (initial, aapl) = cache.entry("AAPL.US").unwrap();
-        assert!(Arc::ptr_eq(&aapl, &cache.entry("AAPL.US").unwrap().1));
-        assert!(!Arc::ptr_eq(&aapl, &cache.entry("TSLA.US").unwrap().1));
+        let (initial, aapl) = cache.entry(SymbolNewsKind::News, "AAPL.US").unwrap();
+        assert!(Arc::ptr_eq(
+            &aapl,
+            &cache.entry(SymbolNewsKind::News, "AAPL.US").unwrap().1
+        ));
+        assert!(!Arc::ptr_eq(
+            &aapl,
+            &cache.entry(SymbolNewsKind::News, "TSLA.US").unwrap().1
+        ));
+        assert!(!Arc::ptr_eq(
+            &aapl,
+            &cache.entry(SymbolNewsKind::Filings, "AAPL.US").unwrap().1
+        ));
         cache.invalidate();
-        let (next, aapl_after_auth) = cache.entry("AAPL.US").unwrap();
+        let (next, aapl_after_auth) = cache.entry(SymbolNewsKind::News, "AAPL.US").unwrap();
         assert_ne!(initial, next);
         assert!(!Arc::ptr_eq(&aapl, &aapl_after_auth));
     }

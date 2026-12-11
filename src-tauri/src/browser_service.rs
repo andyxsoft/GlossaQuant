@@ -29,6 +29,7 @@ use tauri::{AppHandle, Emitter, Listener, Manager, Url};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+const VIEW_DISCONNECT_GRACE: Duration = Duration::from_secs(4);
 const TICKET_LIFETIME: Duration = Duration::from_secs(90);
 const CONTROL_HEADER: &str = "x-workbench-proof";
 const DESCRIPTOR_FILE: &str = "workbench-browser.json";
@@ -44,6 +45,7 @@ const FRONTEND_EVENTS: &[&str] = &[
     "market-quote",
     "market-quote-subscription",
     "script-alert-monitor-changed",
+    "script-alert-configuration-changed",
     "script-alert-monitor-status",
     "script-alert-triggered",
     "stock-screener-scan-progress",
@@ -226,6 +228,7 @@ struct BrowserService {
     events: ServiceEvents,
     browser_active: BrowserActivity,
     monitor_token: String,
+    monitor_events: broadcast::Sender<String>,
     _lock: File,
 }
 
@@ -436,13 +439,22 @@ pub(crate) fn start_or_connect(
         sender,
     };
     app.manage(events.clone());
+    let (monitor_events, _) = broadcast::channel(256);
     for &name in FRONTEND_EVENTS {
         let events = events.sender.clone();
+        let monitor_events = monitor_events.clone();
         app.listen_any(name, move |event| {
             if let Ok(payload) = serde_json::from_str::<Value>(event.payload()) {
+                let packet = json!({ "name": name, "payload": payload }).to_string();
+                if matches!(
+                    name,
+                    "market-candle" | "market-authorization-changed" | "script-alert-configuration-changed"
+                ) {
+                    let _ = monitor_events.send(packet.clone());
+                }
                 let _ = events.send(ServiceEvent {
                     session: None,
-                    packet: json!({ "name": name, "payload": payload }).to_string(),
+                    packet,
                 });
             }
         });
@@ -455,6 +467,7 @@ pub(crate) fn start_or_connect(
         events,
         browser_active,
         monitor_token: monitor_token.clone(),
+        monitor_events,
         _lock: lock,
     });
     let routes = Route::new()
@@ -463,6 +476,7 @@ pub(crate) fn start_or_connect(
         .at("/_workbench/activate", post(activate))
         .at("/_workbench/agent", post(agent))
         .at("/_workbench/monitor", post(monitor))
+        .at("/_workbench/monitor/events", get(script_alert_event_stream))
         .at("/_workbench/session", post(exchange_ticket))
         .at("/_workbench/invoke", post(invoke))
         .at("/_workbench/events", get(events_stream))
@@ -653,7 +667,9 @@ async fn invoke(
         args.remove("legacy");
         args.remove("legacyEntries");
     }
-    let result = if matches!(
+    let result = if command == "create_browser_screen_ticket" {
+        Ok(json!(service.access.issue_ticket()))
+    } else if matches!(
         command.as_str(),
         "commit_script_alert_observations" | "read_script_alert_sample"
     ) {
@@ -667,7 +683,7 @@ async fn invoke(
     ) {
         response.map_err(Value::String)
     } else {
-        crate::workbench_commands::dispatch(&service.app, &command, args).await
+        crate::workbench_commands::dispatch(&service.app, &command, Some(owner), args).await
     };
     Ok(Json(match result {
         Ok(value) => json!({ "result": value }),
@@ -675,12 +691,7 @@ async fn invoke(
     }))
 }
 
-#[handler]
-async fn monitor(
-    request: &Request,
-    body: Body,
-    Data(service): Data<&Arc<BrowserService>>,
-) -> Result<Json<Value>> {
+fn authorize_monitor(request: &Request, service: &BrowserService) -> Result<()> {
     service.access.validate_request(request, false)?;
     let authorized = request.header(header::ORIGIN).is_none()
         && request
@@ -690,6 +701,16 @@ async fn monitor(
     if !authorized {
         return Err(Error::from_status(StatusCode::FORBIDDEN));
     }
+    Ok(())
+}
+
+#[handler]
+async fn monitor(
+    request: &Request,
+    body: Body,
+    Data(service): Data<&Arc<BrowserService>>,
+) -> Result<Json<Value>> {
+    authorize_monitor(request, service)?;
     let InvokeRequest { command, mut args } = json_body(request, body, 2 * 1024 * 1024).await?;
     let result = match command.as_str() {
         "report_status" => {
@@ -705,8 +726,20 @@ async fn monitor(
             let _ = service.app.emit("script-alert-monitor-changed", ());
             Ok(Value::Null)
         }
+        "configure_script_alert_stream" => {
+            let selections = serde_json::from_value(args.remove("selections").unwrap_or(Value::Null))
+                .map_err(|_| Error::from_status(StatusCode::BAD_REQUEST))?;
+            crate::market::script_alerts::configure_script_alert_stream(
+                service.app.clone(),
+                service.app.state(),
+                selections,
+            )
+            .await
+            .map(|result| json!(result))
+            .map_err(Value::String)
+        }
         "list_script_alerts" | "read_script_alert_sample" | "commit_script_alert_observations" => {
-            crate::workbench_commands::dispatch(&service.app, &command, args).await
+            crate::workbench_commands::dispatch(&service.app, &command, None, args).await
         }
         _ => return Err(Error::from_status(StatusCode::FORBIDDEN)),
     };
@@ -714,6 +747,26 @@ async fn monitor(
         Ok(value) => json!({ "result": value }),
         Err(value) => json!({ "error": value }),
     }))
+}
+
+#[handler]
+fn script_alert_event_stream(request: &Request, Data(service): Data<&Arc<BrowserService>>) -> Result<Response> {
+    authorize_monitor(request, service)?;
+    let events = stream::unfold(service.monitor_events.subscribe(), |mut reader| async move {
+        let frame = match tokio::time::timeout(Duration::from_secs(2), reader.recv()).await {
+            Ok(Ok(packet)) => format!("data: {packet}\n\n"),
+            Err(_) => ": keepalive\n\n".into(),
+            Ok(Err(broadcast::error::RecvError::Lagged(_))) => {
+                "data: {\"name\":\"monitor-stream-gap\"}\n\n".into()
+            }
+            Ok(Err(broadcast::error::RecvError::Closed)) => return None,
+        };
+        Some((Ok::<_, io::Error>(frame.into_bytes()), reader))
+    });
+    Ok(Response::builder()
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from_bytes_stream(events)))
 }
 
 #[handler]
@@ -748,6 +801,18 @@ impl Drop for EventConnection {
                 .app
                 .state::<crate::agent_control::AgentControl>()
                 .browser_disconnected(&self.token);
+            let service = self.service.clone();
+            let owner = self.token.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(VIEW_DISCONNECT_GRACE).await;
+                crate::market::release_browser_view(
+                    &service.app,
+                    &service.app.state(),
+                    &owner,
+                    || !service.access.connected(&owner),
+                )
+                .await;
+            });
         }
     }
 }

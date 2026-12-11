@@ -25,9 +25,23 @@ export function sameCandles(first: readonly Candle[], second: readonly Candle[])
   return first.length === second.length && first.every((bar, index) => sameCandle(bar, second[index]));
 }
 
+export interface StockDataProvenance {
+  source: 'tencent' | 'yahoo';
+  ticker: string;
+  currency: string;
+  priceBasis: 'unadjusted' | 'splitAdjusted';
+  batchId?: string;
+}
+
+export function sameStockData(a?: StockDataProvenance, b?: StockDataProvenance) {
+  return a?.source === b?.source && a?.ticker === b?.ticker
+    && a?.currency === b?.currency && a?.priceBasis === b?.priceBasis && a?.batchId === b?.batchId;
+}
+
 export interface Dataset {
   name: string;
   source?: 'csv';
+  stockData?: StockDataProvenance;
   candles: Candle[];
   interval: number;
   hasVolume: boolean;

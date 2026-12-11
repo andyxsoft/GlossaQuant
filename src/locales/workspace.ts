@@ -1,4 +1,9 @@
 export const workspaceMessages: Record<string, string> = {
+  '多屏': 'Multi-screen',
+  '屏幕 {screen}': 'Screen {screen}',
+  '屏幕 {screen}（当前）': 'Screen {screen} (current)',
+  '打开屏幕 {screen}': 'Open screen {screen}',
+  '无法打开分屏，请允许工作台打开新窗口后重试。': 'Allow pop-ups for the Workbench and try again.',
   '管理图表布局': 'Manage chart layouts',
   '已保存的图表布局': 'Saved chart layouts',
   '布局名称': 'Layout name',

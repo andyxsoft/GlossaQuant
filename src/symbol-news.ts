@@ -1,4 +1,3 @@
-import { getLocale, type Locale } from './i18n';
 import { exactSymbol } from './symbols';
 
 export interface SymbolNewsArticle {
@@ -16,16 +15,35 @@ export interface SymbolNewsSnapshot {
   stale?: boolean;
 }
 
-type LoadNews = (symbol: string, request: { locale: Locale; refresh: boolean }) => Promise<SymbolNewsSnapshot>;
+export type SymbolNewsKind = 'news' | 'filings';
+export interface SymbolNewsRequest {
+  kind: SymbolNewsKind;
+  refresh: boolean;
+  signal: AbortSignal;
+}
+
+type LoadNews = (symbol: string, request: Omit<SymbolNewsRequest, 'signal'>) => Promise<SymbolNewsSnapshot>;
 type CacheEntry = { snapshot: SymbolNewsSnapshot; recheckAt: number };
 
 const maximumSnapshots = 32;
 const maximumArticles = 40;
-const freshness = 60;
-const staleLifetime = 15 * 60;
+export const symbolNewsRefreshMs = 60_000;
+export const symbolNewsStaleSeconds = 15 * 60;
+const freshness = symbolNewsRefreshMs / 1000;
 const staleRetry = 5;
 const clockTolerance = 120;
 const authorizationChanged = '长桥授权已变更，请重试。';
+const filingRoots: Readonly<Record<string, string>> = {
+  'www.sec.gov': '/Archives/edgar/',
+  'www.hkexnews.hk': '/listedco/',
+  'www1.hkexnews.hk': '/listedco/',
+  'pub.lbkrs.com': '/news-notices/',
+  'static.sse.com.cn': '/disclosure/',
+  'www.sse.com.cn': '/disclosure/',
+  'www.szse.cn': '/disclosure/',
+  'disc.static.szse.cn': '/download/disc/',
+  'static.cninfo.com.cn': '/finalpage/',
+};
 
 const nowInSeconds = () => Math.floor(Date.now() / 1000);
 
@@ -34,9 +52,17 @@ export function safeSymbolNewsUrl(input: unknown): string | undefined {
   let url: URL;
   try { url = new URL(input); } catch { return; }
   const id = /^\/news\/([0-9]{1,64})$/.exec(url.pathname)?.[1];
-  if (url.protocol !== 'https:' || (url.hostname !== 'longbridge.com' && url.hostname !== 'www.longbridge.com')
+  if (url.protocol !== 'https:' || !/^(www\.)?(longbridge\.com|longportapp\.com)$/.test(url.hostname)
     || url.port || url.username || url.password || !id || /^0+$/.test(id)) return;
   return `https://longbridge.com${url.pathname}`;
+}
+
+export function safeSymbolFilingUrl(input: unknown): string | undefined {
+  if (typeof input !== 'string' || !/^https:\/\//i.test(input) || input.length > 1024 || /[?#\s\\\p{Cc}]/u.test(input)) return;
+  let url: URL;
+  try { url = new URL(input); } catch { return; }
+  if (url.protocol !== 'https:' || url.port || url.username || url.password) return;
+  if (Object.hasOwn(filingRoots, url.hostname) && url.pathname.startsWith(filingRoots[url.hostname])) return url.href;
 }
 
 export function isSymbolNewsAccessError(error: unknown): boolean {
@@ -53,9 +79,9 @@ function validTime(value: unknown, now: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= now + clockTolerance;
 }
 
-function normalizeSnapshot(symbol: string, result: SymbolNewsSnapshot, now: number): SymbolNewsSnapshot {
+function normalizeSnapshot(symbol: string, kind: SymbolNewsKind, result: SymbolNewsSnapshot, now: number): SymbolNewsSnapshot {
   if (typeof result?.symbol !== 'string' || exactSymbol(result.symbol) !== symbol || !Array.isArray(result.articles)
-    || !validTime(result.fetchedAt, now) || now - result.fetchedAt > staleLifetime || result.articles.length > 200) {
+    || !validTime(result.fetchedAt, now) || now - result.fetchedAt > symbolNewsStaleSeconds || result.articles.length > 200) {
     throw new Error('Invalid symbol news response');
   }
   const articles = new Map<string, SymbolNewsArticle>();
@@ -63,10 +89,10 @@ function normalizeSnapshot(symbol: string, result: SymbolNewsSnapshot, now: numb
     if (typeof row?.id !== 'string' || !/^[A-Za-z0-9_-]{1,120}$/.test(row.id) || !validTime(row.publishedAt, now)) continue;
     const title = limitedText(row.title, 400);
     if (!title || articles.has(row.id)) continue;
-    const url = safeSymbolNewsUrl(row.url);
+    const url = kind === 'filings' ? safeSymbolFilingUrl(row.url) : safeSymbolNewsUrl(row.url);
     const publisher = limitedText(row.publisher, 120);
     articles.set(row.id, { id: row.id, title, publishedAt: row.publishedAt,
-      ...(url?.endsWith(`/news/${row.id}`) ? { url } : {}), ...(publisher ? { publisher } : {}) });
+      ...(url && (kind === 'filings' || url.endsWith(`/news/${row.id}`)) ? { url } : {}), ...(publisher ? { publisher } : {}) });
   }
   if (result.articles.length && !articles.size) throw new Error('Invalid symbol news articles');
   return {
@@ -104,7 +130,7 @@ export function createSymbolNewsCache(read: LoadNews) {
 
   function remember(key: string, snapshot: SymbolNewsSnapshot, now: number) {
     const recheckAt = snapshot.stale
-      ? Math.min(now + staleRetry, snapshot.fetchedAt + staleLifetime)
+      ? Math.min(now + staleRetry, snapshot.fetchedAt + symbolNewsStaleSeconds)
       : Math.min(now, snapshot.fetchedAt) + freshness;
     cache.delete(key);
     cache.set(key, { snapshot, recheckAt });
@@ -112,12 +138,11 @@ export function createSymbolNewsCache(read: LoadNews) {
     return snapshot;
   }
 
-  async function load(input: string, { refresh, signal }: { refresh: boolean; signal: AbortSignal }): Promise<SymbolNewsSnapshot> {
+  async function load(input: string, { kind, refresh, signal }: SymbolNewsRequest): Promise<SymbolNewsSnapshot> {
     signal.throwIfAborted();
     const symbol = exactSymbol(input);
     if (!symbol) throw new Error('Invalid symbol');
-    const locale = getLocale();
-    const key = `${symbol}:${locale}`;
+    const key = `${kind}:${symbol}`;
     const saved = cache.get(key);
     let request = pending.get(key);
     const now = nowInSeconds();
@@ -131,11 +156,11 @@ export function createSymbolNewsCache(read: LoadNews) {
       const started = generation;
       const loading = Promise.resolve().then(() => {
         if (started !== generation) throw new Error(authorizationChanged);
-        return read(symbol, { locale, refresh });
+        return read(symbol, { kind, refresh });
       }).then((value) => {
         if (started !== generation) throw new Error(authorizationChanged);
         const receivedAt = nowInSeconds();
-        const snapshot = normalizeSnapshot(symbol, value, receivedAt);
+        const snapshot = normalizeSnapshot(symbol, kind, value, receivedAt);
         if (saved && snapshot.fetchedAt < saved.snapshot.fetchedAt) throw new Error('Outdated symbol news response');
         return remember(key, snapshot, receivedAt);
       }).catch((error) => {
@@ -146,7 +171,7 @@ export function createSymbolNewsCache(read: LoadNews) {
         }
         const failedAt = nowInSeconds();
         if (!saved?.snapshot.articles.length || !validTime(saved.snapshot.fetchedAt, failedAt)
-          || failedAt - saved.snapshot.fetchedAt >= staleLifetime) throw error;
+          || failedAt - saved.snapshot.fetchedAt >= symbolNewsStaleSeconds) throw error;
         return remember(key, { ...saved.snapshot, stale: true }, failedAt);
       }).finally(() => {
         if (pending.get(key) === loading) pending.delete(key);

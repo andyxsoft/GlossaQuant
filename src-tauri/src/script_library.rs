@@ -16,7 +16,7 @@ const MAX_WORKSPACE_SCRIPTS: usize = 512;
 const MAX_LIBRARY_ENTRIES: usize = 2_048;
 const MAX_INPUTS: usize = 512;
 const MAX_PLOT_STYLES: usize = 256;
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const TRADINGVIEW_SCRIPT_PREFIX: &str = "https://www.tradingview.com/script/";
 const LIBRARY_COLUMNS: &str =
     "id, name, source, kind, source_url, author, license, builtin, source_access";
@@ -35,6 +35,10 @@ const SCHEMA: &str = "
         source_access TEXT CHECK (source_access IS NULL OR
             (source_access = 'unavailable' AND source = '' AND source_url IS NOT NULL AND builtin = 0)),
         CHECK ((source <> '' AND kind IS NOT NULL) OR (source = '' AND source_url IS NOT NULL AND builtin = 0))
+    );
+    CREATE TABLE IF NOT EXISTS browser_screen_scripts (
+        screen INTEGER PRIMARY KEY CHECK (screen BETWEEN 2 AND 4),
+        scripts TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS script_favorite (
         script_id TEXT PRIMARY KEY NOT NULL REFERENCES script_library(id) ON DELETE CASCADE
@@ -526,6 +530,65 @@ impl ScriptStore {
         Ok(snapshot)
     }
 
+    fn load_screen(
+        &mut self,
+        screen: u8,
+        initial: &[WorkspaceScript],
+    ) -> Result<Vec<WorkspaceScript>, String> {
+        let initial = serde_json::to_string(initial).map_err(|_| "无法初始化分屏脚本")?;
+        self.db
+            .execute(
+                "INSERT OR IGNORE INTO browser_screen_scripts (screen, scripts) VALUES (?1, ?2)",
+                params![screen, initial],
+            )
+            .map_err(store_error)?;
+        let saved: String = self
+            .db
+            .query_row(
+                "SELECT scripts FROM browser_screen_scripts WHERE screen = ?1",
+                [screen],
+                |row| row.get(0),
+            )
+            .map_err(store_error)?;
+        serde_json::from_str(&saved).map_err(|_| "无法读取分屏脚本".into())
+    }
+
+    fn save_screen(
+        &mut self,
+        screen: u8,
+        scripts: &[WorkspaceScript],
+        entries: &[LibraryEntry],
+    ) -> Result<(), String> {
+        if scripts.len() > MAX_WORKSPACE_SCRIPTS {
+            return Err("图表脚本超出数量上限".into());
+        }
+        let mut ids = HashSet::new();
+        let mut scripts = scripts.to_vec();
+        for script in &mut scripts {
+            script.validate()?;
+            if !ids.insert(script.id.clone()) {
+                return Err("图表脚本 ID 重复".into());
+            }
+            if let Some(kind) = declared_script_kind(&script.source) {
+                script.kind = Some(kind.to_owned());
+            }
+        }
+        let saved = serde_json::to_string(&scripts).map_err(|_| "无法保存分屏脚本")?;
+        let write = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(store_error)?;
+        write_entries(&write, entries, false)?;
+        write
+            .execute(
+                "INSERT INTO browser_screen_scripts (screen, scripts) VALUES (?1, ?2)
+             ON CONFLICT(screen) DO UPDATE SET scripts = excluded.scripts",
+                params![screen, saved],
+            )
+            .map_err(store_error)?;
+        write.commit().map_err(store_error)
+    }
+
     fn save_workspace(
         &mut self,
         scripts: &[WorkspaceScript],
@@ -909,20 +972,34 @@ async fn with_store<T: Send + 'static>(
         .map_err(|_| "本地脚本库任务中断")?
 }
 
+fn independent_screen(screen: Option<u8>) -> Result<Option<u8>, String> {
+    match screen {
+        None | Some(1) => Ok(None),
+        Some(screen @ 2..=4) => Ok(Some(screen)),
+        _ => Err("分屏编号无效".into()),
+    }
+}
+
 #[tauri::command]
 pub async fn load_script_library(
     app: AppHandle,
     presets: Vec<LibraryEntry>,
     legacy: Option<Vec<WorkspaceScript>>,
     legacy_entries: Option<Vec<LibraryEntry>>,
+    screen: Option<u8>,
 ) -> Result<ScriptLibrarySnapshot, String> {
+    let screen = independent_screen(screen)?;
     let can_migrate = !crate::platform::has_custom_workspace(&app);
     with_store(app, move |store| {
-        store.initialize(
+        let mut snapshot = store.initialize(
             &presets,
             legacy.as_deref().filter(|_| can_migrate),
             legacy_entries.as_deref().filter(|_| can_migrate),
-        )
+        )?;
+        if let Some(screen) = screen {
+            snapshot.workspace = store.load_screen(screen, &snapshot.workspace)?;
+        }
+        Ok(snapshot)
     })
     .await
 }
@@ -932,9 +1009,15 @@ pub async fn save_script_workspace(
     app: AppHandle,
     scripts: Vec<WorkspaceScript>,
     entries: Option<Vec<LibraryEntry>>,
+    screen: Option<u8>,
 ) -> Result<(), String> {
+    let screen = independent_screen(screen)?;
     with_store(app, move |store| {
-        store.save_workspace(&scripts, entries.as_deref().unwrap_or_default())
+        let entries = entries.as_deref().unwrap_or_default();
+        match screen {
+            Some(screen) => store.save_screen(screen, &scripts, entries),
+            None => store.save_workspace(&scripts, entries),
+        }
     })
     .await
 }

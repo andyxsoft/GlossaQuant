@@ -5,12 +5,12 @@ use longbridge::{
     FundamentalContext, Language,
 };
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, State};
 use time::{Date, Month, OffsetDateTime};
 use time_tz::OffsetDateTimeExt;
 use tokio::time::timeout;
 
-use super::{cached_config, data_directory, MarketKey, REQUEST_TIMEOUT};
+use super::{cached_config, data_directory, MarketKey, MarketState, REQUEST_TIMEOUT};
 
 const DIVIDEND_LIMIT: usize = 6;
 
@@ -169,6 +169,7 @@ pub(super) fn event_warning(error: longbridge::Error) -> &'static str {
 #[tauri::command]
 pub async fn read_market_company_events(
     app: AppHandle,
+    state: State<'_, MarketState>,
     symbol: String,
     locale: Option<String>,
 ) -> Result<CompanyEvents, String> {
@@ -177,7 +178,7 @@ pub async fn read_market_company_events(
         .to_timezone(market.timezone())
         .date();
     let symbol = market.symbol;
-    let config = match cached_config(&data_directory(&app)?).await {
+    let config = match cached_config(&data_directory(&app)?, state.region).await {
         Ok(config) => config,
         Err(warning) => {
             return Ok(CompanyEvents {

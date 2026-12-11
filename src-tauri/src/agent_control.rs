@@ -30,6 +30,10 @@ static REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 enum Request {
     Ping {},
     GetChartWorkspace {},
+    ListWatchlistScopes { limit: Option<u8>, offset: Option<u32> },
+    ReadWatchlist { scope_id: Option<String>, limit: Option<u8>, offset: Option<u32> },
+    ReadScreenerResult { kind: ScreenerKind, limit: Option<u8>, offset: Option<u32> },
+    ListObservations { limit: Option<u8>, offset: Option<u32> },
     SetChartMarket {
         slot: u8,
         symbol: String,
@@ -72,6 +76,13 @@ enum ScriptKind {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+enum ScreenerKind {
+    Stock,
+    Pine,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum Sessions {
     Intraday,
     All,
@@ -96,6 +107,10 @@ impl Request {
     fn valid(&self) -> bool {
         match self {
             Self::Ping {} | Self::GetChartWorkspace {} => true,
+            Self::ListWatchlistScopes { limit, .. } | Self::ReadScreenerResult { limit, .. }
+            | Self::ListObservations { limit, .. } => limit.is_none_or(|value| (1..=100).contains(&value)),
+            Self::ReadWatchlist { scope_id, limit, .. } => scope_id.as_deref().is_none_or(short_id)
+                && limit.is_none_or(|value| (1..=100).contains(&value)),
             Self::SetChartMarket {
                 slot,
                 symbol,
@@ -285,7 +300,10 @@ fn info(control: &AgentControl, client: &Client) -> Result<Value, String> {
     let workspace = workspace.as_deref().map(|path| {
         path.to_str().ok_or("无法显示工作区路径。")
     }).transpose()?;
-    Ok(json!({ "enabled": enabled, "executable": executable, "setupCommands": {
+    let versions: Value = serde_json::from_str(include_str!("../../src/agent-contract.json"))
+        .map_err(|_| "无法读取 MCP 契约和 Skill 版本。")?;
+    Ok(json!({ "enabled": enabled, "executable": executable,
+        "workspaceDirectory": crate::platform::workspace_directory(), "versions": versions, "setupCommands": {
         "codex": setup_command(program, "codex", workspace, cfg!(windows)),
         "qoder": setup_command(program, "qoder", workspace, cfg!(windows)),
     } }))
@@ -434,6 +452,13 @@ mod tests {
 
     #[test]
     fn allowlisted_requests_reject_unknown_methods_and_fields() {
+        assert!(parses(r#"{"method":"list_watchlist_scopes","args":{"limit":10}}"#));
+        assert!(parses(r#"{"method":"read_watchlist","args":{"scope_id":"watchlist:default"}}"#));
+        assert!(parses(r#"{"method":"read_screener_result","args":{"kind":"pine","offset":0}}"#));
+        assert!(parses(r#"{"method":"list_observations","args":{}}"#));
+        assert!(!parses(r#"{"method":"read_watchlist","args":{"scope_id":"../private"}}"#));
+        assert!(!parses(r#"{"method":"read_screener_result","args":{"kind":"pine","refresh":true}}"#));
+        assert!(!parses(r#"{"method":"list_observations","args":{"limit":101}}"#));
         assert!(parses(
             r#"{"method":"set_chart_market","args":{"slot":1,"symbol":"AAPL.US","period":"1D"}}"#
         ));

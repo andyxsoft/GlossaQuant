@@ -30,8 +30,12 @@ const messages = {
   missingExamples: ['缺少 K 线的日期示例', 'Example dates without bars'],
   unknownExamples: ['日历未知的日期示例', 'Example dates with unknown calendar'],
   expectedDate: ['最近应纳入的交易日', 'Latest expected trading date'],
-  checkDetail: ['缺失天数按请求区间内已结束的完整交易时段核对。盘中缺口需逐根 K 线核对。',
-    'Missing dates count completed sessions wholly within the sample range. Intraday gaps require a bar-by-bar check.'],
+  checkDetail: ['缺失天数按请求区间内已结束的完整交易时段核对。盘中缺口为疑似缺失，也可能由无成交造成。',
+    'Missing dates count completed sessions wholly within the sample range. Suspected intraday gaps can include periods without trades.'],
+  intradayGaps: ['盘中疑似缺口', 'Suspected intraday gaps'],
+  intradayBoundary: ['时段边界覆盖不足', 'Incomplete session coverage'],
+  intradayUnknown: ['盘中覆盖尚无法核实。', 'Intraday coverage is unverified.'],
+  intradayPartial: ['只核对了可确认的时段，其他时段的覆盖未知。', 'Only verified sessions were inspected. Other coverage is unknown.'],
   missingStart: ['样本缺少起始边界附近的交易日。', 'The sample is missing trading dates near its start.'],
   missingEnd: ['样本缺少结束边界附近的交易日。', 'The sample is missing trading dates near its end.'],
   missingBounds: ['样本缺少起止边界附近的交易日。', 'The sample is missing trading dates near both boundaries.'],
@@ -157,6 +161,17 @@ function calendarRows(coverage: ResearchCoverage) {
   const detail = [examples('missingExamples', canMeasureAbsence ? coverage.missing_trading_examples : undefined),
     examples('unknownExamples', coverage.unknown_calendar_examples)].filter((row) => row !== undefined);
   if (missing != null) detail.push(node('p', label('checkDetail'), 'research-coverage-note'));
+  const intraday = coverage.intraday_coverage;
+  if (intraday?.status === 'unavailable') detail.push(node('p', label('intradayUnknown'), 'research-coverage-note'));
+  else if (intraday) {
+    metrics.append(field('intradayGaps', count(intraday.suspected_gap_count), Boolean(intraday.suspected_gap_count)),
+      field('intradayBoundary', count(intraday.incomplete_window_count), Boolean(intraday.incomplete_window_count)));
+    if (intraday.status === 'partial') detail.push(node('p', label('intradayPartial'), 'research-coverage-note'));
+    for (const gap of intraday.examples ?? []) {
+      const name = gap.kind === 'internal' ? 'intradayGaps' : 'intradayBoundary';
+      detail.push(node('p', `${label(name)} · ${range(gap.from, gap.to)}`, 'research-coverage-note'));
+    }
+  }
   return [summary, metrics, ...detail];
 }
 

@@ -1,5 +1,8 @@
+import { browserScreen, screenFromSearch, type WorkbenchScreen } from './browser-screen';
+import { withMarketDataGateway, type MarketDataSource } from './market-data-gateway';
+
 export interface WorkbenchHost {
-  core: { invoke<T>(command: string, args: Record<string, unknown>): Promise<T> };
+  core: { invoke<T>(command: string, args: Record<string, unknown>, source?: MarketDataSource): Promise<T> };
   event: { listen<T>(name: string, callback: (event: { payload: T }) => void): Promise<() => void> };
 }
 
@@ -8,6 +11,32 @@ export const nativeWorkbenchHost = typeof window === 'undefined'
   : (window as Window & { __TAURI__?: WorkbenchHost }).__TAURI__;
 
 const sessionKey = 'quant-workbench.browser-session';
+const screenName = (screen: WorkbenchScreen) => `quant-workbench-screen-${screen}`;
+export const marketReconnectEvent = 'workbench-market-reconnected';
+
+export async function openWorkbenchScreen(screen: WorkbenchScreen) {
+  if (!browserScreen || !workbenchHost) return;
+  if (screen === browserScreen) return;
+  const target = window.open('', screenName(screen), 'popup,width=1240,height=900');
+  if (!target) throw new Error('请允许工作台打开新窗口。');
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set('screen', String(screen));
+  let empty = false;
+  try {
+    empty = target.location.href === 'about:blank';
+    if (target.location.origin === url.origin && screenFromSearch(target.location.search) === screen) {
+      target.focus();
+      return;
+    }
+    const ticket = await workbenchHost.core.invoke<string>('create_browser_screen_ticket', {});
+    url.hash = new URLSearchParams({ 'workbench-session': ticket }).toString();
+    target.location.replace(url.href);
+    target.focus();
+  } catch (failure) {
+    if (empty && !target.closed) target.close();
+    throw failure;
+  }
+}
 
 async function browserSession(ticket: string | null): Promise<string | null> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -29,12 +58,17 @@ async function browserSession(ticket: string | null): Promise<string | null> {
   return body.session;
 }
 
-async function listenForEvents(session: string, signal: AbortSignal, receive: (event: string) => void) {
+async function listenForEvents(
+  session: string, signal: AbortSignal, receive: (event: string) => void, reconnect: () => void,
+) {
+  let hasConnected = false;
   while (!signal.aborted) {
     try {
       const response = await fetch('/_workbench/events', { headers: { Authorization: `Bearer ${session}` }, signal });
       if (response.status === 403) return;
       if (!response.ok || !response.body) throw new Error('工作台事件流不可用。');
+      if (hasConnected) reconnect();
+      hasConnected = true;
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = '';
       try {
@@ -61,7 +95,8 @@ async function listenForEvents(session: string, signal: AbortSignal, receive: (e
 }
 
 function browserWorkbenchHost(): WorkbenchHost | undefined {
-  if (typeof document === 'undefined' || !document.querySelector('meta[name="workbench-local-service"]')) return undefined;
+  if (!browserScreen) return undefined;
+  window.name = screenName(browserScreen);
 
   const fragment = new URLSearchParams(location.hash.slice(1));
   const ticket = fragment.get('workbench-session');
@@ -104,6 +139,8 @@ function browserWorkbenchHost(): WorkbenchHost | undefined {
           void listenForEvents(session, events.signal, data => {
             const event: { name: string; payload: unknown } = JSON.parse(data);
             for (const listener of listeners.get(event.name) ?? []) listener(event.payload);
+          }, () => {
+            for (const listener of listeners.get(marketReconnectEvent) ?? []) listener(undefined);
           });
         }
         return () => {
@@ -119,4 +156,5 @@ function browserWorkbenchHost(): WorkbenchHost | undefined {
   };
 }
 
-export const workbenchHost = nativeWorkbenchHost ?? browserWorkbenchHost();
+const host = nativeWorkbenchHost ?? browserWorkbenchHost();
+export const workbenchHost = host && withMarketDataGateway(host);

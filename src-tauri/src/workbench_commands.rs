@@ -44,27 +44,30 @@ macro_rules! commands {
             async market::symbols => read_market_quotes(app, state, "symbols");
             async market::profile => read_market_profile(app, state, "symbol");
             async market::microstructure => read_market_microstructure(state, "symbol");
-            async market::news => read_market_symbol_news(app, state, "symbol", "locale", "refresh");
-            async market::news => open_market_news_article("url");
+            async market::news => read_market_symbol_news(app, state, "symbol", "locale", "refresh", "kind");
+            async market::news => open_market_news_article("url", "kind");
             async symbol_notes => list_symbol_notes(app, "symbol");
             async symbol_notes => list_symbol_note_symbols(app);
             async symbol_notes => save_symbol_note(app, "note");
             async symbol_notes => delete_symbol_note(app, "id", "version");
-            async market::company_events => read_market_company_events(app, "symbol", "locale");
-            async market::chart_events => read_chart_company_events(app, "symbol", "locale", "from", "through");
-            async market::live_quotes => set_market_quote_symbols(app, state, "symbols");
+            async market::company_events => read_market_company_events(app, state, "symbol", "locale");
+            async market::chart_events => read_chart_company_events(app, state, "symbol", "locale", "from", "through");
+            async market::live_quotes => set_market_quote_symbols(app, state, "symbols", view);
             async market::screener => screen_market_stocks(app, state, "request");
             sync market::screener => cancel_market_screen_request("requestId");
             async market::pine_screener => read_pine_screener_sample(app, state, "symbol", "period", "refresh");
-            async market => sync_market(app, state, "symbol", "period", "limit", "tradeSessions");
+            async market => sync_market(app, state, "symbol", "period", "limit", "tradeSessions", view);
             async market => sync_comparison_market(app, state, "symbol", "period", "limit", "tradeSessions");
-            async market::secondary => set_secondary_chart_subscriptions(app, state, "selections");
+            async market::secondary => set_secondary_chart_subscriptions(app, state, "selections", view);
             async market::historical => load_market_history_before(app, state, "symbol", "period", "anchor", "limit", "tradeSessions");
             async market::historical => load_market_history_window(app, state, "symbol", "period", "anchor", "before", "after", "tradeSessions");
             async market::prepare_history => prepare_market_history(app, state, "symbol", "period", "tradeSessions", "from", "to");
             async market::script_alerts => read_script_alert_sample(app, state, "symbol", "period", "tradeSessions", "limit", "from");
             async market => authorize_market(app, state, "clientId", "reuseSaved");
-            async market => stop_market(state);
+            async market_region => get_market_region(app, state);
+            async market_region => set_market_region(app, state, "region");
+            async market => stop_market(state, view);
+            async stock_data => read_stock_daily_history(app, "request");
             async external_csv => get_external_csv_settings(app);
             async external_csv => set_external_csv_settings(app, "settings");
             async external_csv => list_external_csv_files(app, "expectedDirectory");
@@ -73,8 +76,8 @@ macro_rules! commands {
             async research => get_draft_observation_preview(app, "runId");
             async research_report => open_research_report(app, "runId", "locale");
             async research_report => open_run_comparison(app, "baselineRunId", "candidateRunId", "locale");
-            async script_library => load_script_library(app, "presets", "legacy", "legacyEntries");
-            async script_library => save_script_workspace(app, "scripts", "entries");
+            async script_library => load_script_library(app, "presets", "legacy", "legacyEntries", "screen");
+            async script_library => save_script_workspace(app, "scripts", "entries", "screen");
             async script_library => save_library_script(app, "entry");
             async script_library => set_script_favorite(app, "id", "favorite");
             async script_library => fetch_tradingview_script("publicationId");
@@ -93,13 +96,16 @@ macro_rules! commands {
 pub(crate) use commands;
 
 macro_rules! field {
-    ($app:ident, $args:ident, app) => {
+    ($app:ident, $args:ident, $view:ident, app) => {
         $app.clone()
     };
-    ($app:ident, $args:ident, state) => {
+    ($app:ident, $args:ident, $view:ident, state) => {
         $app.state()
     };
-    ($app:ident, $args:ident, $name:literal) => {
+    ($app:ident, $args:ident, $view:ident, view) => {
+        $view.map(str::to_owned)
+    };
+    ($app:ident, $args:ident, $view:ident, $name:literal) => {
         argument(&mut $args, $name)?
     };
 }
@@ -122,12 +128,13 @@ macro_rules! run {
 pub(crate) async fn dispatch(
     app: &AppHandle,
     command: &str,
+    owner: Option<&str>,
     mut args: Map<String, Value>,
 ) -> Result<Value, Value> {
     macro_rules! dispatch_commands {
         ($($kind:ident $($module:ident)::+ => $name:ident($($arg:tt),*);)*) => {
             match command {
-                $(stringify!($name) => run!($kind $crate::$($module)::+::$name($(field!(app, args, $arg)),*)),)*
+                $(stringify!($name) => run!($kind $crate::$($module)::+::$name($(field!(app, args, owner, $arg)),*)),)*
                 _ => Err(Value::String("不支持的工作台操作。".into())),
             }
         };

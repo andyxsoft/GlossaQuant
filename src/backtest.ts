@@ -3,7 +3,7 @@ import { backtestBenchmarkMetrics, buildBacktestPerformance, type BacktestPerfor
 import { createBacktestPerformanceView } from './backtest-performance-view';
 import { createBacktestTradeTable } from './backtest-trade-table';
 import type { Dataset } from './data';
-import { getLocale, onLocaleChange, t } from './i18n';
+import { getLocale, onLocaleChange, t, translateLabel } from './i18n';
 import type { StrategyResult } from './pine';
 
 export interface BacktestReportEntry {
@@ -83,11 +83,15 @@ export function createBacktestReport(
     warning.textContent = result.warnings.map((message) => t(message)).join(' · ');
     warning.hidden = result.warnings.length === 0;
     const { candles, interval } = dataset;
-    find('backtest-dataset').textContent = t('{symbol} · {start} 至 {end} · UTC', {
+    const window = result.scoringWindow;
+    const range = t('{symbol} · {start} 至 {end} · UTC', {
       symbol: dataset.demo ? t(dataset.name) : dataset.name,
-      start: formatTime(candles[0].time, interval),
-      end: formatTime(candles[candles.length - 1].time, interval),
+      start: formatTime(window?.from ?? candles[0].time, interval),
+      end: formatTime(window?.through ?? candles[candles.length - 1].time, interval),
     });
+    find('backtest-dataset').textContent = window
+      ? `${translateLabel(['实际计分范围', 'Actual scoring window'])} · ${range}`
+      : range;
   }
 
   function select(id: string, contextChanged = false) {

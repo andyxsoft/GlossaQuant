@@ -1,4 +1,4 @@
-param([switch]$Check)
+﻿param([switch]$Check)
 
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -112,19 +112,28 @@ if (!$python) {
     if (!$python) { throw "找不到已安装的 Python 3.12。" }
 }
 $env:WORKBENCH_PYTHON = $python
+$config = Get-Content -Raw "src-tauri/tauri.conf.json" | ConvertFrom-Json
+$legacyDir = Join-Path $env:LOCALAPPDATA "Quant Workbench"
+$legacyMarker = Join-Path $legacyDir "workbench-id"
+if (!$env:WORKBENCH_INSTALL_DIR) {
+    $env:WORKBENCH_INSTALL_DIR = if ((Test-Path $legacyMarker -PathType Leaf) -and
+        (Get-Content -Raw $legacyMarker).Trim() -eq $config.identifier) { $legacyDir } else {
+        Join-Path $env:LOCALAPPDATA $config.productName
+    }
+}
 & npm.cmd ci --include=dev --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { throw "npm ci 失败。" }
 & npm.cmd run workbench:install
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$installDir = if ($env:WORKBENCH_INSTALL_DIR) { $env:WORKBENCH_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Quant Workbench" }
+$installDir = $env:WORKBENCH_INSTALL_DIR
 $menu = [Environment]::GetFolderPath("Programs")
 $shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut((Join-Path $menu "Quant Workbench.lnk"))
+$shortcut = $shell.CreateShortcut((Join-Path $menu "$($config.productName).lnk"))
 $program = Join-Path $installDir "trading-workbench.exe"
 if ($shortcut.TargetPath -and $shortcut.TargetPath -ne $program) {
     $oldMarker = Join-Path (Split-Path -Parent $shortcut.TargetPath) "workbench-id"
-    if (!(Test-Path $oldMarker) -or (Get-Content -Raw $oldMarker).Trim() -ne "local.trading.workbench") {
+    if (!(Test-Path $oldMarker) -or (Get-Content -Raw $oldMarker).Trim() -ne $config.identifier) {
         throw "开始菜单已有同名快捷方式，安装位置为 $installDir。"
     }
 }
@@ -132,4 +141,11 @@ $shortcut.TargetPath = $program
 $shortcut.Arguments = "--browser"
 $shortcut.WorkingDirectory = $installDir
 $shortcut.Save()
-Write-Host "可从开始菜单打开 Quant Workbench。"
+$legacyShortcutPath = Join-Path $menu "Quant Workbench.lnk"
+if (Test-Path -LiteralPath $legacyShortcutPath -PathType Leaf) {
+    $legacyShortcut = $shell.CreateShortcut($legacyShortcutPath)
+    if ($legacyShortcut.TargetPath -eq $program -and $legacyShortcut.Arguments -eq "--browser") {
+        Remove-Item -LiteralPath $legacyShortcutPath
+    }
+}
+Write-Host "可从开始菜单打开 $($config.productName)。"

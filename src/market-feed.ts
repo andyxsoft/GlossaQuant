@@ -1,12 +1,14 @@
+import { browserScreen } from './browser-screen';
+import { marketDataSourceState, MarketDataUnavailable } from './market-data-gateway';
 import { workspaceStorage } from './workspace-storage';
 import type { Candle, MarketTradeSessions } from './data';
 import { aggregateMarketPeriod } from './aggregate-market-period';
-import { getLocale } from './i18n';
+import { getLocale, t } from './i18n';
 import { isCustomMarketPeriod, marketPeriodSeconds, normalizeMarketPeriod, sourceMarketPeriod, type MarketPeriod } from './market-periods';
 import { hasProviderSymbolName, rememberProviderSymbolNames } from './symbol-display-name';
 import type { SymbolItem, SymbolMarket } from './symbols';
 import { workbenchPreferences } from './workbench-preferences';
-import { nativeWorkbenchHost, workbenchHost } from './workbench-host';
+import { marketReconnectEvent, nativeWorkbenchHost, workbenchHost } from './workbench-host';
 
 export type { MarketTradeSessions } from './data';
 export {
@@ -176,7 +178,7 @@ const snapshotRequests = new Map<string, Promise<MarketSnapshot>>();
 function requestMarketSnapshot(command: string, selection: MarketSelection, limit: number) {
   const args = { ...selection, limit };
   if (command === 'sync_market') return native!.core.invoke<MarketSnapshot>(command, args);
-  const key = [command, selection.symbol, selection.period, selection.tradeSessions ?? 'intraday', limit].join(':');
+  const key = [marketDataSourceState().source, command, selection.symbol, selection.period, selection.tradeSessions ?? 'intraday', limit].join(':');
   const pending = snapshotRequests.get(key);
   if (pending) return pending;
   const request = native!.core.invoke<MarketSnapshot>(command, args).finally(() => snapshotRequests.delete(key));
@@ -303,6 +305,10 @@ export function listenMarket(onCandle: (update: MarketUpdate) => void) {
   return native!.event.listen<MarketUpdate>('market-candle', ({ payload }) => onCandle(payload));
 }
 
+export function listenMarketReconnect(reload: () => void) {
+  return browserScreen ? native?.event.listen(marketReconnectEvent, reload) : undefined;
+}
+
 export function listenMarketCache(onError: (message: string) => void) {
   return native!.event.listen<string>('market-cache-error', ({ payload }) => onError(payload));
 }
@@ -312,5 +318,8 @@ export function stopMarket() {
 }
 
 export function marketError(error: unknown): string {
+  if (error instanceof MarketDataUnavailable) return t('{source} 暂未提供{feature}。可切换到长桥重试。', {
+    source: t(error.label), feature: t(error.feature),
+  });
   return error instanceof Error ? error.message : typeof error === 'string' ? error : '无法连接长桥行情';
 }

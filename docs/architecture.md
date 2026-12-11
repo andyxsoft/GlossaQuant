@@ -1,0 +1,56 @@
+# GlossaQuant architecture
+
+## Runtime and data flow
+
+```mermaid
+flowchart TB
+    browser["Installed browser UI<br/>Up to four windows"]
+    desktop["macOS desktop app<br/>Tauri WebView"]
+    agent["Codex, Qoder and other MCP clients"]
+    host["Local Rust service<br/>Market data, settings and alerts"]
+    research["Node.js research service<br/>Samples, drafts and experiments"]
+    feeds["Longbridge live and history<br/>Tencent and Yahoo daily bars"]
+    history[("SQLite market history<br/>Separate sources and settings")]
+    engines["Research engines<br/>PineTS · OpenPineScript · ML4T"]
+    archive[("Local research archive<br/>Snapshots, runs and reports")]
+
+    browser <-->|"Loopback HTTP and events"| host
+    desktop <-->|"Tauri IPC and events"| host
+    agent <-->|"STDIO MCP"| research
+    host <-->|"Research requests"| research
+    host <-->|"History queries and live subscriptions"| feeds
+    host -->|"Stores confirmed bars"| history
+    history -->|"Read-only sample selection"| research
+    research -->|"Runs with frozen inputs"| engines
+    research <-->|"Save or reopen by ID"| archive
+```
+
+- The installed browser workbench and macOS app use the same TypeScript UI. Lightweight Charts renders charts, CodeMirror edits Pine, and a PineTS Web Worker computes indicators and chart backtests. The standalone Vite demo runs with built-in or imported CSV data. [Frontend host](../src/workbench-host.ts) · [Pine worker](../src/pine.worker.ts)
+- The local service shares equivalent Longbridge subscriptions, history requests, and quote snapshots across browser windows. Each screen restores its own symbols, intervals, indicators, and layout. The service keeps shared preferences, scripts, and alert rules in local SQLite databases. [Browser service](../src-tauri/src/browser_service.rs) · [Market data adapters](../src-tauri/src/market.rs)
+- The installed workbench can use saved market history or imported CSV for research. Longbridge supplies both historical and live data where the account has access. Tencent Quotes and Yahoo Finance supply completed daily bars. [Data source capabilities](../src/market-data-gateway.ts)
+- STDIO MCP can open research archives and run experiments with the GUI closed. Chart and script-library operations require user authorization in the target workbench view. [Agent setup](agent.md) · [MCP entry](../research/entry.mjs)
+
+## From a chart to a reproducible result
+
+```mermaid
+flowchart TB
+    data["Choose market history, CSV or demo data"]
+    sample["Freeze the sample<br/>Review source, interval and coverage"]
+    baseline["Save a PineTS baseline<br/>Inputs, costs, warm-up and scoring dates"]
+    candidates["Run candidate revisions<br/>or a recoverable parameter and cost experiment"]
+    verify["OpenPineScript<br/>Rerun a supported Pine baseline"]
+    python["ML4T Backtest<br/>Run equivalent SMA or EMA rules"]
+    review["Review saved results<br/>Compare runs or export offline HTML"]
+
+    data --> sample --> baseline
+    baseline -->|"Same sample"| candidates
+    baseline -->|"Same Pine source and effective inputs"| verify
+    sample -->|"Same bars and matching assumptions"| python
+    candidates --> review
+    verify -->|"Coverage and first mismatch"| review
+    python --> review
+```
+
+Saved runs retain the data snapshot, strategy revision, effective inputs, costs, and scoring range. Use the same data and currency when comparing saved runs. OpenPineScript checks its supported subset of Pine strategies. ML4T runs separate Python templates with their own supported settings. [MCP research guide](../skills/quant-workbench/references/mcp.md) · [Research service](../research/service.mjs)
+
+The watchlists, chart layouts and Pine screener support day-to-day monitoring. Bar replay supports simulated orders. A saved Longbridge draft can enter forward observation once the user confirms it in the workbench. [Chart entry point](../src/main.ts) · [Script alerts and observation](../src-tauri/src/script_alerts.rs)

@@ -1,8 +1,17 @@
+import { browserScreen } from './browser-screen';
 import keys from './workspace-preference-keys.json';
 import { nativeWorkbenchHost, workbenchHost, type WorkbenchHost } from './workbench-host';
 
 type Updates = Record<string, string | null>;
 const fixedKeys = new Set(keys.fixed);
+const screenKeys = new Set(keys.screen);
+const screenPrefix = browserScreen && browserScreen > 1 ? `screen:${browserScreen}:` : undefined;
+const screenMarker = 'initialized';
+
+function scope(key: string) {
+  if (!screenPrefix) return key;
+  return screenKeys.has(key) ? screenPrefix + key : key;
+}
 const settings = new Map<string, string>();
 const pending = new Map<string, string | null>();
 const changesDuringWrite = new Map<string, string | null>();
@@ -12,7 +21,8 @@ let retry: number | undefined;
 
 function shared(key: string): boolean {
   return key.length <= 180 && /^[\w.:-]+$/.test(key)
-    && (fixedKeys.has(key) || keys.prefixes.some(prefix => key.startsWith(prefix) && key.length > prefix.length));
+    && (fixedKeys.has(key) || keys.prefixes.some(prefix => key.startsWith(prefix) && key.length > prefix.length)
+      || /^screen:[2-4]:/.test(key) && (key.slice(9) === screenMarker || screenKeys.has(key.slice(9))));
 }
 
 function updateLocal(key: string, value: string | null) {
@@ -70,7 +80,7 @@ export async function saveSharedWorkspaceSettings(updates: Record<string, string
   if (!host) throw new Error('无法访问本机工作区设置。');
   while (writing) await writing.completion;
   const previouslyQueued = new Map(pending);
-  const batch = new Map([...pending, ...Object.entries(updates)]);
+  const batch = new Map([...pending, ...Object.entries(updates).map(([key, value]) => [scope(key), value] as const)]);
   pending.clear();
   await writeSettings(host, batch, { pendingOnFailure: previouslyQueued, applyLocally: true });
   return true;
@@ -114,6 +124,14 @@ export async function connectWorkspaceStorage() {
     });
     for (const [key, value] of Object.entries(saved)) updateLocal(key, value);
     activeHost = workbenchHost;
+    if (screenPrefix && !settings.has(screenPrefix + screenMarker)) {
+      const initial: Record<string, string> = { [screenPrefix + screenMarker]: '1' };
+      for (const key of screenKeys) {
+        const value = settings.get(key);
+        if (value !== undefined) initial[screenPrefix + key] = value;
+      }
+      await saveSharedWorkspaceSettings(initial);
+    }
     await workbenchHost.event.listen<Updates>('workspace-preferences-changed', ({ payload }) => {
       for (const [key, value] of Object.entries(payload)) {
         if (!shared(key) || pending.has(key)) continue;
@@ -127,7 +145,10 @@ export async function connectWorkspaceStorage() {
 }
 
 export const workspaceStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {
-  getItem: key => activeHost && shared(key) ? settings.get(key) ?? null : localStorage.getItem(key),
-  setItem: (key, value) => changeSetting(key, value),
-  removeItem: key => changeSetting(key, null),
+  getItem: key => {
+    const storageKey = scope(key);
+    return activeHost && shared(storageKey) ? settings.get(storageKey) ?? null : localStorage.getItem(storageKey);
+  },
+  setItem: (key, value) => changeSetting(scope(key), value),
+  removeItem: key => changeSetting(scope(key), null),
 };

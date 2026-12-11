@@ -4,12 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:," />
-    <title>Quant Workbench</title>
+    <title>GlossaQuant</title>
   </head>
   <body>
     <header class="topbar">
       <div class="topbar-start">
-        <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Quant Workbench</div>
+        <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>GlossaQuant</div>
         <button id="open-app-settings" class="button subtle" type="button" aria-haspopup="dialog" aria-controls="app-settings-dialog"><span class="settings-gear" aria-hidden="true">⚙</span><span>设置</span></button>
       </div>
       <div id="market-form" class="market-toolbar" aria-label="标的与周期">
@@ -66,7 +66,7 @@
             <p id="chart-navigation-status" class="meta" role="status"></p>
             <div id="market-setup-notice" class="market-setup-notice" aria-label="首次连接长桥" hidden>
               <p class="meta">连接长桥，开始获取行情。</p>
-              <button id="connect-market-first-run" class="button primary" type="button">连接长桥</button>
+              <button id="connect-market-first-run" class="button primary" type="button" aria-haspopup="dialog">连接长桥</button>
               <button id="dismiss-market-first-run" class="button subtle" type="button">稍后设置</button>
             </div>
           </div>
@@ -77,6 +77,7 @@
             <button id="open-draft-observation" class="button subtle" type="button" aria-haspopup="dialog" aria-controls="research-observation-dialog" hidden>观察此修订</button>
             <button id="leave-chart-history" class="button" type="button" hidden>返回实时</button>
             <a id="jump-backtest" class="button subtle" href="#backtest" hidden>回测报告</a>
+            <button id="open-stock-history" class="button subtle" type="button" aria-haspopup="dialog" hidden>行情来源</button>
             <button id="refresh-market" class="button subtle" type="button" hidden>同步行情</button>
             <button id="reset-data" class="button subtle" type="button" hidden>切换演示</button>
             <label class="sr-only" for="chart-style">主图类型</label>
@@ -447,12 +448,36 @@
                   <h3>长桥 OpenAPI</h3>
                   <p id="market-connection-status" class="meta" role="status">等待检查连接</p>
                 </div>
+                <div class="settings-market-region">
+                  <div class="settings-field">
+                    <label for="market-region">长桥 API 域名</label>
+                    <select id="market-region" aria-describedby="market-region-status market-region-hint" disabled>
+                      <option value="global">全球（.com）</option>
+                      <option value="mainland">中国内地（.cn）</option>
+                    </select>
+                  </div>
+                  <p id="market-region-status" class="meta" role="status" data-i18n-ignore></p>
+                  <p id="market-region-hint" class="meta" data-i18n hidden>从中国内地访问时，可切换到内地域名。</p>
+                </div>
                 <div class="auth-actions">
                   <button id="market-manual-connect" class="button subtle" type="button" aria-haspopup="dialog">使用已有 Client ID</button>
-                  <button id="authorize-market" class="button primary" type="button">连接长桥</button>
+                  <button id="authorize-market" class="button primary" type="button" aria-haspopup="dialog">连接长桥</button>
                 </div>
               </div>
               <p id="browser-data-source-note" class="settings-description">在桌面 App 连接长桥行情。</p>
+              <details id="longbridge-setup-guide" class="settings-longbridge-guide">
+                <summary>长桥使用说明</summary>
+                <ol>
+                  <li><span data-i18n>还没有长桥账号？美国站开户入口和流程见官网。</span>
+                    <a href="https://longbridge.com/us/" target="_blank" rel="noopener noreferrer"><span data-i18n>长桥美国站</span> <span>longbridge.com/us</span></a>
+                    <a href="https://longbridge.com/us/en/support/articles/17852034260879" target="_blank" rel="noopener noreferrer" data-i18n>美国站开户说明</a>
+                  </li>
+                  <li><span data-i18n>开户后，登录开发者平台查看并开通 OpenAPI 权限。</span>
+                    <a href="https://open.longbridge.com/" target="_blank" rel="noopener noreferrer" data-i18n>长桥开发者平台</a>
+                  </li>
+                  <li data-i18n>开通后回到工作台，点击「连接长桥」，在浏览器完成授权。已有 OAuth Client ID 时可从设置中使用。</li>
+                </ol>
+              </details>
               <div id="settings-market-diagnostics" class="settings-section" hidden>
                 <div class="settings-section-heading"><h3>行情诊断</h3><button id="refresh-quote-diagnostics" type="button" class="button subtle">刷新</button></div>
                 <dl class="settings-facts">
@@ -515,7 +540,7 @@
           <section id="settings-notifications" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-notifications" hidden>
             <p id="settings-browser-notifications" class="settings-description">桌面 App 支持系统通知。</p>
             <div id="settings-native-notifications" hidden>
-              <div class="settings-field"><label for="settings-alert-enabled">价格与自选系统通知</label><input id="settings-alert-enabled" type="checkbox" disabled /></div>
+              <div class="settings-field"><label for="settings-alert-enabled">提醒系统通知</label><input id="settings-alert-enabled" type="checkbox" disabled /></div>
               <form id="alert-delivery-form" class="settings-section">
                 <label class="settings-check"><input id="settings-alert-sound" type="checkbox" />播放通知声音</label>
                 <label class="settings-check"><input id="settings-quiet-hours" type="checkbox" />启用免打扰时间</label>
@@ -569,11 +594,40 @@
               <div class="settings-save-row"><button id="copy-agent-command" type="button" class="button subtle">复制安装命令</button></div>
               <label><input id="agent-control-enabled" type="checkbox" /> 允许本机 Agent 操作图表和脚本库</label>
               <p class="settings-description">控制许可仅在当前界面打开期间有效。MCP 研究工具可在界面关闭后使用。</p>
+              <dl class="settings-agent-identity">
+                <div><dt>工作区</dt><dd id="agent-settings-workspace" dir="ltr"></dd></div>
+                <div><dt>本机控制</dt><dd id="agent-settings-connection"></dd></div>
+                <div><dt>MCP 版本</dt><dd id="agent-settings-version"></dd></div>
+                <div><dt>随包 Skill 版本</dt><dd id="agent-settings-skill-version"></dd></div>
+              </dl>
               <p id="agent-settings-status" class="meta" role="status"></p>
             </div>
           </section>
         </div>
       </div>
+    </dialog>
+    <dialog id="longbridge-account-dialog" aria-labelledby="longbridge-account-title">
+      <form id="longbridge-account-form">
+        <h2 id="longbridge-account-title">连接长桥</h2>
+        <fieldset class="longbridge-account-options">
+          <legend>您已有长桥账号吗？</legend>
+          <label><input id="longbridge-account-existing" type="radio" name="longbridge-account" value="existing"><span>已有长桥账号</span></label>
+          <label>
+            <input id="longbridge-account-new" type="radio" name="longbridge-account" value="new">
+            <span><span>还没有长桥账号</span><small class="meta" data-i18n>新加坡开户可参加新客福利活动</small></span>
+          </label>
+        </fieldset>
+        <section id="longbridge-signup-offer" aria-labelledby="longbridge-signup-title" hidden>
+          <h3 id="longbridge-signup-title">长桥新朋友礼遇</h3>
+          <p data-i18n>诚邀您加入长桥，享 $0* 费股票交易，再领取高至 SGD 1490* 专属礼包，即刻开启投资之旅。</p>
+          <p class="meta" data-i18n>* 活动资格、费用和礼遇以长桥活动页条款为准。</p>
+          <a class="button primary" id="longbridge-signup-link" href="https://sg.longbridge.com/VnDyu48KLm6qRJSS6j" target="_blank" rel="noopener noreferrer" data-i18n>前往长桥新加坡开户</a>
+        </section>
+        <div class="auth-actions">
+          <button id="close-longbridge-account" class="button subtle" type="button">关闭</button>
+          <button id="continue-longbridge-account" class="button primary" type="submit" disabled>继续连接</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="market-auth-dialog" aria-labelledby="market-auth-title">
       <form id="market-auth-form">
@@ -595,9 +649,13 @@
           <button id="load-research-run" class="button primary" type="submit">打开运行</button>
         </div>
         <p id="research-runs-status" class="meta" role="status"></p>
-        <h3 id="recent-research-title">最近保存</h3>
-        <ul id="recent-research-runs" aria-labelledby="recent-research-title"></ul>
       </form>
+      <h3 id="recent-research-title">保存的回测</h3>
+      <ul id="recent-research-runs" aria-labelledby="recent-research-title"></ul>
+      <div class="independent-backtest-actions">
+        <button id="research-history-prev" class="button" type="button">上一页</button>
+        <button id="research-history-next" class="button" type="button">下一页</button>
+      </div>
     </dialog>
     <script type="module" src="/src/bootstrap.ts"></script>
   </body>

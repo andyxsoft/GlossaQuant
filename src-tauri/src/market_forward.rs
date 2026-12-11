@@ -1,17 +1,16 @@
 use std::{path::Path, time::Duration};
 
-use longbridge::quote::{AdjustType, QuoteContext};
+use longbridge::quote::AdjustType;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 use tauri::{async_runtime, AppHandle, State};
 use time::{Date, OffsetDateTime, PrimitiveDateTime, Time};
 use time_tz::{OffsetDateTimeExt, OffsetResult, PrimitiveDateTimeExt};
-use tokio::time::timeout;
 
 use super::{
-    company_events::provider_date, data_directory, existing_quote_context, market_error,
+    chart_history::ChartHistory, company_events::provider_date, data_directory, existing_chart_history,
     script_alerts::keep_confirmed, Candle, ChartTradeSessions, MarketKey, MarketState,
-    StoredCandle, MAX_LIMIT, REQUEST_TIMEOUT,
+    StoredCandle, MAX_LIMIT,
 };
 
 const DEFAULT_LIMIT: usize = 720;
@@ -239,27 +238,21 @@ fn confirmed_window(
 }
 
 async fn fetch_window(
-    quotes: &QuoteContext,
+    history: &ChartHistory,
     scope: &ForwardScope,
 ) -> Result<ProviderWindow, String> {
     let requested_at = OffsetDateTime::now_utc();
     let (anchor, cutoff) = scope.boundary(requested_at)?;
     // One response is a single adjustment basis. Do not append older cached adjusted rows.
-    let candles = timeout(
-        REQUEST_TIMEOUT,
-        quotes.history_candlesticks_by_offset(
-            &scope.key.symbol,
-            scope.key.period.sdk,
-            AdjustType::ForwardAdjust,
+    let candles = history
+        .page(
+            &scope.key,
             false,
             anchor,
             (scope.limit + 4).min(MAX_LIMIT),
-            scope.key.trade_sessions.sdk(),
-        ),
-    )
-    .await
-    .map_err(|_| "长桥前复权行情连接超时。")?
-    .map_err(market_error)?;
+            AdjustType::ForwardAdjust,
+        )
+        .await?;
     let rows = candles
         .into_iter()
         .filter_map(|bar| scope.key.candle(bar))
@@ -308,8 +301,8 @@ pub async fn load_forward_history(
         }
     }
 
-    let fetched = match existing_quote_context(&state).await {
-        Some(quotes) => match fetch_window(&quotes, &scope).await {
+    let fetched = match existing_chart_history(&state).await {
+        Some(history) => match fetch_window(&history, &scope).await {
             Ok(window) => {
                 let write_scope = scope.clone();
                 async_runtime::spawn_blocking(move || save_window(&path, &write_scope, window))

@@ -30,8 +30,15 @@ struct RequestedQuotes {
 
 #[derive(Default)]
 pub(super) struct QuoteWatch {
-    requested: RwLock<RequestedQuotes>,
+    requested: RwLock<QuoteDemand>,
     sequence: AtomicU64,
+}
+
+#[derive(Default)]
+struct QuoteDemand {
+    desktop: BTreeSet<String>,
+    browsers: BTreeMap<String, BTreeSet<String>>,
+    combined: RequestedQuotes,
 }
 
 impl QuoteWatch {
@@ -39,27 +46,52 @@ impl QuoteWatch {
         self.requested
             .read()
             .unwrap_or_else(PoisonError::into_inner)
+            .combined
             .clone()
     }
 
-    fn replace(&self, symbols: Vec<String>) {
-        let mut desired = BTreeSet::new();
-        let mut unavailable = BTreeSet::new();
-        for symbol in symbols {
-            if let Ok(symbol) = market_symbol(&symbol) {
-                if symbol.ends_with(".SG")
-                    || (!desired.contains(&symbol) && desired.len() >= MAX_QUOTE_SYMBOLS)
-                {
-                    unavailable.insert(symbol);
-                } else {
-                    desired.insert(symbol);
-                }
-            }
-        }
-        let mut requested = self
+    pub(super) fn replace(&self, owner: Option<&str>, symbols: Vec<String>) {
+        let symbols: BTreeSet<_> = symbols
+            .iter()
+            .filter_map(|symbol| market_symbol(symbol).ok())
+            .collect();
+        let mut demand = self
             .requested
             .write()
             .unwrap_or_else(PoisonError::into_inner);
+        match owner {
+            Some(owner) if symbols.is_empty() => {
+                demand.browsers.remove(owner);
+            }
+            Some(owner) => {
+                demand.browsers.insert(owner.to_owned(), symbols);
+            }
+            None => demand.desktop = symbols,
+        }
+        let all: BTreeSet<_> = demand
+            .desktop
+            .iter()
+            .chain(demand.browsers.values().flatten())
+            .cloned()
+            .collect();
+        let mut desired = BTreeSet::new();
+        // Keep already-requested symbols first when all views together reach the cap.
+        for symbol in demand
+            .combined
+            .symbols
+            .iter()
+            .filter(|symbol| all.contains(*symbol))
+            .chain(
+                all.iter()
+                    .filter(|symbol| !demand.combined.symbols.contains(*symbol)),
+            )
+            .filter(|symbol| !symbol.ends_with(".SG"))
+            .take(MAX_QUOTE_SYMBOLS)
+        {
+            desired.insert(symbol.clone());
+        }
+        let unavailable = all.difference(&desired).cloned().collect();
+        let requested = &mut demand.combined;
         if requested.symbols != desired || requested.unavailable != unavailable {
             requested.generation = requested.generation.wrapping_add(1);
             requested.symbols = desired;
@@ -72,6 +104,7 @@ impl QuoteWatch {
             .requested
             .read()
             .unwrap_or_else(PoisonError::into_inner)
+            .combined
             .symbols
             .is_empty()
     }
@@ -244,14 +277,23 @@ pub async fn set_market_quote_symbols(
     app: AppHandle,
     state: State<'_, MarketState>,
     symbols: Vec<String>,
+    view: Option<String>,
 ) -> Result<MarketQuoteSubscription, String> {
     if symbols.len() > MAX_QUOTE_SYMBOLS {
         return Err(format!("一次最多订阅 {MAX_QUOTE_SYMBOLS} 个标的报价"));
     }
-    state.quote_watch.replace(symbols);
+    let _requests = state.chart_requests.lock().await;
+    state.quote_watch.replace(view.as_deref(), symbols);
+    reconcile_quote_watch(&app, &state).await
+}
+
+pub(super) async fn reconcile_quote_watch(
+    app: &AppHandle,
+    state: &MarketState,
+) -> Result<MarketQuoteSubscription, String> {
     let binding = {
         let guard = if state.quote_watch.wants_quotes() {
-            market_session(&app, &state).await?
+            market_session(app, state).await?
         } else {
             state.session().await
         };
@@ -322,12 +364,12 @@ impl QuotePushFilter {
             .requested
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        if !requested.symbols.contains(&symbol) {
+        if !requested.combined.symbols.contains(&symbol) {
             return None;
         }
         if self.state.len() > MAX_QUOTE_SYMBOLS * 2 {
             self.state
-                .retain(|code, _| requested.symbols.contains(code));
+                .retain(|code, _| requested.combined.symbols.contains(code));
         }
         let seen = self.state.get(&symbol);
         if seen.is_some_and(|sample| timestamp < sample.timestamp) {
@@ -421,7 +463,7 @@ mod tests {
     use time::OffsetDateTime;
 
     fn set(watch: &QuoteWatch, symbols: &[&str]) {
-        watch.replace(symbols.iter().map(|symbol| (*symbol).to_owned()).collect());
+        watch.replace(None, symbols.iter().map(|symbol| (*symbol).to_owned()).collect());
     }
 
     fn quote(timestamp: i64, session: TradeSession, current_volume: i64) -> PushQuote {
@@ -498,7 +540,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "uses the locally authorized Longbridge SDK to subscribe to live quotes"]
     async fn live_longbridge_quote_scope() {
-        let config = super::super::cached_config(&std::env::temp_dir())
+        let config = super::super::cached_config(&std::env::temp_dir(), Default::default())
             .await
             .unwrap();
         let (quotes, mut receiver) = QuoteContext::new(Arc::new(config.quote));

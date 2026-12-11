@@ -1,4 +1,8 @@
-use std::sync::{Arc, PoisonError, RwLock};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, PoisonError, RwLock},
+    time::{Duration, Instant},
+};
 
 use longbridge::quote::{PushCandlestick, SubFlags};
 use serde::{Deserialize, Serialize};
@@ -12,22 +16,62 @@ use super::{
 };
 
 const MAX_SECONDARY_CHARTS: usize = 8;
-const MAX_UNSETTLED_FEEDS: usize = MAX_SECONDARY_CHARTS * 2;
+pub(super) const SCRIPT_ALERT_OWNER: &str = "script-alert-monitor";
+// Allow four complete layouts and leave room for releases awaiting SDK confirmation.
+const MAX_UNSETTLED_FEEDS: usize = 64;
+const RETRY_DELAY: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
-pub(super) struct ChartRequests {
-    pub(super) primary: Option<MarketKey>,
+struct ChartView {
+    primary: Option<MarketKey>,
     secondaries: Vec<MarketKey>,
 }
 
+#[derive(Default)]
+pub(super) struct ChartRequests {
+    desktop: ChartView,
+    browsers: BTreeMap<String, ChartView>,
+}
+
 impl ChartRequests {
-    pub(super) fn sources(&self) -> Vec<MarketKey> {
-        let mut keys: Vec<MarketKey> = Vec::new();
-        for key in self.primary.iter().chain(&self.secondaries) {
-            // Longbridge permits one quote socket and the SDK stores periods
-            // by symbol, without the requested trading sessions in its key.
-            if !keys.iter().any(|candidate| same_source(key, candidate)) {
-                keys.push(key.clone());
+    fn change(&mut self, owner: Option<&str>, update: impl FnOnce(&mut ChartView)) {
+        let Some(owner) = owner else {
+            update(&mut self.desktop);
+            return;
+        };
+        let view = self.browsers.entry(owner.to_owned()).or_default();
+        update(view);
+        if view.primary.is_none() && view.secondaries.is_empty() {
+            self.browsers.remove(owner);
+        }
+    }
+
+    pub(super) fn set_primary(&mut self, owner: Option<&str>, key: Option<MarketKey>) {
+        self.change(owner, |view| view.primary = key);
+    }
+
+    pub(super) fn remove_browser(&mut self, owner: &str) {
+        self.browsers.remove(owner);
+    }
+
+    pub(super) fn sources(&self, feeds: &CandleFeeds) -> Vec<MarketKey> {
+        let mut keys = Vec::<MarketKey>::new();
+        for view in std::iter::once(&self.desktop).chain(self.browsers.values()) {
+            let mut selected = Vec::<&MarketKey>::new();
+            for key in view.primary.iter().chain(&view.secondaries) {
+                if selected.iter().any(|previous| same_source(previous, key)) {
+                    continue;
+                }
+                selected.push(key);
+                // The SDK binds one session policy per symbol and period.
+                // Keep an existing feed when separate views disagree on that policy.
+                if let Some(current) = keys.iter_mut().find(|current| same_source(current, key)) {
+                    if current != key && feeds.bound_source(key).as_ref() == Some(key) {
+                        *current = key.clone();
+                    }
+                } else {
+                    keys.push(key.clone());
+                }
             }
         }
         keys
@@ -45,6 +89,7 @@ pub(super) struct CandleFeeds(Arc<RwLock<FeedStore>>);
 struct FeedStore {
     next_token: u64,
     feeds: Vec<Feed>,
+    failures: Vec<(MarketKey, Instant, String)>,
 }
 
 struct Feed {
@@ -59,6 +104,9 @@ struct Feed {
 impl CandleFeeds {
     fn set_scope(&self, keys: &[MarketKey]) -> Vec<MarketKey> {
         let mut store = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        store
+            .failures
+            .retain(|(key, at, _)| keys.contains(key) && at.elapsed() < RETRY_DELAY);
         for feed in &mut store.feeds {
             if !keys.contains(&feed.key) {
                 feed.interested = false;
@@ -70,6 +118,26 @@ impl CandleFeeds {
             .filter(|feed| !feed.interested)
             .map(|feed| feed.key.clone())
             .collect()
+    }
+
+    fn recent_failure(&self, key: &MarketKey) -> Option<String> {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .failures
+            .iter()
+            .find(|(failed, time, _)| failed == key && time.elapsed() < RETRY_DELAY)
+            .map(|(_, _, error)| error.clone())
+    }
+
+    fn record_failure(&self, key: &MarketKey, error: &str) {
+        let mut store = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        store
+            .failures
+            .retain(|(failed, at, _)| failed != key && at.elapsed() < RETRY_DELAY);
+        store
+            .failures
+            .push((key.clone(), Instant::now(), error.to_owned()));
     }
 
     fn reserve(&self, key: &MarketKey) -> bool {
@@ -280,6 +348,9 @@ pub(super) async fn ensure_feed(
     if let Some(snapshot) = session.candle_feeds.snapshot(key) {
         return Ok(snapshot);
     }
+    if let Some(error) = session.candle_feeds.recent_failure(key) {
+        return Err(error);
+    }
     if let Some(previous) = session.candle_feeds.bound_source(key) {
         if &previous != key || !remove_feed(session, &previous).await {
             return Err("上一次长桥 K 线订阅尚未释放，稍后会重试。".into());
@@ -320,6 +391,7 @@ pub(super) async fn ensure_feed(
             // that entry so a retry cannot be mistaken for a working socket.
             session.candle_feeds.abandon(key);
             let _ = remove_feed(session, key).await;
+            session.candle_feeds.record_failure(key, &error);
             Err(error)
         }
     }
@@ -349,35 +421,31 @@ pub struct SecondarySubscription {
 
 type ChartOutcome = Result<Option<Candle>, String>;
 
-async fn prepare_scope(
-    app: &AppHandle,
-    state: &MarketState,
-    scope: &[MarketKey],
+pub(super) const CONFLICTING_SESSIONS: &str =
+    "同一标的和周期已使用另一交易时段，当前显示查询行情。";
+
+pub(super) async fn apply_scope(
+    session: &MarketSession,
+    requests: &ChartRequests,
 ) -> Vec<(MarketKey, ChartOutcome)> {
-    let guard = match market_session(app, state).await {
-        Ok(guard) => guard,
-        Err(error) => {
-            return scope
-                .iter()
-                .map(|key| (key.clone(), Err(error.clone())))
-                .collect()
-        }
-    };
-    let session = guard.as_ref().expect("quote connection initialized");
-    prune_feeds(session, scope).await;
+    let scope = requests.sources(&session.candle_feeds);
+    prune_feeds(session, &scope).await;
     let mut outcomes = Vec::new();
     for key in scope {
-        outcomes.push((key.clone(), ensure_feed(session, key).await));
+        let result = ensure_feed(session, &key).await;
+        outcomes.push((key, result));
     }
     outcomes
 }
 
-pub(super) async fn prune_existing(state: &MarketState, scope: &[MarketKey]) {
+pub(super) async fn reconcile_existing(state: &MarketState, requests: &ChartRequests) {
     let mut guard = state.session().await;
-    if scope.is_empty() && !state.quote_watch.wants_quotes() {
-        guard.take();
-    } else if let Some(session) = guard.as_ref() {
-        prune_feeds(session, scope).await;
+    if let Some(session) = guard.as_ref() {
+        if requests.sources(&session.candle_feeds).is_empty() && !state.quote_watch.wants_quotes() {
+            guard.take();
+        } else {
+            apply_scope(session, requests).await;
+        }
     }
 }
 
@@ -386,9 +454,19 @@ pub async fn set_secondary_chart_subscriptions(
     app: AppHandle,
     state: State<'_, MarketState>,
     selections: Vec<SecondarySelection>,
+    view: Option<String>,
 ) -> Result<Vec<SecondarySubscription>, String> {
-    if selections.len() > MAX_SECONDARY_CHARTS {
-        return Err(format!("最多可同时订阅 {MAX_SECONDARY_CHARTS} 个独立图表"));
+    let limit = if view.as_deref() == Some(SCRIPT_ALERT_OWNER) {
+        MAX_UNSETTLED_FEEDS
+    } else {
+        MAX_SECONDARY_CHARTS
+    };
+    if selections.len() > limit {
+        return Err(if limit == MAX_SECONDARY_CHARTS {
+            format!("最多可同时订阅 {limit} 个独立图表")
+        } else {
+            format!("最多可同时订阅 {limit} 个行情范围")
+        });
     }
     let parsed: Vec<_> = selections
         .iter()
@@ -397,16 +475,30 @@ pub async fn set_secondary_chart_subscriptions(
         })
         .collect();
     let mut requests = state.chart_requests.lock().await;
-    requests.secondaries = parsed
+    let secondaries: Vec<_> = parsed
         .iter()
         .filter_map(|result| result.as_ref().ok().cloned())
         .collect();
-    let scope = requests.sources();
-    let outcomes = if requests.secondaries.is_empty() {
-        prune_existing(&state, &scope).await;
-        Vec::new()
+    let needs_session = !secondaries.is_empty();
+    requests.change(view.as_deref(), |owner| owner.secondaries = secondaries);
+    let outcomes = if needs_session {
+        match market_session(&app, &state).await {
+            Ok(guard) => {
+                apply_scope(
+                    guard.as_ref().expect("quote connection initialized"),
+                    &requests,
+                )
+                .await
+            }
+            Err(error) => parsed
+                .iter()
+                .filter_map(|key| key.as_ref().ok())
+                .map(|key| (key.clone(), Err(error.clone())))
+                .collect(),
+        }
     } else {
-        prepare_scope(&app, &state, &scope).await
+        reconcile_existing(&state, &requests).await;
+        Vec::new()
     };
     Ok(selections
         .into_iter()
@@ -418,9 +510,7 @@ pub async fn set_secondary_chart_subscriptions(
                         .iter()
                         .find(|(candidate, _)| candidate == &key)
                         .map(|(_, outcome)| outcome.clone())
-                        .unwrap_or_else(|| {
-                            Err("同一标的和周期已使用另一交易时段，当前显示查询行情。".into())
-                        });
+                        .unwrap_or_else(|| Err(CONFLICTING_SESSIONS.into()));
                     (
                         key.symbol,
                         key.period.id.into(),
@@ -462,6 +552,19 @@ mod tests {
         MarketKey::parse_chart(symbol, period, policy).unwrap()
     }
 
+    #[test]
+    fn script_alert_scope_survives_closing_the_last_chart() {
+        let market = key("AAPL.US", "5m", ChartTradeSessions::Intraday);
+        let mut requests = ChartRequests::default();
+        requests.set_primary(Some("browser"), Some(market.clone()));
+        requests.change(Some(SCRIPT_ALERT_OWNER), |owner| owner.secondaries = vec![market.clone()]);
+        let feeds = CandleFeeds::default();
+        requests.remove_browser("browser");
+        assert!(requests.sources(&feeds) == vec![market]);
+        requests.change(Some(SCRIPT_ALERT_OWNER), |owner| owner.secondaries.clear());
+        assert!(requests.sources(&feeds).is_empty());
+    }
+
     fn push(
         period: Period,
         time: OffsetDateTime,
@@ -495,20 +598,52 @@ mod tests {
         let parallel = key("AAPL.US", "1m", ChartTradeSessions::Intraday);
         let other = key("00700.HK", "5m", ChartTradeSessions::Intraday);
         let mut requests = ChartRequests {
-            primary: Some(main.clone()),
-            secondaries: vec![
-                conflict.clone(),
-                main.clone(),
-                parallel.clone(),
-                other.clone(),
-                key("700.HK", "5m", ChartTradeSessions::Intraday),
-            ],
+            desktop: ChartView {
+                primary: Some(main.clone()),
+                secondaries: vec![
+                    conflict.clone(),
+                    main.clone(),
+                    parallel.clone(),
+                    other.clone(),
+                    key("700.HK", "5m", ChartTradeSessions::Intraday),
+                ],
+            },
+            ..ChartRequests::default()
         };
-        let first = requests.sources();
+        let feeds = CandleFeeds::default();
+        let first = requests.sources(&feeds);
         assert_eq!(first.len(), 3);
         assert!(first == vec![main, parallel.clone(), other.clone()]);
-        requests.primary = Some(conflict.clone());
-        assert!(requests.sources() == vec![conflict, parallel, other]);
+        requests.set_primary(None, Some(conflict.clone()));
+        assert!(requests.sources(&feeds) == vec![conflict, parallel, other]);
+    }
+
+    #[test]
+    fn four_views_share_then_switch_without_retiring_another_views_feed() {
+        let common = key("AAPL.US", "5m", ChartTradeSessions::Intraday);
+        let conflict = key("AAPL.US", "5m", ChartTradeSessions::All);
+        let feeds = CandleFeeds::default();
+        let mut requests = ChartRequests::default();
+        for view in ["1", "2", "3", "4"] {
+            requests.set_primary(Some(view), Some(common.clone()));
+        }
+        assert!(requests.sources(&feeds) == vec![common.clone()]);
+        assert!(feeds.reserve(&common));
+        for (view, symbol) in [("2", "MSFT.US"), ("3", "NVDA.US"), ("4", "TSLA.US")] {
+            requests.set_primary(
+                Some(view),
+                Some(key(symbol, "5m", ChartTradeSessions::Intraday)),
+            );
+        }
+        requests.change(Some("3"), |view| view.secondaries = vec![conflict.clone()]);
+        assert_eq!(requests.sources(&feeds).len(), 4);
+        assert!(requests.sources(&feeds).contains(&common));
+        assert!(feeds.set_scope(&requests.sources(&feeds)).is_empty());
+        requests.remove_browser("1");
+        let remaining = requests.sources(&feeds);
+        assert!(remaining.contains(&conflict));
+        assert!(feeds.set_scope(&remaining) == vec![common]);
+        assert_eq!(remaining.len(), 4);
     }
 
     #[test]

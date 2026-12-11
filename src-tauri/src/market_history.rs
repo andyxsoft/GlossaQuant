@@ -1,4 +1,3 @@
-use longbridge::quote::QuoteContext;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use time::{OffsetDateTime, PrimitiveDateTime, Time};
@@ -6,8 +5,9 @@ use time_tz::OffsetDateTimeExt;
 
 use super::{
     cache::{HistoryWindow, StoredCandle},
-    data_directory, existing_quote_context, history_at, Cache, Candle, ChartTradeSessions,
-    MarketKey, MarketState, MAX_LIMIT,
+    chart_history::ChartHistory,
+    data_directory, existing_chart_history, Cache, Candle, ChartTradeSessions, MarketKey,
+    MarketState, MAX_LIMIT,
 };
 
 const OFFSET_PADDING: usize = 2;
@@ -64,7 +64,7 @@ pub(super) fn provider_anchor(
 }
 
 async fn fill_side(
-    quotes: &QuoteContext,
+    history: &ChartHistory,
     cache: &mut Cache,
     key: &MarketKey,
     forward: bool,
@@ -74,7 +74,9 @@ async fn fill_side(
     now: OffsetDateTime,
 ) -> Result<usize, String> {
     let offset = provider_anchor(key, boundary, forward)?;
-    let rows = history_at(quotes, key, forward, Some(offset), count + OFFSET_PADDING).await?;
+    let rows = history
+        .rows(key, forward, Some(offset), count + OFFSET_PADDING)
+        .await?;
     store_side(
         cache,
         key,
@@ -202,9 +204,9 @@ pub async fn load_market_history_before(
     let mut exhausted = false;
     let mut warning = None;
     if missing > 0 {
-        if let Some(quotes) = existing_quote_context(&state).await {
+        if let Some(history) = existing_chart_history(&state).await {
             match fill_side(
-                &quotes,
+                &history,
                 &mut cache,
                 &key,
                 false,
@@ -255,7 +257,7 @@ pub async fn load_market_history_window(
     if missing_before == 0 && missing_after == 0 {
         return response(original, before, after, cached, 0, None);
     }
-    let Some(quotes) = existing_quote_context(&state).await else {
+    let Some(history) = existing_chart_history(&state).await else {
         return response(
             original,
             before,
@@ -270,7 +272,7 @@ pub async fn load_market_history_window(
     let mut warning = None;
     if missing_before > 0 {
         match fill_side(
-            &quotes,
+            &history,
             &mut cache,
             &key,
             false,
@@ -292,7 +294,7 @@ pub async fn load_market_history_window(
             (original.end + 1, original.end)
         };
         match fill_side(
-            &quotes,
+            &history,
             &mut cache,
             &key,
             true,

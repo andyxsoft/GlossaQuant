@@ -4,6 +4,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::Duration,
 };
 
 use serde_json::{json, Value};
@@ -122,7 +123,12 @@ pub fn launch_mcp(args: impl Iterator<Item = OsString>) -> ! {
     let launch = selected_workspace(args)
         .and_then(|path| path.or_else(crate::platform::workspace_directory)
             .ok_or_else(|| "无法定位量化工作台数据目录。".to_owned()))
-        .and_then(|directory| service("mcp", &directory));
+        .and_then(|directory| {
+            let executable = env::current_exe().map_err(|_| "无法定位量化工作台")?;
+            let mut command = service("mcp", &directory)?;
+            command.arg(executable);
+            Ok(command)
+        });
     run_stdio_command(launch, "量化工作台 MCP");
 }
 
@@ -180,10 +186,19 @@ pub async fn research_call(app: AppHandle, method: String, args: Value) -> Resul
             | "run_draft_backtest"
             | "create_draft"
             | "run_workspace_draft_backtest"
+            | "create_experiment"
+            | "list_experiments"
+            | "get_experiment"
+            | "advance_experiment"
+            | "set_experiment_stopped"
+            | "retry_experiment_failures"
             | "import_csv_dataset"
             | "sync_external_csv_dataset"
             | "list_csv_datasets"
             | "read_csv_dataset"
+            | "list_history_datasets"
+            | "read_history_dataset"
+            | "freeze_history_dataset"
             | "freeze_csv_dataset"
             | "get_run_comparison"
             | "create_comparison_page"
@@ -226,11 +241,23 @@ pub async fn get_draft_observation_preview(
             "tradeSessions": candidate["tradeSessions"],
         },
         "inputCount": input_count,
+        "parameterValues": candidate["parameterValues"],
     }))
 }
 
 async fn run_research_task(app: &AppHandle, method: String, args: Value) -> Result<Value, String> {
-    let _permit = TASKS.try_acquire().map_err(|_| "已有研究任务正在运行。")?;
+    let busy = "已有研究任务正在运行。";
+    let _permit = if matches!(
+        method.as_str(),
+        "list_history_datasets" | "read_history_dataset" | "freeze_history_dataset"
+    ) {
+        tokio::time::timeout(Duration::from_secs(5), TASKS.acquire())
+            .await
+            .map_err(|_| busy)?
+            .map_err(|_| busy)?
+    } else {
+        TASKS.try_acquire().map_err(|_| busy)?
+    };
     let path = crate::platform::app_directory(&app)
         .map_err(|_| "无法定位本地研究目录。")?;
     tauri::async_runtime::spawn_blocking(move || invoke(&path, method, args))

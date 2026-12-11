@@ -2,7 +2,10 @@ use std::{collections::BTreeMap, fs, path::{Path, PathBuf}};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-const CACHE_NAMES: &[&str] = &["market.sqlite3", "market-forward.sqlite3", "symbols.sqlite3", "chart-company-events.sqlite3"];
+const CACHE_NAMES: &[&str] = &[
+    "market.sqlite3", "market-forward.sqlite3", "symbols.sqlite3", "chart-company-events.sqlite3",
+    crate::stock_data::Source::TENCENT_HISTORY_FILE, crate::stock_data::Source::YAHOO_HISTORY_FILE,
+];
 const USER_NAMES: &[&str] = &["scripts.sqlite3", "symbol-notes.sqlite3", "alerts.sqlite3"];
 const BACKUP_LIMIT: usize = 8 * 1024 * 1024;
 

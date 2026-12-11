@@ -4,7 +4,8 @@ set -eu
 usage() {
   printf '%s\n' '用法：sh scripts/setup.sh [--check]' \
     '默认检测环境、构建并安装 App。--check 只检测。' \
-    '安装目录默认为 ~/Applications，可通过 WORKBENCH_INSTALL_DIR 指定绝对路径。'
+    '安装目录默认为 ~/Applications，可通过 WORKBENCH_INSTALL_DIR 指定绝对路径。' \
+    '使用自定义目录时，访达的 ~/Applications 中会保留应用入口。'
 }
 
 fail() {
@@ -85,9 +86,10 @@ esac
 
 missing_source=0
 for input in package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock \
-  src-tauri/tauri.conf.json scripts/macos-browser-launcher.applescript skills/quant-workbench/SKILL.md \
+  src-tauri/tauri.conf.json scripts/install-macos-bundles.sh scripts/macos-browser-launcher.applescript \
+  skills/quant-workbench/SKILL.md \
   skills/pine-script-authoring/SKILL.md skills/quant-backtest-run/SKILL.md \
-  skills/quant-backtest-audit/SKILL.md; do
+  skills/quant-backtest-audit/SKILL.md docs/README.md docs/agent.md docs/architecture.md docs/indicators/README.md; do
   if [ ! -r "$input" ]; then
     printf '缺少源码文件 %s\n' "$input" >&2
     missing_source=1
@@ -140,37 +142,7 @@ esac
 mkdir -p "$target"
 build_lock="$target/.workbench-setup"
 mkdir "$build_lock" || fail "当前检出已有安装任务。若上次异常退出，确认任务结束后移除 ${build_lock}。"
-stage=
-installed=0
-publishing=0
-
-restore_bundle() {
-  if [ "$publishing" = 1 ] && [ ! -e "$2" ]; then
-    mv "$1" "$2" || return 1
-  fi
-  if [ -d "$3" ]; then
-    [ ! -e "$1" ] && [ ! -L "$1" ] && mv "$3" "$1" || return 1
-  fi
-}
-
-cleanup() {
-  if [ -n "$stage" ]; then
-    if [ "$installed" = 0 ]; then
-      restore_failed=0
-      restore_bundle "$destination" "$staged_app" "$stage/previous.app" || restore_failed=1
-      restore_bundle "$browser_destination" "$staged_browser" "$stage/previous-browser.app" || restore_failed=1
-      if [ "$restore_failed" = 1 ]; then
-        printf '无法恢复原有安装，请在 %s 中查看备份。\n' "$stage" >&2
-        rm -rf "$build_lock"
-        return
-      fi
-    fi
-    rm -rf "$stage"
-  fi
-  rm -rf "$build_lock"
-}
-
-trap cleanup EXIT
+trap 'rm -rf "$build_lock"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -221,59 +193,4 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 sh scripts/install-research-engines.sh all || fail '独立研究引擎准备失败，已有 App 保留。'
 
-mkdir -p "$requested_install_dir"
-install_dir=$(cd "$requested_install_dir" && pwd -P)
-destination="$install_dir/$product_name.app"
-browser_name="$product_name Browser.app"
-browser_destination="$install_dir/$browser_name"
-browser_id="$bundle_id.browser-launcher"
-staging_dir="$install_dir/.quant-workbench-install"
-staged_app="$staging_dir/new.app"
-staged_browser="$staging_dir/$browser_name"
-mkdir "$staging_dir" || fail "安装目录已有安装任务。若上次异常退出，请检查 $staging_dir 中的暂存包。"
-stage="$staging_dir"
-
-bundle_identifier() {
-  /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null
-}
-
-verify_install_destination() {
-  if [ -e "$1" ] || [ -L "$1" ]; then
-    [ ! -L "$1" ] && [ "$(bundle_identifier "$1")" = "$2" ] ||
-      fail "安装路径已被其他文件占用 $1。"
-  fi
-}
-
-verify_install_destination "$destination" "$bundle_id"
-verify_install_destination "$browser_destination" "$browser_id"
-
-ditto "$app" "$staged_app" || fail '复制新 App 失败，已有 App 保留。'
-[ "$(bundle_identifier "$staged_app")" = "$bundle_id" ] &&
-  codesign --verify --deep --strict "$staged_app" ||
-  fail 'App 标识或签名校验失败，已有 App 保留。'
-
-bundle_name_literal=$(node -p 'JSON.stringify(require("./src-tauri/tauri.conf.json").productName + ".app")')
-/usr/bin/osacompile -o "$staged_browser" -e "property workbenchBundleName : $bundle_name_literal" \
-  -e "$(cat scripts/macos-browser-launcher.applescript)" ||
-  fail '无法生成网页启动器。'
-/usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string $browser_id" \
-  -c 'Add :LSUIElement bool true' "$staged_browser/Contents/Info.plist" &&
-  codesign --force --sign - "$staged_browser" &&
-  codesign --verify --deep --strict "$staged_browser" ||
-  fail '网页启动器签名校验失败。'
-
-if [ -d "$destination" ]; then
-  mv "$destination" "$stage/previous.app" || fail '无法暂存已有 App。'
-fi
-if [ -d "$browser_destination" ]; then
-  mv "$browser_destination" "$stage/previous-browser.app" || fail '无法暂存已有网页启动器。'
-fi
-publishing=1
-mv "$staged_app" "$destination" || fail '无法安装新 App。'
-mv "$staged_browser" "$browser_destination" || fail '无法安装网页启动器。'
-installed=1
-
-printf '安装完成 %s\n' "$destination"
-printf '在访达双击 %s 打开网页版。\n' "$browser_destination"
-quoted_destination=$(printf '%s' "$destination" | sed "s/'/'\\\\''/g")
-printf "可在访达打开，或执行 open '%s'\n" "$quoted_destination"
+sh scripts/install-macos-bundles.sh "$app" "$requested_install_dir" "$HOME/Applications" "$product_name" "$bundle_id"

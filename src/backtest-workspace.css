@@ -23,6 +23,7 @@ body[data-backtest-open='true'] #open-backtest-workspace { color: var(--accent);
 .independent-backtest [data-btw='csv-fields'] p { margin-block: 4px; }
 .independent-backtest hr { border: 0; border-top: 1px solid var(--edge); width: 100%; margin-block: 3px; }
 .independent-backtest-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.stock-source-notice { grid-column: 1 / -1; margin: 0; }
 .independent-backtest-fields:empty { display: none; }
 .independent-backtest details { padding-top: 8px; border-top: 1px solid var(--edge); }
 .independent-backtest details > :not(summary) { margin-top: 8px; }
@@ -34,6 +35,21 @@ body[data-backtest-open='true'] #open-backtest-workspace { color: var(--accent);
 .independent-backtest [data-btw='history-dialog'], .backtest-csv-guide { inline-size: min(640px, calc(100% - 24px)); max-block-size: calc(100dvh - 30px); overflow: auto; }
 .independent-backtest [data-btw='history-dialog'] form { display: flex; gap: 8px; align-items: end; margin-block: 10px; }
 .independent-backtest [data-btw='history-dialog'] form label { flex: 1; }
+.research-history-filters, .independent-backtest [data-btw='history-dialog'] .research-history-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-block: 10px; }
+.research-history-filters label { display: grid; gap: 4px; flex: 1 1 115px; }
+.research-history-filters input { min-inline-size: 0; }
+.independent-backtest [data-btw='history-list'] button { display: grid; gap: 3px; overflow-wrap: anywhere; text-align: start; }
+.independent-backtest [data-btw='history-list'] button span { color: var(--muted); font-size: 11px; }
+.backtest-experiments { inline-size: min(960px, calc(100% - 24px)); max-block-size: calc(100dvh - 30px); overflow: auto; }
+.backtest-experiments > header, .backtest-experiments fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.backtest-experiments > header { justify-content: space-between; align-items: center; }
+.backtest-experiments form, .backtest-experiments section { display: grid; gap: 10px; margin-block: 10px; }
+.backtest-experiments [hidden] { display: none; }
+.backtest-experiments label { display: grid; gap: 4px; }
+.backtest-experiments fieldset { margin-block: 8px; }
+.backtest-experiment-table { overflow: auto; }
+.backtest-experiment-table table { inline-size: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.backtest-experiment-table th, .backtest-experiment-table td { padding: 6px 8px; text-align: start; vertical-align: top; }
 .independent-backtest [data-btw='history-list'] { display: grid; padding: 0; gap: 5px; list-style: none; }
 .independent-backtest [data-btw='history-list'] .button { width: 100%; white-space: normal; text-align: start; }
 .backtest-csv-guide header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -42,3 +58,6 @@ body[data-backtest-open='true'] #open-backtest-workspace { color: var(--accent);
 .backtest-csv-guide p { margin-block: 6px; }
 .backtest-csv-guide pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; background: var(--surface-raised); border-radius: 6px; }
 @media (max-width: 710px) { .independent-backtest-columns { grid-template-columns: minmax(0, 1fr); } }
+
+.saved-history-picker:not([hidden]) { display: grid; gap: 7px; }
+.saved-history-picker p { margin: 0; }

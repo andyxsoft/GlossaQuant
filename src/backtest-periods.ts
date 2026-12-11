@@ -74,6 +74,8 @@ export function buildBacktestPeriods(dataset: Dataset, performance: BacktestPerf
   let lastTradingDate = -Infinity;
   for (const bar of dataset.candles) {
     if (!bar || !Number.isSafeInteger(bar.time) || bar.time <= lastTime) return [];
+    const score = performance.scoringWindow;
+    if (score && (bar.time < score.from || bar.time > score.through)) continue;
     const date = new Date(chartTradingDate(dataset, bar, clock) * 1000);
     const tradingDate = date.getTime();
     if (!Number.isFinite(tradingDate) || tradingDate < lastTradingDate) return [];

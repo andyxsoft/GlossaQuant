@@ -17,7 +17,6 @@ use crate::platform::private_directory;
 
 pub(super) const NEED_AUTH: &str = "长桥尚未授权。请打开「设置 → 数据接入 → 在线数据接入」连接长桥。";
 const CALLBACK_PORT: u16 = 60355;
-const REGISTRATION_URL: &str = "https://openapi.longbridge.com/oauth2/register";
 const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(15);
 const AUTHORIZATION_TIMEOUT: Duration = Duration::from_secs(150);
 
@@ -109,7 +108,7 @@ async fn register_client(http: &Client, endpoint: &str) -> Result<String, String
     let response = http
         .post(endpoint)
         .json(&json!({
-            "client_name": "Quant Workbench",
+            "client_name": "GlossaQuant",
             "redirect_uris": [format!("http://localhost:{CALLBACK_PORT}/callback")],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
@@ -144,7 +143,7 @@ fn open_browser(url: &str) -> bool {
         && crate::open_default_browser(&parsed).is_ok()
 }
 
-pub(super) async fn authorize(client_id: String) -> Result<(), String> {
+pub(super) async fn authorize(client_id: String, region: super::MarketRegion) -> Result<(), String> {
     let directory = sdk_directory(".longbridge")
         .ok_or("无法定位长桥本机授权目录")?
         .join("workbench");
@@ -161,7 +160,8 @@ pub(super) async fn authorize(client_id: String) -> Result<(), String> {
                 .timeout(REGISTRATION_TIMEOUT)
                 .build()
                 .map_err(|_| "无法初始化长桥客户端注册请求")?;
-            let client = register_client(&http, REGISTRATION_URL).await?;
+            let endpoint = format!("{}/oauth2/register", region.api_url());
+            let client = register_client(&http, &endpoint).await?;
             write_client(&directory, "pending-client-id", &client)
                 .map_err(|_| "无法保存已注册的长桥客户端")?;
             client
@@ -279,7 +279,7 @@ mod tests {
             let mut body = vec![0; length.unwrap()];
             reader.read_exact(&mut body).unwrap();
             let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(request["client_name"], "Quant Workbench");
+            assert_eq!(request["client_name"], "GlossaQuant");
             assert_eq!(
                 request["redirect_uris"],
                 json!(["http://localhost:60355/callback"])

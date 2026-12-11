@@ -54,8 +54,31 @@ function strategyWarnings(context: Context, state: BrokerState, syntax: string, 
   return [...warnings];
 }
 
+export function prepareStrategyWarmup(script: Indicator, warmupBars: number) {
+  if (!warmupBars) return;
+  const prepared = script.prepare();
+  const { fn } = prepared;
+  const initialized = new WeakSet<Context>();
+  prepared.fn = Object.assign((context: Context) => {
+    if (!context.isSecondaryContext && !initialized.has(context)) {
+      initialized.add(context);
+      const strategy = context.pine.strategy;
+      // The current PineTS namespace binds these commands on the primary context.
+      // Keep indicator and strategy configuration evaluation during warm-up.
+      for (const name of ['order', 'entry', 'exit', 'close', 'close_all', 'cancel', 'cancel_all']) {
+        const original = strategy[name];
+        if (typeof original !== 'function') throw new Error('当前 Pine 引擎无法隔离预热阶段的模拟委托。');
+        strategy[name] = (...args: unknown[]) => {
+          if (context.idx >= warmupBars) return original.apply(strategy, args);
+        };
+      }
+    }
+    return fn(context);
+  }, fn);
+}
+
 export async function runStrategy(engine: PineTS, script: Indicator, candles: readonly Candle[], syntax: string,
-  confirmedMarketRequests = false, csvRequiresTick = false) {
+  confirmedMarketRequests = false, csvRequiresTick = false, warmupBars = 0) {
   const equity: StrategyResult['equity'] = [];
   let context: Context | undefined;
 
@@ -78,6 +101,8 @@ export async function runStrategy(engine: PineTS, script: Indicator, candles: re
         throw new Error('本地回测没有历史逐笔行情，请关闭 calc_on_every_history_tick');
       }
     }
+    if (page.idx < warmupBars && (state.pending_orders.length || state.opentrades.length || state.closedtrades.length
+      || state.equity !== state.initial_capital)) throw new Error('预热阶段产生了模拟委托或账户变化。');
     if (!Number.isFinite(state.equity)) throw new Error('策略返回了无效净值，请检查行情或策略参数');
     equity.push({ time: timeOfBar(candles, page.idx), value: state.equity });
   }

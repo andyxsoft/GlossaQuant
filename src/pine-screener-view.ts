@@ -176,6 +176,8 @@ export function createPineScreenerView(launcher: HTMLButtonElement, options: Opt
   let scripts: PineScreenerScript[] = [];
   let controller: AbortController | undefined;
   let selection: { scan: PineScreenerScan; period: NativeMarketPeriod } | undefined;
+  let lastCompleted: { id: string; completed_at: string; scope_id: string; scope_name: string; period: NativeMarketPeriod;
+    script_id: string; script_name: string; scan: PineScreenerScan } | undefined;
   let opener: HTMLElement | undefined;
   let notice: Message | undefined;
   let errorDetail = '';
@@ -550,6 +552,8 @@ export function createPineScreenerView(launcher: HTMLButtonElement, options: Opt
       }
       settings.metadata = [...scan.inputs];
       selection = { scan, period };
+      lastCompleted = { id: crypto.randomUUID(), completed_at: new Date().toISOString(), scope_id: itemScope.id,
+        scope_name: itemScope.name, period, script_id: script.id, script_name: script.name, scan };
       notice = 'completed';
       if (sort.key !== '$symbol' && sort.key !== '$time' && !scan.columns.some(({ id }) => id === sort.key)) sort = { key: '$symbol', descending: false };
       renderParameters();
@@ -654,5 +658,7 @@ export function createPineScreenerView(launcher: HTMLButtonElement, options: Opt
   onLocaleChange(localize);
   localize();
 
-  return { open, close };
+  return { open, close, researchResult: () => ({ result: lastCompleted,
+    view_status: controller ? 'running' : notice === 'edited' ? 'edited' : notice === 'failedScan' ? 'error'
+      : notice === 'cancelled' ? 'cancelled' : selection ? 'completed' : 'empty' }) };
 }

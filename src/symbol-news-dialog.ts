@@ -1,5 +1,6 @@
 import './symbol-news-dialog.css';
-import { getLocale, onLocaleChange } from './i18n';
+import { onLocaleChange, translateLabel } from './i18n';
+import type { SymbolNewsKind } from './symbol-news';
 import { createSymbolNewsView } from './symbol-news-view';
 import { exactSymbol } from './symbols';
 
@@ -26,9 +27,8 @@ export function createSymbolNewsDialog(options: Parameters<typeof createSymbolNe
   let opener: HTMLElement | undefined;
 
   function localize() {
-    const english = getLocale() === 'en';
-    heading.textContent = english ? 'Symbol news' : '标的新闻';
-    close.textContent = english ? 'Close' : '关闭';
+    heading.textContent = translateLabel(['标的资讯', 'Symbol news & filings']);
+    close.textContent = translateLabel(['关闭', 'Close']);
   }
 
   close.addEventListener('click', () => dialog.close());
@@ -42,15 +42,15 @@ export function createSymbolNewsDialog(options: Parameters<typeof createSymbolNe
   localize();
 
   return {
-    open(input: string, name?: string, from?: HTMLElement) {
+    open(input: string, name?: string, from?: HTMLElement, kind: SymbolNewsKind = 'news') {
       const symbol = exactSymbol(input);
       if (!symbol || dialog.open || document.querySelector('dialog[open]')) return false;
       opener = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
       identity.textContent = name && name !== symbol ? `${name} · ${symbol}` : symbol;
       dialog.showModal();
       dialog.scrollTop = 0;
-      news.update(symbol);
       news.element.open = true;
+      news.update(symbol, kind);
       close.focus();
       return true;
     },

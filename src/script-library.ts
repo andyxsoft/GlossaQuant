@@ -1,3 +1,4 @@
+import { browserScreen } from './browser-screen';
 import { examples } from './examples';
 import { desktopBridge } from './market-feed';
 import { maxScriptSize } from './pine';
@@ -94,7 +95,7 @@ export async function loadScriptLibrary(legacy: WorkspaceScript[]): Promise<Scri
   const entries = mergeEntries(attached, stored ?? []);
   if (desktopBridge) {
     const restored = await desktopBridge.core.invoke<ScriptLibraryState>('load_script_library', {
-      presets: presetEntries,
+      presets: presetEntries, screen: browserScreen,
       ...(nativeWorkbenchHost ? { legacy: migrated, ...(stored ? { legacyEntries: entries } : {}) } : {}),
     });
     const workspace = readWorkspaceScripts(restored.workspace);
@@ -125,7 +126,7 @@ export function saveScriptWorkspace(scripts: readonly WorkspaceScript[], entries
   return persist(() => {
     if (desktopBridge) {
       if (!desktopLibraryLoaded) throw new Error('Script library did not initialize');
-      return desktopBridge.core.invoke<void>('save_script_workspace', { scripts: snapshot, entries: library });
+      return desktopBridge.core.invoke<void>('save_script_workspace', { scripts: snapshot, entries: library, screen: browserScreen });
     }
     if (library.length) saveStoredEntries(library);
     localStorage.setItem(workspaceScriptsKey, JSON.stringify(snapshot));

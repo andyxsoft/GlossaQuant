@@ -1,4 +1,5 @@
-import { desktop, desktopBridge, refreshMarketSymbolNames, searchMarketSymbols, verifyMarketSymbols, type MarketPeriod, type MarketQuote } from './market-feed';
+import { marketDataSourceState, onMarketDataSourceChange, supportsMarketData } from './market-data-gateway';
+import { desktop, desktopBridge, refreshMarketSymbolNames, searchMarketSymbols, verifyMarketSymbols, type MarketPeriod } from './market-feed';
 import { chartTimeLabel, marketClock } from './exchange-time';
 import { chartSearchKey } from './chart-search-keyboard';
 import {
@@ -207,7 +208,17 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
     onPrices: renderLiveQuotes,
     onStatus: showQuoteStatus,
   }) : undefined;
-  const quoteValues = quotes?.values ?? new Map<string, MarketQuote>();
+  const quoteFor = (symbol: string) => supportsMarketData('read_market_quotes') ? quotes?.values.get(symbol) : undefined;
+  let quoteSource = marketDataSourceState().source;
+  onMarketDataSourceChange(() => {
+    const { source } = marketDataSourceState();
+    if (source === quoteSource) return;
+    quoteSource = source;
+    previousQuoteStatus = '';
+    setStatus(status, '');
+    updateQuoteCells();
+    refreshQuotes();
+  });
   const columnPicker = createWatchlistColumnPicker({ read: () => columns, apply(next) {
     columns = next;
     saveWatchlistColumns(columns);
@@ -315,7 +326,7 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
   }
 
   function paintInstrument() {
-    const quote = active ? quoteValues.get(active) : undefined;
+    const quote = active ? quoteFor(active) : undefined;
     symbolDetails.update(active, active ? labelFor(active) : undefined, quote);
     instrument.hidden = !quote;
     if (!quote) return;
@@ -331,7 +342,7 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
     const locale = getLocale();
     for (const [symbol, cells] of rows) {
       if (changed && !changed.has(symbol)) continue;
-      const quote = quoteValues.get(symbol);
+      const quote = quoteFor(symbol);
       for (const [key, cell] of cells.metrics) {
         const { text, direction, title } = formatWatchlistQuoteCell(quote, key, locale);
         cell.textContent = text;
@@ -603,8 +614,8 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
       const direction = descending ? -1 : 1;
       for (const bucket of buckets.values()) bucket.sort((first, second) => {
         if (key === 'symbol') return direction * first.symbol.localeCompare(second.symbol, 'en', { numeric: true });
-        const left = watchlistQuoteValue(quoteValues.get(first.symbol), key);
-        const right = watchlistQuoteValue(quoteValues.get(second.symbol), key);
+        const left = watchlistQuoteValue(quoteFor(first.symbol), key);
+        const right = watchlistQuoteValue(quoteFor(second.symbol), key);
         if (left == null || right == null) return Number(left == null) - Number(right == null);
         return direction * (left - right);
       });
@@ -788,7 +799,7 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
   }
 
   function quoteSymbols() {
-    if (workspace.dataset.archive === 'true' || document.hidden) return [];
+    if (!supportsMarketData('read_market_quotes') || workspace.dataset.archive === 'true' || document.hidden) return [];
     const watched = active ? [active] : [];
     if (!shown()) return watched;
     if (flagFilter !== 'list') return [...watched, ...flaggedItems().map(({ symbol }) => symbol)];
@@ -805,11 +816,11 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
   }
 
   function refreshMarketDetails() {
-    const open = shown() && symbolDetails.isOpen() && !document.hidden;
+    const open = shown() && symbolDetails.isOpen();
     news?.update(open && active && news.canRead() ? active : undefined);
     if (!microstructureFeed || !microstructureView) return;
     const symbol = active && microstructure?.canRead() ? active : undefined;
-    microstructureFeed.update(symbol, open && microstructureView.isOpen());
+    microstructureFeed.update(symbol, open && !document.hidden && microstructureView.isOpen());
   }
 
   function renderLiveQuotes(changed: ReadonlySet<string>) {
@@ -1390,10 +1401,14 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
     refreshMarketDetails,
     setNoteSymbols,
     refreshInstrument: paintInstrument,
-    quoteTime: (symbol: string) => quoteValues.get(symbol)?.timestamp,
+    quoteTime: (symbol: string) => quoteFor(symbol)?.timestamp,
     addToWatchlist: add,
     screenerScopes,
     pineScreenerScopes,
+    researchScopes() {
+      const active = flagFilter === 'list' ? `watchlist:${groups.active().id}` : flagFilter === 'flagged' ? 'flagged' : `flag:${flagFilter}`;
+      return { active, scopes: listedScopes() };
+    },
     screenerFlagButton,
     inWatchlist: (symbol: string) => items.some((item) => item.symbol === symbol),
     openChart: openSymbol,

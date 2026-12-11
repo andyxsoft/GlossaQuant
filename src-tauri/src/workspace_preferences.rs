@@ -1,10 +1,11 @@
 use std::{collections::BTreeMap, path::Path, sync::{Mutex, OnceLock}, time::Duration};
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use tauri::{async_runtime, AppHandle, Emitter};
 
 const DATABASE: &str = "workspace-preferences.sqlite3";
+const MARKET_REGION: &str = "native.longbridge-region";
 const ERROR: &str = "无法访问本机工作区设置。";
 const MAX_VALUES: usize = 8 * 1024 * 1024;
 type Preferences = BTreeMap<String, String>;
@@ -14,6 +15,7 @@ type Updates = BTreeMap<String, Option<String>>;
 struct Keys {
     fixed: Vec<String>,
     prefixes: Vec<String>,
+    screen: Vec<String>,
 }
 
 fn allowed(key: &str) -> bool {
@@ -30,7 +32,15 @@ fn allowed(key: &str) -> bool {
             || keys
                 .prefixes
                 .iter()
-                .any(|prefix| key.starts_with(prefix) && key.len() > prefix.len()))
+                .any(|prefix| key.starts_with(prefix) && key.len() > prefix.len())
+            || key
+                .strip_prefix("screen:")
+                .and_then(|key| key.split_once(':'))
+                .is_some_and(|(screen, key)| {
+                    matches!(screen, "2" | "3" | "4")
+                        && (key == "initialized"
+                            || keys.screen.iter().any(|candidate| candidate == key))
+                }))
 }
 
 fn open(directory: &Path) -> rusqlite::Result<Connection> {
@@ -60,9 +70,26 @@ fn load(db: &mut Connection, legacy: Option<Preferences>) -> rusqlite::Result<Pr
         }
         transaction.commit()?;
     }
-    let mut query = db.prepare("SELECT name, value FROM workspace_preferences")?;
-    let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let mut query = db.prepare("SELECT name, value FROM workspace_preferences WHERE name <> ?1")?;
+    let rows = query.query_map([MARKET_REGION], |row| Ok((row.get(0)?, row.get(1)?)))?;
     rows.collect()
+}
+
+pub(crate) fn read_market_region(directory: &Path) -> rusqlite::Result<Option<String>> {
+    open(directory)?
+        .query_row(
+            "SELECT value FROM workspace_preferences WHERE name = ?1",
+            [MARKET_REGION],
+            |row| row.get(0),
+        )
+        .optional()
+}
+
+pub(crate) fn write_market_region(directory: &Path, region: &str) -> rusqlite::Result<()> {
+    apply(
+        &mut open(directory)?,
+        &BTreeMap::from([(MARKET_REGION.into(), Some(region.into()))]),
+    )
 }
 
 fn apply(db: &mut Connection, updates: &Updates) -> rusqlite::Result<()> {
@@ -155,5 +182,15 @@ mod tests {
             .unwrap()
             .contains_key(&watchlists));
         assert!(!allowed("unrecognized-key"));
+    }
+
+    #[test]
+    fn longbridge_region_is_saved_separately_from_portable_preferences() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(read_market_region(root.path()).unwrap(), None);
+        write_market_region(root.path(), "mainland").unwrap();
+        assert_eq!(read_market_region(root.path()).unwrap().as_deref(), Some("mainland"));
+        assert!(!allowed(MARKET_REGION));
+        assert!(!load(&mut open(root.path()).unwrap(), None).unwrap().contains_key(MARKET_REGION));
     }
 }

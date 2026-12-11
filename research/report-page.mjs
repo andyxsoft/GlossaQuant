@@ -22,7 +22,7 @@ async function reportAssets() {
     assets = { script, style, notice, scriptHash: integrity(script), styleHash: integrity(style) };
     return assets;
   } catch {
-    throw new Error('网页报告组件不可用，请重新构建 Quant Workbench。');
+    throw new Error('网页报告组件不可用，请重新构建 GlossaQuant。');
   }
 }
 
@@ -59,12 +59,12 @@ async function writePage(dataDir, locale, folders, payload, title) {
 }
 
 export function writeReportPage(dataDir, locale, runId, payload) {
-  const title = locale === 'en' ? 'Quant Workbench Backtest' : 'Quant Workbench 回测报告';
+  const title = locale === 'en' ? 'GlossaQuant Backtest' : 'GlossaQuant 回测报告';
   return writePage(dataDir, locale, ['reports', runId], payload, title);
 }
 
 export function writeComparisonPage(dataDir, locale, baselineId, candidateId, comparison) {
-  const title = locale === 'en' ? 'Quant Workbench Backtest Comparison' : 'Quant Workbench 回测对照';
+  const title = locale === 'en' ? 'GlossaQuant Backtest Comparison' : 'GlossaQuant 回测对照';
   return writePage(dataDir, locale, ['comparisons', baselineId, candidateId],
     { version: 1, kind: 'run-comparison', locale, comparison }, title);
 }

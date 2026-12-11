@@ -1,3 +1,6 @@
+import { browserScreen, workbenchScreens } from './browser-screen';
+import { onLocaleChange, t } from './i18n';
+import { openWorkbenchScreen } from './workbench-host';
 import { workspaceStorage } from './workspace-storage';
 import './workspace-resize.css';
 
@@ -105,6 +108,47 @@ export function createWorkspaceLayout() {
   const layoutSummary = layoutMenu.querySelector('summary')!;
   const choices = layoutMenu.querySelectorAll<HTMLButtonElement>('[data-panel-side]');
   topActions.append(layoutMenu);
+  if (browserScreen) {
+    const screens = document.createElement('details');
+    screens.className = 'workspace-layout-menu';
+    const summary = document.createElement('summary');
+    summary.className = 'button';
+    const options = document.createElement('div');
+    options.className = 'workspace-layout-choices';
+    const status = document.createElement('p');
+    status.className = 'meta';
+    status.setAttribute('role', 'status');
+    status.hidden = true;
+    const buttons = workbenchScreens.map(screen => {
+      const button = document.createElement('button');
+      button.className = 'button subtle';
+      button.type = 'button';
+      button.disabled = screen === browserScreen;
+      if (screen === browserScreen) button.setAttribute('aria-current', 'true');
+      button.addEventListener('click', () => {
+        status.hidden = true;
+        void openWorkbenchScreen(screen).then(() => { screens.open = false; }, () => {
+          status.textContent = t('无法打开分屏，请允许工作台打开新窗口后重试。');
+          status.hidden = false;
+        });
+      });
+      options.append(button);
+      return { button, screen };
+    });
+    const title = document.title;
+    function renderScreens() {
+      summary.textContent = t('多屏');
+      for (const { button, screen } of buttons) {
+        button.textContent = t(screen === browserScreen ? '屏幕 {screen}（当前）' : '打开屏幕 {screen}', { screen });
+      }
+      document.title = `${title} · ${t('屏幕 {screen}', { screen: browserScreen! })}`;
+    }
+    options.append(status);
+    screens.append(summary, options);
+    topActions.append(screens);
+    renderScreens();
+    onLocaleChange(renderScreens);
+  }
   const dimBounds: Limits = {
     watchlist: { min: minimumSizes.watchlist, max: maximumSizes.watchlist },
     indicator: { min: minimumSizes.indicator, max: maximumSizes.indicator },

@@ -26,12 +26,12 @@ function tradeSessions(snapshot) {
   return null;
 }
 
-function sampleTimes(snapshot) {
+function sampleTimes(snapshot, scoringWindow) {
   const candles = snapshot.dataset?.candles;
   if (!Array.isArray(candles) || candles.length < 2) return null;
   const times = candles.map(bar => bar?.time);
-  return times.every((time, index) => Number.isSafeInteger(time) && (!index || time > times[index - 1]))
-    ? times : null;
+  if (!times.every((time, index) => Number.isSafeInteger(time) && (!index || time > times[index - 1]))) return null;
+  return scoringWindow ? times.filter(time => time >= scoringWindow.from && time <= scoringWindow.through) : times;
 }
 
 function sideSummary(run, snapshot, times) {
@@ -95,6 +95,9 @@ function comparisonScope(baseline, candidate, left, right, hasSample) {
     .filter(field => left[field] !== right[field] || (field === 'data_hash' && left[field] === null))
     .map(field => `${field}_mismatch`);
   if (!hasSample) blockers.push('sample_unavailable');
+  if ((baseline.evaluation || candidate.evaluation) && (left.first_time !== right.first_time || left.last_time !== right.last_time)) {
+    blockers.push('scoring_window_mismatch');
+  }
   const sameSample = blockers.length === 0;
   const sameCurrency = left.currency !== null && right.currency !== null ? left.currency === right.currency : null;
   if (sameCurrency === null) blockers.push('currency_unavailable');
@@ -321,8 +324,8 @@ function compareEquity(baseline, candidate, times, sample, includeSeries) {
 }
 
 export function compareArchivedRuns({ baseline, candidate, baselineSnapshot, candidateSnapshot, includeSeries = false }) {
-  const times = sampleTimes(baselineSnapshot);
-  const candidateTimes = sampleTimes(candidateSnapshot);
+  const times = sampleTimes(baselineSnapshot, baseline.result?.strategy?.scoringWindow);
+  const candidateTimes = sampleTimes(candidateSnapshot, candidate.result?.strategy?.scoringWindow);
   const left = sideSummary(baseline, baselineSnapshot, times);
   const right = sideSummary(candidate, candidateSnapshot, candidateTimes);
   const scope = comparisonScope(baseline, candidate, left, right, Boolean(times && candidateTimes));

@@ -2,8 +2,13 @@ import type { desktopBridge } from './market-feed';
 import type { ChartSlot } from './multi-chart-layout';
 
 export type AgentChartSlot = 0 | ChartSlot;
+interface PageRequest { limit?: number; offset?: number }
 export type AgentRequest =
   | { method: 'get_chart_workspace' }
+  | { method: 'list_watchlist_scopes'; args: PageRequest }
+  | { method: 'read_watchlist'; args: PageRequest & { scope_id?: string } }
+  | { method: 'read_screener_result'; args: PageRequest & { kind: 'stock' | 'pine' } }
+  | { method: 'list_observations'; args: PageRequest }
   | { method: 'set_chart_market'; args: { slot: AgentChartSlot; symbol: string; period: string; trade_sessions?: 'intraday' | 'all' } }
   | { method: 'list_pine_scripts'; args: { kind?: 'indicator' | 'strategy'; query?: string; limit?: number; offset?: number } }
   | { method: 'get_pine_script'; args: { script_id: string } }
@@ -11,6 +16,11 @@ export type AgentRequest =
   | { method: 'set_chart_script'; args: { slot: AgentChartSlot; action: 'show' | 'hide'; script_id: string; hide_instance_id?: string } }
   | { method: 'import_tradingview_script'; args: { url: string } }
   | { method: 'open_run'; args: { run_id: string } };
+
+export function agentPage<T>(items: readonly T[], { limit = 20, offset = 0 }: PageRequest) {
+  return { total: items.length, items: items.slice(offset, offset + limit), limit, offset,
+    next_offset: offset + limit < items.length ? offset + limit : null };
+}
 
 interface AgentEvent {
   id: number;

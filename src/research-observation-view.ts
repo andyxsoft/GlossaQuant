@@ -1,6 +1,7 @@
 import './research-observation-view.css';
 import { getLocale, onLocaleChange, t, translateLabel } from './i18n';
 import { desktop, marketPeriodLabel, type MarketSelection } from './market-feed';
+import type { PineInputValue } from './pine';
 import type { StoredRun } from './research-workspace';
 
 export interface DraftObservationPreview {
@@ -10,6 +11,7 @@ export interface DraftObservationPreview {
   name: string;
   market: MarketSelection;
   inputCount?: number;
+  parameterValues?: { id: string; title: string; value: PineInputValue; overridden: boolean }[];
 }
 
 interface ObservationViewOptions {
@@ -41,6 +43,9 @@ const messages = {
   regular: ['仅盘中', 'Regular session'],
   exchange: ['标的交易时段', 'Instrument session'],
   inputs: ['已保存参数覆盖', 'Saved input overrides'],
+  effective: ['将使用的参数', 'Effective inputs'],
+  defaults: ['脚本默认', 'Script default'],
+  override: ['已保存修订值', 'Saved revision value'],
   scope: ['工作台运行并连接长桥时，按此修订保存的策略、参数和行情范围检查新确认的 K 线。',
     'While the workbench is running and connected to Longbridge, this saved revision and its inputs will check newly confirmed bars for the market selection above.'],
   baseline: ['连接后，首个新取得的已确认样本建立起点。从此之后的模拟入场和出场生成脚本提醒。',
@@ -57,6 +62,8 @@ const messages = {
     'The draft revision, backtest, or source failed validation. Rerun the revision and open its new report.'],
   marketRequired: ['此回测缺少可用于前向观察的真实长桥行情范围。', 'This backtest has no supported Longbridge market selection for forward observation.'],
   simulatedTick: ['此回测使用了手动指定的最小变动价位，仅用于历史模拟。', 'The manually entered tick size applies to historical simulation only.'],
+  temporaryInputs: ['本次回测临时修改了策略参数。保存这些参数到新修订并复跑，再发起观察。', 'This backtest used temporary strategy inputs. Save them to a revision and backtest it before observing.'],
+  historicalCosts: ['本次回测使用了历史模拟的交易参数覆盖。使用脚本内置交易设置复跑后再发起观察。', 'This backtest used historical trading overrides. Rerun with the script’s trading settings before observing.'],
   previewFailed: ['暂时无法读取这份回测的观察信息，可重试。', 'Could not load observation details for this backtest. Try again.'],
   enableFailed: ['暂时无法保存观察规则，可重试。', 'Could not save the observation rule. Try again.'],
 } as const;
@@ -67,6 +74,7 @@ type RevisionKey = Pick<DraftObservationPreview, 'runId' | 'draftId' | 'draftRev
 const fixedErrors: Record<string, Message> = {
   draftObservationRunRequired: 'requiresRun', draftObservationIntegrity: 'integrity', draftObservationMarketRequired: 'marketRequired',
   draftObservationSimulatedTick: 'simulatedTick',
+  draftObservationInputOverrides: 'temporaryInputs', draftObservationTradeOverrides: 'historicalCosts',
 };
 const label = (key: Message) => translateLabel(messages[key]);
 
@@ -148,6 +156,17 @@ export function createResearchObservationView(options: ObservationViewOptions) {
     const rows = [field('name', preview.name), field('revision', String(preview.draftRevision)), field('symbol', market.symbol),
       field('period', t(marketPeriodLabel(market.period))), field('sessions', label(sessions))];
     if (typeof preview.inputCount === 'number') rows.push(field('inputs', new Intl.NumberFormat(getLocale()).format(preview.inputCount)));
+    if (preview.parameterValues?.length) {
+      const inputRow = field('effective', '', { wide: true });
+      const entries = document.createElement('ul');
+      for (const input of preview.parameterValues) {
+        const entry = document.createElement('li');
+        entry.textContent = `${input.title || input.id} · ${JSON.stringify(input.value)} · ${label(input.overridden ? 'override' : 'defaults')}`;
+        entries.append(entry);
+      }
+      inputRow.querySelector('dd')!.append(entries);
+      rows.push(inputRow);
+    }
     rows.push(field('draftId', preview.draftId, { wide: true, code: true }), field('run', preview.runId, { wide: true, code: true }));
     details.replaceChildren(...rows);
   }

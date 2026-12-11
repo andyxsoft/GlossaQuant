@@ -1,3 +1,6 @@
+import { browserScreen } from './browser-screen';
+import { exactSymbol } from './symbols';
+import { marketDataSourceState, onMarketDataSourceChange, requireMarketData, selectMarketDataSource, supportsMarketData, type MarketDataSource } from './market-data-gateway';
 import { workspaceStorage } from './workspace-storage';
 import './styles.css';
 import './workspace-layout.css';
@@ -8,7 +11,7 @@ import './history-view.css';
 import './chart-legends.css';
 import './script-sidebar.css';
 import { connectDesktopAlerts } from './alerts-desktop';
-import { AgentOperationError, connectAgentWorkspace, type AgentChartSlot, type AgentRequest } from './agent-workspace';
+import { AgentOperationError, agentPage, connectAgentWorkspace, type AgentChartSlot, type AgentRequest } from './agent-workspace';
 import { createAppSettings } from './app-settings';
 import { defaultChartAxes, lastDemoInterval, rememberDemoInterval, workbenchPreferences } from './workbench-preferences';
 import { createBacktestReport, type BacktestReportEntry } from './backtest';
@@ -50,6 +53,8 @@ import { createForwardHistoryView } from './forward-history-view';
 import { getLocale, initializeLocale, onLocaleChange, t } from './i18n';
 import { createIndicatorTemplates } from './indicator-templates';
 import { createLiveWorkspace } from './live-workspace';
+import { bindStockHistoryDialog } from './stock-history-dialog';
+import { readRecentStockHistory, stockPriceBasisLabel, stockSourceCapabilities, stockSourceLabel, type OnlineStockSource } from './stock-history';
 import { bindMarketExchangeStatus, createMarketExchangeStatusSource } from './market-exchange-status';
 import { englishMessages } from './locales/en';
 import { desktop, desktopBridge, invokeResearch, isCustomMarketPeriod, lastMarketSelection, marketError, marketPeriodLabel, marketPeriodSeconds, marketPeriodTimeframe,
@@ -85,7 +90,7 @@ import { connectWatchlistAlerts } from './watchlist-alerts';
 import type { ScreenerPage } from './stock-screener-model';
 import { createCompanyEventsPanel, type MarketCompanyEvents } from './symbol-company-events';
 import { createSymbolProfileView } from './symbol-profile-view';
-import { createSymbolNewsCache, type SymbolNewsSnapshot } from './symbol-news';
+import { createSymbolNewsCache, type SymbolNewsKind, type SymbolNewsSnapshot } from './symbol-news';
 import { createSymbolNewsDialog } from './symbol-news-dialog';
 import { createSymbolNewsView } from './symbol-news-view';
 import { createSymbolNotesStore } from './symbol-notes';
@@ -226,6 +231,35 @@ let selected = scripts[0]?.id ?? '';
 let sharedChartScripts = scripts.map((script) => ({ script, visible: script.visible }));
 let busy = false;
 const workspaceEvents = new EventTarget();
+const sourcePanel = document.createElement('div');
+sourcePanel.className = 'market-source-capabilities';
+sourcePanel.hidden = true;
+const sourceStatus = document.createElement('span');
+sourceStatus.setAttribute('role', 'status');
+sourceStatus.dataset.i18nIgnore = '';
+const switchToLongbridge = document.createElement('button');
+switchToLongbridge.type = 'button';
+switchToLongbridge.className = 'button subtle';
+switchToLongbridge.textContent = '切换到长桥';
+sourcePanel.append(sourceStatus, switchToLongbridge);
+find('data-error').before(sourcePanel);
+switchToLongbridge.onclick = () => {
+  if (busy || storedRun || study || replay.isActive() || replay.isPicking()) return;
+  const symbol = exactSymbol(dataset.name) ?? lastMarketSelection().symbol;
+  void openStockChart('longbridge', makeMarketSelection(symbol, '1D'))
+    .catch(error => setDataError(marketError(error)));
+};
+function updateMarketSourceCapabilities() {
+  const { source, label, unavailable } = marketDataSourceState();
+  sourcePanel.hidden = !desktop || Boolean(storedRun) || source === 'longbridge';
+  if (sourcePanel.hidden) return;
+  sourceStatus.textContent = unavailable.length
+    ? t('{source} 暂未提供{feature}。', { source: t(label), feature: unavailable.map(value => t(value)).join(' · ') })
+    : t('{source} 当前仅提供已载入的历史 K 线。', { source: t(label) });
+}
+onMarketDataSourceChange(updateMarketSourceCapabilities);
+onLocaleChange(updateMarketSourceCapabilities);
+
 let pickingAnchor = false;
 const primaryExchangeStatus = marketExchangeStatus && bindMarketExchangeStatus(find('primary-market-exchange-status'), marketExchangeStatus);
 if (profileBridge && marketExchangeStatus) {
@@ -240,7 +274,7 @@ const companyEvents = profileBridge && createCompanyEventsPanel(
 const newsOptions = profileBridge && {
   load: createSymbolNewsCache((symbol, request) =>
     profileBridge.core.invoke<SymbolNewsSnapshot>('read_market_symbol_news', { symbol, ...request })),
-  openArticle: (url: string) => profileBridge.core.invoke<void>('open_market_news_article', { url }),
+  openArticle: (url: string, kind: SymbolNewsKind) => profileBridge.core.invoke<void>('open_market_news_article', { url, kind }),
 };
 const symbolNewsDialog = newsOptions && createSymbolNewsDialog(newsOptions);
 const watchlistNews = newsOptions && createSymbolNewsView({ ...newsOptions, compact: true, onOpenFull: openSymbolNews });
@@ -251,7 +285,10 @@ const watchlistAlerts = connectWatchlistAlerts(find('open-watchlist-alerts'), ({
 });
 const notesStore = createSymbolNotesStore();
 const watchlist = createWatchlist((symbol, period) => {
-  if (period) live.openSelection(makeMarketSelection(symbol, period, 'intraday'));
+  if (dataset.stockData) {
+    void openStockChart(dataset.stockData.source, makeMarketSelection(symbol, '1D'))
+      .catch(error => setDataError(t(marketError(error))));
+  } else if (period) live.openSelection(makeMarketSelection(symbol, period, 'intraday'));
   else live.open(symbol);
 }, marketProfiles ? {
   open: (symbol, opener) => openSymbolProfile(symbol, opener, true),
@@ -259,7 +296,7 @@ const watchlist = createWatchlist((symbol, period) => {
 } : undefined, profileBridge ? {
   read: (symbol) => profileBridge.core.invoke<MarketMicrostructureSnapshot>('read_market_microstructure', { symbol }),
   canRead: () => !storedRun && !study && !replay.isActive() && !replay.isPicking(),
-} : undefined, watchlistAlerts, watchlistNews && { ...watchlistNews, canRead: canReadLiveNews }, {
+} : undefined, watchlistAlerts, watchlistNews && { ...watchlistNews, canRead: canReadSymbolNews }, {
   open: openSymbolNotes,
   isOpen: () => symbolNotes.isOpen(),
 }, {
@@ -291,7 +328,7 @@ const symbolProfile = marketProfiles && createSymbolProfileView({
   isWatched: watchlist.inWatchlist,
   addToWatchlist: watchlist.addToWatchlist,
   events: companyEvents,
-  news: profileNews && { ...profileNews, canRead: canReadLiveNews },
+  news: profileNews && { ...profileNews, canRead: canReadSymbolNews },
 });
 if (profileBridge && newsOptions) {
   void profileBridge.event.listen('market-authorization-changed', () => {
@@ -311,24 +348,34 @@ profileLauncher.addEventListener('click', () => {
 
 function currentProfileSymbol() {
   const current = displayedDataset();
-  return symbolProfile && !storedRun && !current.demo && current.name === marketSelection?.symbol ? current.name : undefined;
+  return symbolProfile && !storedRun && !current.demo
+    && (current.stockData || current.name === marketSelection?.symbol) ? current.name : undefined;
+}
+
+function showMarketFeature(command: 'read_market_profile' | 'read_market_symbol_news') {
+  try { requireMarketData(command); return true; }
+  catch (error) { setDataError(marketError(error)); return false; }
 }
 
 function openSymbolProfile(symbol: string, opener?: HTMLElement, follow = false) {
-  symbolProfile?.open(symbol, opener, { follow, name: watchlist.rawNameFor(symbol) });
+  if (showMarketFeature('read_market_profile')) symbolProfile?.open(symbol, opener, { follow, name: watchlist.rawNameFor(symbol) });
 }
 
 function canReadLiveNews() {
   return !storedRun && !study && !replay.isActive() && !replay.isPicking();
 }
 
-function openSymbolNews(symbol: string, opener?: HTMLElement) {
-  return canReadLiveNews() && (symbolNewsDialog?.open(symbol, watchlist.labelFor(symbol), opener) ?? false);
+function canReadSymbolNews() {
+  return canReadLiveNews() && supportsMarketData('read_market_symbol_news');
+}
+
+function openSymbolNews(symbol: string, opener?: HTMLElement, kind?: SymbolNewsKind) {
+  return canReadLiveNews() && showMarketFeature('read_market_symbol_news') && (symbolNewsDialog?.open(symbol, watchlist.labelFor(symbol), opener, kind) ?? false);
 }
 
 function symbolNewsAction(symbol?: string, opener?: HTMLElement) {
   if (!symbol || !symbolNewsDialog || !canReadLiveNews()) return;
-  return { label: t('标的新闻'), run: () => openSymbolNews(symbol, opener) };
+  return { label: t('标的资讯'), run: () => openSymbolNews(symbol, opener) };
 }
 
 function currentNotesSymbol() {
@@ -385,8 +432,14 @@ const replay = createReplayPanel(find('replay-controls'), {
 const live = createLiveWorkspace(
   () => dataset, showDataset, applyMarketUpdate, doWork,
   () => !busy && !storedRun && study?.mode !== 'replay' && !replay.isActive() && !replay.isPicking(),
-  (selection, preserveIntervalPosition) => {
-    if (selection) { releaseExternalChart(); currentCsvDatasetId = undefined; }
+  (selection, preserveIntervalPosition, provider) => {
+    if (selection && provider) {
+      const changedSource = marketDataSourceState().source !== provider;
+      selectMarketDataSource(provider);
+      if (changedSource) { symbolProfile?.close(); symbolNewsDialog?.close(); }
+      releaseExternalChart();
+      currentCsvDatasetId = undefined;
+    }
     provisionalFromStream = false;
     beginPrimaryIntervalPosition(selection, preserveIntervalPosition);
     if (!selection || (rangeRequest && !sameMarketSelection(rangeRequest.selection, selection))) cancelPrimaryRange();
@@ -470,7 +523,7 @@ function connectScriptAlerts(bridge: NonNullable<typeof desktopBridge>) {
       if (!current || !script || !result || !sameMarketSelection(current.selection, draft.selection)) {
         throw new Error(t('当前图表或脚本已变更，请重新选取。'));
       }
-      const { frequency, expiresAt } = draft;
+      const { frequency, expiresAt, realtime } = draft;
       let { condition } = draft;
       const missingCondition = () => new Error(t('当前脚本没有此提醒条件。'));
       switch (condition.kind) {
@@ -493,7 +546,7 @@ function connectScriptAlerts(bridge: NonNullable<typeof desktopBridge>) {
       }
       const rule = await invoke<ScriptAlertRule>('create_script_alert', { input: {
         market: current.selection, scriptName: script.name, source: script.source,
-        inputs: Object.fromEntries(result.inputs.map(({ id, value }) => [id, value])), condition, frequency, expiresAt,
+        inputs: Object.fromEntries(result.inputs.map(({ id, value }) => [id, value])), condition, frequency, expiresAt, realtime,
       } });
       monitor.refresh();
       return rule;
@@ -531,10 +584,12 @@ function connectScriptAlerts(bridge: NonNullable<typeof desktopBridge>) {
 }
 const screenerLauncher = find<HTMLButtonElement>('open-stock-screener');
 const pineScreenerLauncher = find<HTMLButtonElement>('open-pine-screener');
+let stockScreener: ReturnType<typeof createStockScreener> | undefined;
+let pineScreener: ReturnType<typeof createPineScreenerView> | undefined;
 if (desktopBridge) {
   const bridge = desktopBridge;
   screenerLauncher.hidden = false;
-  createStockScreener(screenerLauncher, {
+  stockScreener = createStockScreener(screenerLauncher, {
     async search(request, signal, onProgress) {
       if (!request.symbols) return bridge.core.invoke<ScreenerPage>('screen_market_stocks', { request });
       const requestId = crypto.randomUUID();
@@ -572,7 +627,7 @@ if (desktopBridge) {
       return runPine(dataset, script.source, script.inputs, signal, { confirmedBars: true });
     },
   });
-  createPineScreenerView(pineScreenerLauncher, { scopes: watchlist.pineScreenerScopes, scripts: pineScreenerScripts,
+  pineScreener = createPineScreenerView(pineScreenerLauncher, { scopes: watchlist.pineScreenerScopes, scripts: pineScreenerScripts,
     scan, openChart: watchlist.openChart });
   pineScreenerLauncher.hidden = false;
 }
@@ -886,6 +941,7 @@ live.onPeriodChoicesChange(() => {
 const research = createResearchWorkspace(researchViews.makePineRequest, openStoredRun, leaveStoredRun, exclusively);
 const independentBacktest = createIndependentBacktest({
   chart: find('workspace'),
+  compare: run => researchComparison.open(run),
   capture() {
     const { dataset: sample, selection, view: chartView } = backtestSource();
     const script = activePineStrategy();
@@ -955,6 +1011,42 @@ const externalCsv = startExternalCsvSource({
   },
 });
 releaseExternalChart = () => { externalChartUpdate = undefined; externalCsv.releaseChart(); };
+const stockHistoryOpener = find<HTMLButtonElement>('open-stock-history');
+stockHistoryOpener.hidden = !desktop;
+if (desktop) {
+  bindStockHistoryDialog({
+    opener: stockHistoryOpener,
+    current() {
+      return {
+        symbol: marketSelection?.symbol ?? (dataset.demo ? lastMarketSelection().symbol : dataset.name),
+        source: dataset.stockData?.source ?? 'longbridge',
+      };
+    },
+    openSource: openStockChart,
+  });
+}
+
+async function openStockChart(source: OnlineStockSource, selection: MarketSelection) {
+  if (stockSourceCapabilities(source).chartFeed === 'live') {
+    live.openSelection(selection, source);
+    return;
+  }
+  await exclusively(async () => {
+    if (storedRun || study || replay.isActive() || replay.isPicking()) {
+      throw new Error(t('请先返回工作图。'));
+    }
+    let coverageNotice = '';
+    const next = await readRecentStockHistory(source, selection, notice => { coverageNotice = notice; });
+    releaseExternalChart();
+    currentCsvDatasetId = undefined;
+    live.pause();
+    await showDataset(next);
+    watchlist.setActive(next.name);
+    find('market-state').textContent = coverageNotice;
+    find('market-setup-notice').hidden = true;
+    setDataError();
+  });
+}
 const researchDrafts = createResearchDraftsView({ currentRun: () => storedRun, openRun: openStoredRun, exclusively,
   locked: () => busy || Boolean(study) || replay.isPicking() || replay.isActive() });
 const researchComparison = createResearchComparisonDialog({ currentRun: () => storedRun,
@@ -1884,6 +1976,9 @@ function updateStudyControls() {
   const picking = replay.isPicking();
   if (picking) chartTable.close(false);
   const replaying = replay.isReplaying() || study?.mode === 'replay';
+  find<HTMLButtonElement>('open-stock-history').disabled = busy || archived || Boolean(study) || picking || replaying;
+  switchToLongbridge.disabled = busy || archived || Boolean(study) || picking || replaying;
+  updateMarketSourceCapabilities();
   if (!canReadLiveNews()) symbolNewsDialog?.close();
   symbolProfile?.refreshNews();
   const adjusted = study?.mode === 'forward';
@@ -2207,6 +2302,7 @@ function datasetInfo() {
   symbolProfile?.follow(profile, profile ? watchlist.rawNameFor(profile) : undefined);
   find('sample-badge').hidden = !dataset.demo;
   resetButton.hidden = Boolean(storedRun || dataset.demo);
+  find('refresh-market').hidden = !desktop || Boolean(dataset.stockData);
   find('market-session-strip').hidden = !dataset.marketTradeSessions;
   find('market-session-key').hidden = dataset.marketTradeSessions !== 'all';
   syncTimeAxisOptions(dataset);
@@ -2216,6 +2312,7 @@ function datasetInfo() {
   const details = [t('{count} 根 K 线', { count: candles.length.toLocaleString(getLocale()) }),
     t(dataset.cadenceLabel ?? (dataset.demo ? cadence : `常见间隔 ${cadence}`))];
   if (dataset.marketTradeSessions) details.push(dataset.marketTradeSessions === 'all' ? '全时段' : '仅盘中');
+  if (dataset.stockData) details.push(stockSourceLabel(dataset.stockData.source), stockPriceBasisLabel(dataset.stockData.priceBasis));
   if (dataset.priceBasis === 'forward') details.push('长桥前复权');
   else if (!storedRun && historyMarket(dataset)) details.push('不复权');
   if (interval < 86400) details.push(...chartClocks(dataset, timeAxes).map((clock) => clock.label));
@@ -2234,6 +2331,13 @@ async function showDataset(next: Dataset, fit = true) {
   window.clearTimeout(marketTimer);
   marketTimer = undefined;
   dataset = next;
+  const selectedSource: MarketDataSource = next.stockData?.source
+    ?? (next.source === 'csv' ? 'csv' : marketSelection ? marketDataSourceState().source : 'longbridge');
+  if (marketDataSourceState().source !== selectedSource) {
+    selectMarketDataSource(selectedSource);
+    symbolProfile?.close();
+    symbolNewsDialog?.close();
+  }
   if (next.demo) rememberDemoInterval(next.interval);
   else if (marketSelection) rememberDemoInterval();
   candlesByTime = new Map(dataset.candles.map((candle) => [candle.time, candle]));
@@ -3079,6 +3183,51 @@ async function handleAgentRequest(request: AgentRequest, check: () => Promise<vo
     case 'get_chart_workspace':
       return { mode: storedRun ? 'archive' : replay.isActive() || replay.isPicking() ? 'replay' : study ? 'study' : 'working',
         active_slot: multiChart.activeSlot(), run_id: storedRun?.id ?? null, charts: agentCharts() };
+    case 'list_watchlist_scopes': {
+      const { active, scopes } = watchlist.researchScopes();
+      return { active_scope_id: active, ...agentPage(scopes.map(({ id, name, symbols }) =>
+        ({ id, name, symbol_count: symbols.length })), request.args) };
+    }
+    case 'read_watchlist': {
+      const { active, scopes } = watchlist.researchScopes();
+      const scope = scopes.find(item => item.id === (request.args.scope_id ?? active));
+      if (!scope) throw new AgentOperationError('watchlist_scope_not_found', '找不到指定的自选范围。');
+      return { scope_id: scope.id, name: scope.name, ...agentPage(scope.symbols.map(({ symbol, name, assetKind }) =>
+        ({ symbol, name, asset_kind: assetKind })), request.args) };
+    }
+    case 'read_screener_result': {
+      const { kind } = request.args;
+      if (kind === 'stock') {
+        const snapshot = stockScreener?.researchResult();
+        if (!snapshot?.result) return { kind, view_status: snapshot?.view_status ?? 'unavailable', result: null };
+        const { page, ...completed } = snapshot.result;
+        const { rows, ...provider } = page;
+        return { kind, view_status: snapshot.view_status, result: { ...completed, provider, ...agentPage(rows, request.args) } };
+      }
+      const snapshot = pineScreener?.researchResult();
+      if (!snapshot?.result) return { kind, view_status: snapshot?.view_status ?? 'unavailable', result: null };
+      const { scan, ...completed } = snapshot.result;
+      const inputs = scan.inputs.map(({ id, title, value }) => ({ id, title, value }));
+      const rows = scan.rows.map(({ symbol, warnings, error, ...item }) => ({
+        ...item, symbol: symbol.symbol, name: symbol.name, warnings: warnings.slice(0, 10).map(value => value.slice(0, 520)),
+        ...(error && { error: error.slice(0, 520) }),
+      }));
+      return { kind, view_status: snapshot.view_status, result: { ...completed, inputs, columns: scan.columns, ...agentPage(rows, request.args) } };
+    }
+    case 'list_observations': {
+      if (!desktopBridge) throw new AgentOperationError('desktop_unavailable', '本机观察服务不可用。');
+      const [snapshot, monitor] = await Promise.all([
+        desktopBridge.core.invoke<ScriptAlertSnapshot>('list_script_alerts', {}),
+        desktopBridge.core.invoke<string>('get_script_alert_monitor_status', {}),
+      ]);
+      await check();
+      const rules = snapshot.rules.filter(rule => rule.draftOrigin).map(rule => ({
+        rule_id: rule.id, name: rule.scriptName, status: rule.status, revision: rule.revision,
+        market: rule.market, origin: rule.draftOrigin, last_bar_time: rule.lastBarTime ?? null,
+        created_at: rule.createdAt, updated_at: rule.updatedAt, last_triggered_at: rule.lastTriggeredAt ?? null,
+      }));
+      return { monitor_status: monitor, ...agentPage(rules, request.args) };
+    }
     case 'list_pine_scripts': {
       const { kind, limit = 20, offset = 0 } = request.args;
       const query = request.args.query?.trim().toLowerCase();
@@ -3623,7 +3772,8 @@ async function startWorkbench() {
   renderLibrary();
   selectScript(scripts[0]);
   setBusy(false);
-  const { startup, profileId, symbol, chartPeriod, chartSession } = workbenchPreferences();
+  const { startup: preferredStartup, profileId, symbol, chartPeriod, chartSession } = workbenchPreferences();
+  const startup = browserScreen && browserScreen > 1 ? 'last' : preferredStartup;
   const snapshot = startup === 'layout' ? profiles.startupSnapshot(profileId) : undefined;
   const usableLayout = snapshot && (desktop || snapshot.feed.kind === 'demo');
   live.start(!usableLayout && startup !== 'symbol' && !previousDemo);

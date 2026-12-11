@@ -9,7 +9,7 @@ export const backtestCsvMaxFileSize = 20_000_000;
 export const backtestCsvTimeZones = ['UTC', 'America/New_York', 'Asia/Shanghai', 'Asia/Hong_Kong', 'Asia/Singapore'] as const;
 export type BacktestCsvTimeZone = typeof backtestCsvTimeZones[number];
 export type BacktestCsvTimeBasis = 'bar_open' | 'bar_close' | 'trading_date';
-export type BacktestCsvPriceBasis = 'unadjusted' | 'forward' | 'backward' | 'unknown';
+export type BacktestCsvPriceBasis = 'unadjusted' | 'forward' | 'backward' | 'split_adjusted' | 'unknown';
 
 export interface BacktestCsvProvenance {
   file_name: string;
@@ -20,6 +20,7 @@ export interface BacktestCsvProvenance {
   symbol?: string;
   time_zone?: string;
   price_basis?: BacktestCsvPriceBasis;
+  data_source?: string;
   currency?: string;
   tick_size?: number;
 }
@@ -34,7 +35,7 @@ const aliases = {
   volume: ['volume', '成交量'], symbol: ['symbol', 'ticker', '标的', '代码'],
   period: ['timeframe', 'period', '周期'], interval: ['interval_seconds'], status: ['bar_status', 'k线状态'],
   timeBasis: ['time_basis'], timeZone: ['time_zone', 'timezone'], priceBasis: ['price_basis'],
-  currency: ['currency'], tickSize: ['tick_size'],
+  currency: ['currency'], tickSize: ['tick_size'], dataSource: ['data_source'],
 } as const;
 export type BacktestCsvColumn = keyof typeof aliases;
 export type BacktestCsvMapping = Partial<Record<BacktestCsvColumn, number>>;
@@ -226,8 +227,8 @@ function checkTimeZone(text: string): BacktestCsvTimeZone | undefined {
 
 function checkPriceBasis(text: string): BacktestCsvPriceBasis | undefined {
   if (!text) return;
-  if (text === 'unadjusted' || text === 'forward' || text === 'backward' || text === 'unknown') return text;
-  return issue('price_basis 须为 unadjusted、forward、backward 或 unknown。', 'price_basis must be unadjusted, forward, backward, or unknown.');
+  if (text === 'unadjusted' || text === 'forward' || text === 'backward' || text === 'split_adjusted' || text === 'unknown') return text;
+  return issue('price_basis 须为 unadjusted、forward、backward、split_adjusted 或 unknown。', 'price_basis must be unadjusted, forward, backward, split_adjusted, or unknown.');
 }
 
 export function backtestCsvSamples(file: BacktestCsvFile, options: BacktestCsvOptions = {}) {
@@ -240,7 +241,7 @@ export function backtestCsvSamples(file: BacktestCsvFile, options: BacktestCsvOp
     issue('成交量须映射到独立的 CSV 列。', 'Map volume to a separate CSV column.');
   }
   const field = (row: CsvRow, key: BacktestCsvColumn) => row.values[mapping[key] ?? -1]?.trim() ?? '';
-  const groups = new Map<string, { symbol?: string; period: MarketPeriod; rows: CsvRow[] }>();
+  const groups = new Map<string, { symbol?: string; period: MarketPeriod; dataSource?: string; rows: CsvRow[] }>();
   const issues: BacktestCsvIssue[] = [];
   const invalidSymbols = new Set<string | undefined>();
   const badGroupingRows = new Map<string, { group?: string; first: string; count: number }>();
@@ -261,8 +262,12 @@ export function backtestCsvSamples(file: BacktestCsvFile, options: BacktestCsvOp
       }
       const period = declared ?? interval ?? options.period ?? file.inferredPeriod;
       if (!period) issue('请指定 K 线周期。', 'Select a bar interval.');
-      const key = JSON.stringify([symbol, period]);
-      const group = groups.get(key) ?? { symbol, period, rows: [] };
+      const dataSource = normalize(field(row, 'dataSource')) || undefined;
+      if (dataSource && !/^[a-z][a-z0-9_.-]{0,31}$/.test(dataSource)) {
+        issue('data_source 须为至多 32 字符的来源代码。', 'data_source must be a source identifier of at most 32 characters.');
+      }
+      const key = JSON.stringify([symbol, period, dataSource]);
+      const group = groups.get(key) ?? { symbol, period, dataSource, rows: [] };
       group.rows.push(row);
       groups.set(key, group);
     } catch (error) {
@@ -279,9 +284,9 @@ export function backtestCsvSamples(file: BacktestCsvFile, options: BacktestCsvOp
 
   const samples: BacktestCsvSample[] = [];
   const localTime = createCsvClock();
-  for (const { symbol, period, rows } of groups.values()) {
+  for (const { symbol, period, dataSource, rows } of groups.values()) {
     if (invalidSymbols.has(symbol)) continue;
-    const group = [symbol, period].filter(Boolean).join(' · ');
+    const group = [symbol, period, dataSource].filter(Boolean).join(' · ');
     try {
       const interval = marketPeriodSeconds(period);
       const candles: Candle[] = [];
@@ -361,7 +366,8 @@ export function backtestCsvSamples(file: BacktestCsvFile, options: BacktestCsvOp
         dataset: { name: symbol ?? file.name.replace(/\.csv$/i, '').slice(0, 256), candles, interval,
           hasVolume, pineTimeframe: marketPeriodTimeframe(period), cadenceLabel: marketPeriodLabel(period) },
         provenance: { file_name: file.name, sha256: file.sha256, symbol, period, time_basis: timeBasis,
-          time_zone: timeZone, price_basis: priceBasis, currency, tick_size: tickSize, excluded_rows },
+          time_zone: timeZone, price_basis: priceBasis, currency, tick_size: tickSize, excluded_rows,
+          ...(dataSource ? { data_source: dataSource } : {}) },
       });
     } catch (error) { issues.push({ group, message: errorMessage(error) }); }
   }

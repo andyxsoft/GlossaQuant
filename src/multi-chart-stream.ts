@@ -1,7 +1,7 @@
 import { aggregateMarketPeriod } from './aggregate-market-period';
 import type { Candle } from './data';
 import {
-  isCustomMarketPeriod, listenMarket, marketError, setSecondaryChartSubscriptions, sourceMarketSelection,
+  isCustomMarketPeriod, listenMarket, listenMarketReconnect, marketError, setSecondaryChartSubscriptions, sourceMarketSelection,
   type MarketCandleSubscription, type MarketSelection, type MarketSourceSnapshot, type MarketUpdate,
 } from './market-feed';
 
@@ -170,6 +170,12 @@ export function createMultiChartStream({ onState, onUpdate }: StreamOptions) {
       attaching = false;
     }
   }
+
+  void listenMarketReconnect(() => {
+    if (!sources.size) return;
+    scopeRevision += 1;
+    void reconcile();
+  })?.catch(() => { /* The normal chart reconciliation can recover the subscription. */ });
 
   return {
     setSelections(selections: readonly MarketSelection[]) {

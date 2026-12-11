@@ -21,6 +21,63 @@ const input = (id: string) => find<HTMLInputElement>(id);
 const invoke = <T>(command: string, args: Record<string, unknown> = {}) => desktopBridge!.core.invoke<T>(command, args);
 const report = (id: string, message: string) => { find(id).textContent = message; };
 
+type MarketRegion = 'global' | 'mainland';
+type MarketRegionSettings = { selected: MarketRegion; active: MarketRegion };
+const marketHosts: Record<MarketRegion, string> = {
+  global: 'openapi.longbridge.com',
+  mainland: 'openapi.longbridge.cn',
+};
+
+export function createMarketRegionSettings() {
+  const select = find<HTMLSelectElement>('market-region');
+  const hint = find('market-region-hint');
+  let settings: MarketRegionSettings | undefined;
+  let error = '';
+  let pending = false;
+
+  function paint() {
+    select.disabled = pending || !settings;
+    select.value = settings?.selected ?? 'global';
+    hint.hidden = getLocale() !== 'zh-CN' || settings?.selected !== 'global';
+    let message = '';
+    if (error) {
+      message = t(error);
+    } else if (settings) {
+      const host = marketHosts[settings.active];
+      message = t(settings.selected !== settings.active
+        ? '当前使用 {host}。重启工作台后应用所选域名。'
+        : '当前使用 {host}。', { host });
+    }
+    report('market-region-status', message);
+  }
+
+  async function update(request: () => Promise<MarketRegionSettings>, failure: string) {
+    pending = true;
+    select.disabled = true;
+    try {
+      settings = await request();
+      error = '';
+    } catch {
+      error = failure;
+    } finally {
+      pending = false;
+      paint();
+    }
+  }
+
+  select.addEventListener('change', () => {
+    if (pending || !settings) return;
+    void update(() => invoke('set_market_region', { region: select.value }), '无法保存长桥域名设置，请重试。');
+  });
+  return {
+    paint,
+    async load() {
+      if (!desktopBridge || pending) return;
+      await update(() => invoke('get_market_region'), '无法读取长桥域名设置，请重新打开在线数据接入。');
+    },
+  };
+}
+
 function displayDate(milliseconds: number | undefined, includeTime = true) {
   if (!milliseconds || !Number.isFinite(milliseconds)) return '—';
   return new Intl.DateTimeFormat(getLocale(), {

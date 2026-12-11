@@ -4,7 +4,7 @@ import { backtestBenchmarkMetrics, buildBacktestPerformance, type BacktestPerfor
 import { createBacktestPerformanceView } from './backtest-performance-view';
 import { canFocusBacktestTrade, type BacktestTradeTarget } from './backtest-trade-focus';
 import { createBacktestTradeTable } from './backtest-trade-table';
-import type { Dataset } from './data';
+import { sameStockData, type Dataset } from './data';
 import { getLocale, onLocaleChange, t, translateChrome } from './i18n';
 import { desktop, invokeResearch, marketPeriodLabel, marketPeriodSeconds, marketPeriods, sameMarketSelection, type MarketPeriod, type MarketSelection } from './market-feed';
 import type { PineInputValue, PineResult, StrategyResult } from './pine';
@@ -13,6 +13,7 @@ import { freezeResearchSample, prepareResearchHistory, readPreparedResearchSampl
   researchMarketArgs, researchRangeKey, type ResearchCoverageQuery, type ResearchFreezeSample, type ResearchHistoryPreparation } from './research-coverage';
 import { loadResearchSample, researchCoverageQuery, researchSampleMarket, sampleBounds, sampleDate, type ResearchSample } from './research-sample';
 import type { StoredRun } from './research-workspace';
+import { readStockHistory, stockPriceBasisLabel, stockSourceLabel } from './stock-history';
 import './research-views.css';
 
 type Tab = 'pine' | 'verification' | 'python';
@@ -78,7 +79,7 @@ function sameTradeScope(a?: ResearchTradeFocusScope, b?: ResearchTradeFocusScope
 
 function sameFrozenCandles(a: Dataset, b: Dataset) {
   return a === b || (a.name === b.name && a.interval === b.interval && a.pineTimeframe === b.pineTimeframe
-    && a.marketTradeSessions === b.marketTradeSessions && a.hasVolume === b.hasVolume && a.demo === b.demo
+    && sameStockData(a.stockData, b.stockData) && a.marketTradeSessions === b.marketTradeSessions && a.hasVolume === b.hasVolume && a.demo === b.demo
     && a.priceBasis === b.priceBasis && a.priceBasisAsOf === b.priceBasisAsOf && a.priceBasisSnapshot === b.priceBasisSnapshot
     && a.candles.length === b.candles.length && a.candles.every((bar, index) => {
       const other = b.candles[index];
@@ -319,7 +320,7 @@ export function createResearchViews(
 
   function sampleScope({ chartSource, dataset, market }: ResearchContext) {
     return JSON.stringify([chartSource?.id ?? '', market ? 'market' : dataset.demo ? 'demo' : 'offline',
-      market?.symbol ?? dataset.name, dataset.priceBasis ?? '']);
+      market?.symbol ?? dataset.name, dataset.priceBasis ?? '', dataset.stockData?.source]);
   }
 
   function setSampleScope(owner: ResearchContext) {
@@ -417,6 +418,7 @@ export function createResearchViews(
     archiveParams.hidden = !run;
     if (!run) return;
     const strategy = run.result.strategy;
+    const stock = run.dataset.stockData;
     const py = run.parameters;
     const config = pythonRun(run) ? [
       [t('策略模板'), t(py?.template === 'ema-cross' ? 'EMA 双均线交叉' : 'SMA 双均线交叉')],
@@ -428,6 +430,7 @@ export function createResearchViews(
       [t('撮合规则'), t(strategy.processOrdersOnClose ? '收盘成交' : '下一根开盘成交')],
       ...(strategy.tickSize === undefined ? [] : [[t('模拟最小变动价位'), strategy.tickSize]]),
       ...(run.dataset.priceBasis === 'forward' ? [[t('价格口径'), t('长桥前复权')]] : []),
+      ...(stock ? [[t('行情来源'), stockSourceLabel(stock.source)], [t('价格口径'), stockPriceBasisLabel(stock.priceBasis)]] : []),
       ...config,
     ].filter(([, value]) => value !== undefined).map(([label, value]) => row(String(label), String(value))));
   }
@@ -483,6 +486,7 @@ export function createResearchViews(
     sampleStatus.hidden = Boolean(run) || (!chartSource && (tab !== 'pine' || !hasBars));
     sampleStatus.textContent = [t('图表样本'), chartSource?.label, dataset.demo ? t(dataset.name) : dataset.name,
       t(dataset.cadenceLabel ?? dataset.pineTimeframe ?? ''),
+      dataset.stockData && stockSourceLabel(dataset.stockData.source),
       hasBars ? `${sampleDate(first)} → ${sampleDate(last)} UTC` : t('当前图表暂无已收盘 K 线。'),
       dataset.priceBasis === 'forward' ? t('长桥前复权') : undefined].filter(Boolean).join(' · ');
     verifyButton.disabled = !desktop || Boolean(task) || archivedPython || (!run && (locked || !pine));
@@ -561,6 +565,7 @@ export function createResearchViews(
     if (owner.chartSource?.id !== latest.chartSource?.id || owner.run?.id !== latest.run?.id
       || owner.run?.snapshot_id !== latest.run?.snapshot_id || !sameMarketSelection(owner.market, latest.market)
       || dataset.name !== current.name || dataset.interval !== current.interval || dataset.demo !== current.demo
+      || !sameStockData(dataset.stockData, current.stockData)
       || dataset.pineTimeframe !== current.pineTimeframe || dataset.priceBasis !== current.priceBasis
       || dataset.priceBasisAsOf !== current.priceBasisAsOf || dataset.priceBasisSnapshot !== current.priceBasisSnapshot) {
       throw new Error(t('回测图表已变更，请重新运行。'));
@@ -576,10 +581,7 @@ export function createResearchViews(
 
   async function loadSample({ dataset, market, csvDatasetId }: ResearchContext, inputs: ResearchSample): Promise<ResearchFreezeSample> {
     if (csvDatasetId) {
-      const bounds = sampleBounds(inputs);
-      const { dataset: selected } = await invokeResearch<{ dataset: Dataset }>('read_csv_dataset', { dataset_id: csvDatasetId, ...bounds });
-      if (selected.candles.length < 2) throw new Error(t('样本至少需要两根已收盘 K 线。'));
-      return { dataset: selected, ...bounds, csvDatasetId };
+      return (await readStockHistory({ source: 'csv', datasetId: csvDatasetId, ...inputs })).sample;
     }
     if (dataset.priceBasis === 'forward') {
       if (!market || market.symbol !== dataset.name || marketPeriodSeconds(market.period) !== dataset.interval

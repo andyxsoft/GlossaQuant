@@ -57,18 +57,21 @@ export function chartExportCandles(
 }
 
 export function chartExportCsv(dataset: Dataset, candles: readonly ExportCandle[]) {
+  const stock = dataset.stockData;
   const fields = [
     'time', 'open', 'high', 'low', 'close', ...(dataset.hasVolume ? ['volume'] : []),
     'symbol', 'timeframe', 'interval_seconds', 'data_source', 'market_trade_sessions', 'trade_session', 'time_basis', 'bar_status',
-    ...(dataset.priceBasis === 'forward' ? ['price_basis', 'price_basis_as_of_utc'] : []),
+    ...(dataset.priceBasis === 'forward' ? ['price_basis', 'price_basis_as_of_utc'] : stock ? ['price_basis', 'currency'] : []),
   ];
-  const dataSource = dataset.demo ? 'demo' : dataset.marketTradeSessions || dataset.priceBasis === 'forward' ? 'longbridge' : 'chart';
-  const timeBasis = dataSource === 'longbridge'
+  const dataSource = stock?.source ?? dataset.source ?? (dataset.demo ? 'demo'
+    : dataset.marketTradeSessions || dataset.priceBasis === 'forward' ? 'longbridge' : 'chart');
+  const timeBasis = stock ? 'trading_date' : dataSource === 'longbridge'
     ? (dataset.interval >= 86400 ? 'exchange_trading_date_utc' : 'provider_utc') : 'chart_utc';
   const interval = timeframe(dataset);
   const asOf = typeof dataset.priceBasisAsOf === 'number' ? new Date(dataset.priceBasisAsOf) : undefined;
   const basis = dataset.priceBasis === 'forward'
-    ? ['forward', asOf && Number.isFinite(asOf.getTime()) ? asOf.toISOString() : ''] : [];
+    ? ['forward', asOf && Number.isFinite(asOf.getTime()) ? asOf.toISOString() : '']
+    : stock ? [stock.priceBasis === 'splitAdjusted' ? 'split_adjusted' : 'unadjusted', stock.currency] : [];
   const data = candles.map(({ candle, confirmed }) => [
     new Date(candle.time * 1000).toISOString(), candle.open, candle.high, candle.low, candle.close,
     ...(dataset.hasVolume ? [candle.volume] : []), dataset.name, interval, dataset.interval,

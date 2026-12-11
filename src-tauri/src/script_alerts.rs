@@ -51,10 +51,15 @@ pub(crate) fn get_script_alert_monitor_status(state: State<'_, ScriptAlertMonito
 const RULE_COLUMNS: &str = "id, definition, revision, paused, needs_baseline, created_at,
     updated_at, history_from, last_bar_time, last_triggered_at, draft_origin";
 const EVENT_COLUMNS: &str = "id, rule_id, market, script_name, condition, bar_time,
-    value, fills, triggered_at, messages, draft_origin";
+    value, fills, triggered_at, messages, draft_origin, realtime";
 const DRAFT_ORIGIN_INDEX: &str = "CREATE UNIQUE INDEX IF NOT EXISTS script_alert_rule_draft_run
     ON script_alert_rule (json_extract(draft_origin, '$.runId')) WHERE draft_origin IS NOT NULL";
-const COLUMN_MIGRATIONS: [(&str, &str, &str); 3] = [
+const COLUMN_MIGRATIONS: [(&str, &str, &str); 4] = [
+    (
+        "script_alert_event",
+        "realtime",
+        "ALTER TABLE script_alert_event ADD COLUMN realtime INTEGER NOT NULL DEFAULT 0",
+    ),
     (
         "script_alert_event",
         "messages",
@@ -123,6 +128,7 @@ impl DraftObservationCandidate {
                     action: FillAction::Any,
                 },
                 frequency: AlertFrequency::Repeating,
+                realtime: false,
                 expires_at: None,
             },
             self.origin,
@@ -227,6 +233,8 @@ pub struct ScriptAlertInput {
     inputs: BTreeMap<String, Value>,
     condition: ScriptAlertCondition,
     frequency: AlertFrequency,
+    #[serde(default)]
+    realtime: bool,
     expires_at: Option<i64>,
 }
 
@@ -245,6 +253,13 @@ fn valid_timespec(timestamp: i64) -> bool {
 impl ScriptAlertInput {
     fn validate(mut self, now: i64) -> Result<Self, String> {
         self.market = self.market.validate()?;
+        if self.realtime
+            && (!crate::market::script_alerts::supports_realtime(&self.market.period)
+                || matches!(&self.condition, ScriptAlertCondition::Fills { .. }
+                    | ScriptAlertCondition::AlertCalls { include_fills: true }))
+        {
+            return Err("盘中实时提醒需要长桥分钟或小时周期，并使用指标数值或 Pine 信号。".into());
+        }
         if !label(&self.script_name)
             || self.source.trim().is_empty()
             || !bounded_text(&self.source, MAX_SOURCE)
@@ -373,6 +388,7 @@ pub struct ScriptAlertEvent {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     fills: Vec<String>,
     triggered_at: i64,
+    realtime: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     messages: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -393,6 +409,7 @@ impl ScriptAlertEvent {
             triggered_at: row.get(8)?,
             messages: read_json(row, 9)?,
             draft_origin: read_optional_json(row, 10)?,
+            realtime: row.get(11)?,
         })
     }
 
@@ -555,6 +572,7 @@ impl ScriptAlertStore {
                  triggered_at INTEGER NOT NULL,
                  messages TEXT NOT NULL DEFAULT '[]',
                  draft_origin TEXT,
+                 realtime INTEGER NOT NULL DEFAULT 0,
                  UNIQUE (rule_id, bar_time)
              );",
         )
@@ -738,7 +756,7 @@ impl ScriptAlertStore {
         let rule = record.rule;
         if rule.revision != revision
             || rule.status != ScriptAlertStatus::Active
-            || rule.history_from.is_some_and(|prior| prior != history_from)
+            || (!rule.input.realtime && rule.history_from.is_some_and(|prior| prior != history_from))
             || observations.is_empty()
         {
             return Ok(ScriptAlertCommit {
@@ -775,7 +793,9 @@ impl ScriptAlertStore {
             cursor = cursor.max(newest);
         } else {
             for (bar_time, observation) in observations {
-                if cursor.is_some_and(|previous| bar_time <= previous) {
+                if cursor.is_some_and(|previous| {
+                    bar_time < previous || (bar_time == previous && !rule.input.realtime)
+                }) {
                     continue;
                 }
                 cursor = Some(bar_time);
@@ -792,9 +812,9 @@ impl ScriptAlertStore {
             }
         }
         tx.execute(
-            "UPDATE script_alert_rule SET history_from = COALESCE(history_from, ?1), last_bar_time = ?2,
+            "UPDATE script_alert_rule SET history_from = CASE WHEN ?5 THEN ?1 ELSE COALESCE(history_from, ?1) END, last_bar_time = ?2,
                 needs_baseline = 0, last_triggered_at = ?3 WHERE id = ?4",
-            params![history_from, cursor, last_triggered_at, id],
+            params![history_from, cursor, last_triggered_at, id, rule.input.realtime],
         ).map_err(store_error)?;
         let record = Self::get(&tx, id, now)?.ok_or("该脚本提醒已不存在")?;
         tx.commit().map_err(store_error)?;
@@ -812,12 +832,13 @@ fn insert_event(
     now: i64,
 ) -> Result<Option<ScriptAlertEvent>, String> {
     let changed = tx.execute(
-        "INSERT INTO script_alert_event (rule_id, market, script_name, condition, bar_time, value, fills, triggered_at, messages, draft_origin)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(rule_id, bar_time) DO NOTHING",
+        "INSERT INTO script_alert_event (rule_id, market, script_name, condition, bar_time, value, fills, triggered_at, messages, draft_origin, realtime)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT(rule_id, bar_time) DO NOTHING",
         params![
             rule.id, json_text(&rule.input.market)?, rule.input.script_name, json_text(&rule.input.condition)?,
             observation.bar_time, observation.value, json_text(&observation.fills)?, now,
-            json_text(&observation.messages)?, rule.draft_origin.as_ref().map(json_text).transpose()?
+            json_text(&observation.messages)?, rule.draft_origin.as_ref().map(json_text).transpose()?,
+            rule.input.realtime,
         ],
     ).map_err(store_error)?;
     Ok((changed != 0).then(|| ScriptAlertEvent {
@@ -830,6 +851,7 @@ fn insert_event(
         value: observation.value,
         fills: observation.fills,
         triggered_at: now,
+        realtime: rule.input.realtime,
         messages: observation.messages,
         draft_origin: rule.draft_origin.clone(),
     }))
@@ -857,7 +879,9 @@ pub async fn create_script_alert(
     app: AppHandle,
     input: ScriptAlertInput,
 ) -> Result<ScriptAlertRule, String> {
-    with_store(app, move |store, now| store.create(input, now)).await
+    let rule = with_store(app.clone(), move |store, now| store.create(input, now)).await?;
+    let _ = app.emit("script-alert-configuration-changed", ());
+    Ok(rule)
 }
 
 #[tauri::command]
@@ -879,10 +903,12 @@ pub async fn create_draft_observation(
     let candidate: DraftObservationCandidate =
         serde_json::from_value(candidate).map_err(|_| DRAFT_INTEGRITY_ERROR)?;
     let (input, origin) = candidate.into_observation(&confirmed)?;
-    with_store(app, move |store, now| {
+    let rule = with_store(app.clone(), move |store, now| {
         store.create_with_origin(input, Some(origin), now)
     })
-    .await
+    .await?;
+    let _ = app.emit("script-alert-configuration-changed", ());
+    Ok(rule)
 }
 
 #[tauri::command]
@@ -891,12 +917,16 @@ pub async fn set_script_alert_paused(
     id: i64,
     paused: bool,
 ) -> Result<ScriptAlertRule, String> {
-    with_store(app, move |store, now| store.set_paused(id, paused, now)).await
+    let rule = with_store(app.clone(), move |store, now| store.set_paused(id, paused, now)).await?;
+    let _ = app.emit("script-alert-configuration-changed", ());
+    Ok(rule)
 }
 
 #[tauri::command]
 pub async fn delete_script_alert(app: AppHandle, id: i64) -> Result<(), String> {
-    with_store(app, move |store, _| store.delete(id)).await
+    with_store(app.clone(), move |store, _| store.delete(id)).await?;
+    let _ = app.emit("script-alert-configuration-changed", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -958,6 +988,7 @@ mod tests {
                 threshold: -8.0,
             },
             frequency,
+            realtime: false,
             expires_at: None,
         }
     }
@@ -970,6 +1001,30 @@ mod tests {
             fills: Vec::new(),
             messages: Vec::new(),
         }
+    }
+
+    #[test]
+    fn realtime_alert_can_trigger_within_its_baseline_bar_but_only_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = ScriptAlertStore::open(&directory.path().join("alerts.sqlite3")).unwrap();
+        let mut definition = input(AlertFrequency::Repeating);
+        definition.realtime = true;
+        definition.market.period = "5m".into();
+        let rule = store.create(definition, 100).unwrap();
+
+        let baseline = store.commit(rule.id, rule.revision, true, 30, vec![observation(95, true)], 100).unwrap();
+        assert!(baseline.events.is_empty());
+        let triggered = store.commit(rule.id, rule.revision, false, 30, vec![observation(95, true)], 101).unwrap();
+        assert!(triggered.events[0].realtime);
+        let duplicate = store.commit(rule.id, rule.revision, false, 30, vec![observation(95, true)], 102).unwrap();
+        assert!(duplicate.events.is_empty());
+        let stale = store.commit(rule.id, rule.revision, false, 30, vec![observation(90, true)], 102).unwrap();
+        assert!(stale.events.is_empty());
+
+        store.set_paused(rule.id, true, 103).unwrap();
+        let paused = store.commit(rule.id, rule.revision, false, 30, vec![observation(100, true)], 104).unwrap();
+        assert!(paused.events.is_empty());
+        assert_eq!(store.snapshot(104).unwrap().events.len(), 1);
     }
 
     #[test]
@@ -1006,7 +1061,9 @@ mod tests {
                 "DROP INDEX script_alert_rule_draft_run;
                  ALTER TABLE script_alert_rule DROP COLUMN draft_origin;
                  ALTER TABLE script_alert_event DROP COLUMN draft_origin;
-                 ALTER TABLE script_alert_event DROP COLUMN messages;",
+                 ALTER TABLE script_alert_event DROP COLUMN messages;
+                 ALTER TABLE script_alert_event DROP COLUMN realtime;
+                 UPDATE script_alert_rule SET definition = json_remove(definition, '$.realtime');",
             )
             .unwrap();
         for (table, column, _) in COLUMN_MIGRATIONS {

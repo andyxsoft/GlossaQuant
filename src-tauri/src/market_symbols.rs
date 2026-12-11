@@ -280,7 +280,7 @@ impl SearchEntry {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MarketQuote {
     pub(crate) symbol: String,
@@ -298,7 +298,7 @@ pub struct MarketQuote {
     sessions: Vec<MarketSessionQuote>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum QuoteSession {
     Pre,
@@ -306,7 +306,7 @@ enum QuoteSession {
     Overnight,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MarketSessionQuote {
     session: QuoteSession,
@@ -924,8 +924,65 @@ pub async fn read_market_quotes(
     if symbols.is_empty() {
         return Ok(Vec::new());
     }
-    let (quotes, _) = quote_context(&app, &state).await?;
-    request_market_quotes(&quotes, symbols).await
+    let (quotes, snapshots) = {
+        let guard = super::market_session(&app, &state).await?;
+        let session = guard.as_ref().expect("market session initialized");
+        (session.quotes.clone(), session.quote_snapshots.clone())
+    };
+    snapshots.read(&quotes, symbols).await
+}
+
+type QuoteResult = Result<Option<MarketQuote>, String>;
+
+#[derive(Default)]
+pub(super) struct QuoteSnapshots {
+    values: tokio::sync::Mutex<HashMap<String, (std::time::Instant, QuoteResult)>>,
+}
+
+impl QuoteSnapshots {
+    async fn read(
+        &self,
+        quotes: &QuoteContext,
+        symbols: HashSet<String>,
+    ) -> Result<Vec<MarketQuote>, String> {
+        let mut values = self.values.lock().await;
+        values.retain(|_, (at, result)| {
+            let max_age = if result.is_ok() {
+                Duration::from_secs(3)
+            } else {
+                Duration::from_millis(300)
+            };
+            at.elapsed() < max_age
+        });
+        let missing: HashSet<_> = symbols
+            .iter()
+            .filter(|symbol| !values.contains_key(*symbol))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            let quotes = request_market_quotes(quotes, missing.clone()).await;
+            let now = std::time::Instant::now();
+            match quotes {
+                Ok(quotes) => {
+                    for symbol in missing {
+                        values.insert(symbol, (now, Ok(None)));
+                    }
+                    for quote in quotes {
+                        values.insert(quote.symbol.clone(), (now, Ok(Some(quote))));
+                    }
+                }
+                Err(error) => {
+                    for symbol in missing {
+                        values.insert(symbol, (now, Err(error.clone())));
+                    }
+                }
+            }
+        }
+        symbols
+            .iter()
+            .filter_map(|symbol| values.get(symbol)?.1.clone().transpose())
+            .collect()
+    }
 }
 
 pub(crate) async fn request_market_quotes(

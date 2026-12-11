@@ -182,6 +182,10 @@ def run(request):
 
     template, fast, slow, quantity, capital, commission = read_parameters(request.get("parameters"))
     times, columns, currency = read_bars(request.get("dataset"))
+    warmup_bars = request.get("warmupBars", 0)
+    if type(warmup_bars) is not int or not 0 <= warmup_bars <= len(times) - 2:
+        raise RunInputError("预热根数无效。")
+    score_start = times[warmup_bars]
 
     class MovingAverageCross(Strategy):
         def __init__(self):
@@ -198,7 +202,7 @@ def run(request):
                 return
             delta = fast_average - slow_average
             previous, self.previous = self.previous, delta
-            if previous is None:
+            if previous is None or unix_seconds(timestamp) < score_start:
                 return
 
             position = broker.get_position(ASSET)

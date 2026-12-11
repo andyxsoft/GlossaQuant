@@ -224,7 +224,7 @@ async fn status_client(app: &AppHandle, state: &MarketState) -> Option<HttpClien
     if existing.is_some() {
         return existing;
     }
-    cached_config(&data_directory(app).ok()?)
+    cached_config(&data_directory(app).ok()?, state.region)
         .await
         .ok()?
         .screener_http
@@ -418,7 +418,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "uses the locally authorized Longbridge SDK HTTP client"]
     async fn live_exchange_statuses_using_cached_authorization() {
-        let Some(http) = cached_config(&std::env::temp_dir())
+        let Some(http) = cached_config(&std::env::temp_dir(), Default::default())
             .await
             .ok()
             .and_then(|config| config.screener_http)

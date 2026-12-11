@@ -25,7 +25,7 @@ type NativeAppearance = { __TAURI__?: { window?: { getCurrentWindow: () => {
   setTheme: (mode: Exclude<Appearance, 'system'> | null) => Promise<void>;
 } } } };
 
-let preference: Appearance = 'light';
+let preference: Appearance = 'dark';
 let systemDark: MediaQueryList | undefined;
 let palette: ChartPalette;
 const listeners = new Set<(colors: ChartPalette) => void>();

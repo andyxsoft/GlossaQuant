@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { Console } from 'node:console';
 import process from 'node:process';
 import { maxBars, type Candle, type Dataset } from '../src/data';
-import { executePine, requirePineStrategy } from '../src/pine-engine';
+import { executePine, inspectPineStrategy, requirePineStrategy } from '../src/pine-engine';
 import { parsePineTradeProperties } from '../src/pine-trade-properties';
 import type { PineInputValue, PineRequest } from '../src/pine';
 
@@ -70,7 +70,7 @@ function parseInputs(value: unknown): PineRequest['inputs'] {
   }));
 }
 
-async function readRequest(): Promise<PineRequest> {
+async function readPayload(): Promise<Record<string, unknown> & { source: string }> {
   let input = '';
   let bytes = 0;
   process.stdin.setEncoding('utf8');
@@ -86,19 +86,30 @@ async function readRequest(): Promise<PineRequest> {
     throw new Error('回测请求必须是一份有效的 JSON');
   }
   if (!isRecord(value) || typeof value.source !== 'string') throw new Error('缺少 Pine 策略源码');
+  return { ...value, source: value.source };
+}
+
+function parseRequest(value: Record<string, unknown> & { source: string }): PineRequest {
   if (value.scriptAlert !== true) requirePineStrategy(value.source);
-  const { tickSize } = value;
+  const { tickSize, warmupBars } = value;
+  const dataset = parseDataset(value.dataset);
+  if (warmupBars !== undefined && (typeof warmupBars !== 'number' || !Number.isSafeInteger(warmupBars)
+    || warmupBars < 0 || warmupBars > dataset.candles.length - 2)) throw new Error('预热根数无效。');
   if (tickSize !== undefined && (!isFiniteNumber(tickSize) || tickSize <= 0)) throw new Error('模拟最小变动价位须为正数。');
-  return { source: value.source, dataset: parseDataset(value.dataset), inputs: parseInputs(value.inputs), tickSize,
-    confirmedBars: value.scriptAlert === true ? true : undefined,
+  return { source: value.source, dataset, inputs: parseInputs(value.inputs), tickSize, warmupBars,
+    confirmedBars: value.scriptAlert === true && value.realtimeAlert !== true,
+    realtimeAlert: value.scriptAlert === true && value.realtimeAlert === true,
     tradeProperties: parsePineTradeProperties(value.tradeProperties) };
 }
 
 async function main() {
   let output: string;
   try {
-    const result = await executePine(await readRequest());
-    output = JSON.stringify({ result });
+    const value = await readPayload();
+    const response = value.inspect === true
+      ? { inspection: inspectPineStrategy(value.source) }
+      : { result: await executePine(parseRequest(value)) };
+    output = JSON.stringify(response);
     if (Buffer.byteLength(output) > maxResponseBytes) throw new Error('回测输出超过 32 MiB，请缩短样本区间');
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 520);

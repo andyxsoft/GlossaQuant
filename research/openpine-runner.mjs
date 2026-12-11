@@ -10,6 +10,7 @@ const commissionTypes = {
   'commission.cash_per_order': 'cash_per_order',
   'commission.cash_per_contract': 'cash_per_contract',
 };
+const quantityTypes = { fixed: 'strategy.fixed', cash: 'strategy.cash', percent_of_equity: 'strategy.percent_of_equity' };
 
 function reject(message) { throw new Error(message); }
 
@@ -139,6 +140,10 @@ function verifySettings(source, reference, metadata) {
   if (metadata.currency && metadata.currency !== reference.currency) {
     reject('两套引擎的账户币种不一致。');
   }
+  if (reference.overrides?.default_qty_type !== undefined && metadata.default_qty_type !== quantityTypes[reference.overrides.default_qty_type]
+    || reference.overrides?.default_qty_value !== undefined && metadata.default_qty_value !== reference.overrides.default_qty_value) {
+    reject('独立引擎没有应用本次覆盖的下单设置。');
+  }
 }
 
 function validateSlippage(dataset, reference, metadata) {
@@ -248,12 +253,25 @@ async function run(request, modulePath) {
   const compiled = session.compile(source);
   const issue = compiled.errors?.find(({ severity }) => severity === 'error');
   if (issue || !compiled.meta) reject(`OpenPineScript 无法编译该源码。${issue ? ` ${issue.message.slice(0, 260)}` : ''}`);
-  verifySettings(source, reference, compiled.meta);
-  validateSlippage(dataset, reference, compiled.meta);
+  if (!commonOrders(executableSyntax(source))) reject('该策略的委托类型不在独立复核范围内。');
   session.setInputs(checkedInputs(inputs, compiled.inputs));
+  if (reference.overrides) {
+    const properties = { ...reference.overrides };
+    if (properties.commission_type) {
+      properties.commission_type = Object.keys(commissionTypes).find(key => commissionTypes[key] === properties.commission_type);
+    }
+    if (properties.default_qty_type) properties.default_qty_type = quantityTypes[properties.default_qty_type];
+    if (Object.keys(properties).some(key => !compiled.properties.some(property => property.key === key))) {
+      reject('独立引擎不支持本次覆盖的交易设置。');
+    }
+    session.setProperties(properties);
+  }
   const frozenBars = dataset.candles.map(({ time, open, high, low, close, volume }) =>
     ({ time: time * 1000, open, high, low, close, volume }));
-  return normalizeResult(session.runHistory(frozenBars), dataset, reference, inputs);
+  const result = session.runHistory(frozenBars);
+  verifySettings(source, reference, result.meta);
+  validateSlippage(dataset, reference, result.meta);
+  return normalizeResult(result, dataset, reference, inputs);
 }
 
 try {

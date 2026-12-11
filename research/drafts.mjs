@@ -3,7 +3,7 @@ import { closeSync, lstatSync, mkdirSync, openSync, realpathSync } from 'node:fs
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const schemaVersion = 2;
+const schemaVersion = 3;
 const applicationId = 0x51445246;
 const maxParametersBytes = 8 * 1024 * 1024;
 const maxSourceLength = 160_000;
@@ -12,6 +12,7 @@ const draftId = new RegExp(`^draft_${idTail}$`);
 const runId = new RegExp(`^run_${idTail}$`);
 const snapshotId = new RegExp(`^snap_${idTail}$`);
 const summaryColumns = 'd.draft_id, r.revision, d.base_run_id, d.base_snapshot_id, r.name, r.created_at, r.source_hash';
+const executionColumn = "execution TEXT CHECK(execution IS NULL OR (json_valid(execution) AND json_type(execution) = 'object'))";
 const schema = `
   CREATE TABLE strategy_draft (
     draft_id TEXT PRIMARY KEY,
@@ -33,6 +34,7 @@ const schema = `
       AND json_valid(parameters) AND json_type(parameters) = 'object'),
     created_at TEXT NOT NULL CHECK(length(created_at) = 24),
     source_hash TEXT NOT NULL CHECK(length(source_hash) = 64 AND source_hash NOT GLOB '*[^0-9a-f]*'),
+    ${executionColumn},
     PRIMARY KEY (draft_id, revision)
   ) STRICT, WITHOUT ROWID;
   CREATE TRIGGER draft_base_immutable
@@ -135,7 +137,7 @@ function storageIdentity(db) {
     `SELECT application_id, user_version, EXISTS(SELECT 1 FROM sqlite_schema) AS populated
      FROM pragma_application_id(), pragma_user_version()`,
   ).get();
-  if (application_id === applicationId && (user_version === 1 || user_version === schemaVersion)) return user_version;
+  if (application_id === applicationId && (user_version >= 1 && user_version <= schemaVersion)) return user_version;
   if (application_id === 0 && user_version === 0 && !populated) return 0;
   throw new DraftError('strategyDraftStorageUnavailable');
 }
@@ -143,7 +145,8 @@ function storageIdentity(db) {
 function migrateLegacyDatabase(db) {
   // Foreign keys must be disabled before the transaction because both tables reference each other.
   db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;');
-  if (storageIdentity(db) === 1) {
+  const version = storageIdentity(db);
+  if (version === 1) {
     db.exec(`
       DROP TRIGGER draft_base_immutable;
       DROP TRIGGER draft_revision_no_update;
@@ -152,12 +155,15 @@ function migrateLegacyDatabase(db) {
       ALTER TABLE strategy_draft_revision RENAME TO strategy_draft_revision_v1;
       ${schema}
       INSERT INTO strategy_draft SELECT * FROM strategy_draft_v1;
-      INSERT INTO strategy_draft_revision SELECT * FROM strategy_draft_revision_v1;
+      INSERT INTO strategy_draft_revision (draft_id, revision, name, source, parameters, created_at, source_hash)
+        SELECT draft_id, revision, name, source, parameters, created_at, source_hash FROM strategy_draft_revision_v1;
       DROP TABLE strategy_draft_revision_v1;
       DROP TABLE strategy_draft_v1;
       PRAGMA user_version = ${schemaVersion};
     `);
     if (db.prepare('PRAGMA foreign_key_check').get()) throw new DraftError('strategyDraftStorageUnavailable');
+  } else if (version === 2) {
+    db.exec(`ALTER TABLE strategy_draft_revision ADD COLUMN ${executionColumn}; PRAGMA user_version = ${schemaVersion};`);
   }
   db.exec('COMMIT; PRAGMA foreign_keys = ON;');
 }
@@ -171,15 +177,16 @@ function usingDatabase(dataDir, mode, missing, work) {
     db = new DatabaseSync(path, { readOnly: !write, timeout: 5000 });
     if (write) {
       db.exec('PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;');
-      if (storageIdentity(db) === 1) migrateLegacyDatabase(db);
+      const version = storageIdentity(db);
+      if (version && version < schemaVersion) migrateLegacyDatabase(db);
     }
     db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
     let initialized = storageIdentity(db);
     if (mode === 'create' && !initialized) {
       db.exec(`${schema} PRAGMA application_id = ${applicationId}; PRAGMA user_version = ${schemaVersion};`);
-      initialized = true;
+      initialized = schemaVersion;
     }
-    const result = initialized ? work(db) : missing();
+    const result = initialized ? work(db, initialized) : missing();
     db.exec('COMMIT');
     return result;
   } catch (error) {
@@ -198,9 +205,10 @@ function notFound() {
   throw new DraftError('strategyDraftNotFound');
 }
 
-function selectDraft(db, id, revision = null) {
+function selectDraft(db, id, revision = null, version = schemaVersion) {
   const row = db.prepare(
-    `SELECT ${summaryColumns}, r.source, r.parameters FROM strategy_draft d
+    `SELECT ${summaryColumns}, r.source, r.parameters, ${version >= 3 ? 'r.execution' : 'NULL AS execution'}
+     FROM strategy_draft d
      JOIN strategy_draft_revision r
        ON r.draft_id = d.draft_id AND r.revision = COALESCE(?, d.current_revision)
      WHERE d.draft_id = ?`,
@@ -212,23 +220,23 @@ function selectDraft(db, id, revision = null) {
   return notFound();
 }
 
-function revisionRecord(row) {
-  return { ...row, parameters: JSON.parse(row.parameters) };
+function revisionRecord({ execution, ...row }) {
+  return { ...row, parameters: JSON.parse(row.parameters), ...(execution && { execution: JSON.parse(execution) }) };
 }
 
-function insertRevision(db, id, revision, name, source, parameters, createdAt) {
+function insertRevision(db, id, revision, name, source, parameters, execution, createdAt) {
   const hash = createHash('sha256').update(source).digest('hex');
   db.prepare(
     `INSERT INTO strategy_draft_revision
-       (draft_id, revision, name, source, parameters, created_at, source_hash) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, revision, name, source, parameters, createdAt, hash);
+       (draft_id, revision, name, source, parameters, execution, created_at, source_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, revision, name, source, parameters, execution, createdAt, hash);
 }
 
 export function createDraftStore(dataDir) {
   if (typeof dataDir !== 'string' || !isAbsolute(dataDir)) {
     throw new DraftError('strategyDraftStorageUnavailable');
   }
-  function create({ name, source, parameters = {} }, baseRun = null, baseSnapshot = null) {
+  function create({ name, source, parameters = {}, execution }, baseRun = null, baseSnapshot = null) {
     const title = checkedName(name);
     const script = checkedSource(source);
     const encoded = encodedParameters(parameters);
@@ -239,7 +247,7 @@ export function createDraftStore(dataDir) {
         `INSERT INTO strategy_draft (draft_id, base_run_id, base_snapshot_id, current_revision)
          VALUES (?, ?, ?, 1)`,
       ).run(id, baseRun, baseSnapshot);
-      insertRevision(db, id, 1, title, script, encoded, created.toISOString());
+      insertRevision(db, id, 1, title, script, encoded, execution ? JSON.stringify(execution) : null, created.toISOString());
       return revisionRecord(selectDraft(db, id));
     });
   }
@@ -249,13 +257,13 @@ export function createDraftStore(dataDir) {
       return create(payload);
     },
 
-    fork({ base_run_id, base_snapshot_id, name, source, parameters }) {
+    fork({ base_run_id, base_snapshot_id, name, source, parameters, execution }) {
       validateId(base_run_id, runId);
       validateId(base_snapshot_id, snapshotId);
-      return create({ name, source, parameters }, base_run_id, base_snapshot_id);
+      return create({ name, source, parameters, execution }, base_run_id, base_snapshot_id);
     },
 
-    update({ draft_id, expected_revision, name, source, parameters }) {
+    update({ draft_id, expected_revision, name, source, parameters, execution }) {
       validateId(draft_id, draftId);
       validateRevision(expected_revision);
       const title = name === undefined ? undefined : checkedName(name);
@@ -267,12 +275,14 @@ export function createDraftStore(dataDir) {
         const nextName = title ?? head.name;
         const nextSource = script ?? head.source;
         const nextParameters = encoded ?? head.parameters;
-        if (nextName === head.name && nextSource === head.source && nextParameters === head.parameters) {
+        const nextExecution = execution === undefined ? head.execution : execution ? JSON.stringify(execution) : null;
+        if (nextName === head.name && nextSource === head.source && nextParameters === head.parameters
+          && nextExecution === head.execution) {
           return revisionRecord(head);
         }
         const revision = head.revision + 1;
         validateRevision(revision);
-        insertRevision(db, draft_id, revision, nextName, nextSource, nextParameters, new Date().toISOString());
+        insertRevision(db, draft_id, revision, nextName, nextSource, nextParameters, nextExecution, new Date().toISOString());
         const changed = db.prepare(
           `UPDATE strategy_draft SET current_revision = ? WHERE draft_id = ? AND current_revision = ?`,
         ).run(revision, draft_id, expected_revision);
@@ -284,7 +294,7 @@ export function createDraftStore(dataDir) {
     get({ draft_id, revision }) {
       validateId(draft_id, draftId);
       if (revision !== undefined) validateRevision(revision);
-      return usingDatabase(dataDir, 'read', notFound, (db) => revisionRecord(selectDraft(db, draft_id, revision)));
+      return usingDatabase(dataDir, 'read', notFound, (db, version) => revisionRecord(selectDraft(db, draft_id, revision, version)));
     },
 
     list(payload = {}) {

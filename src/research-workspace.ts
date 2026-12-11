@@ -1,15 +1,12 @@
 import type { Dataset } from './data';
+import type { ResearchEvaluation } from './backtest-performance';
 import { getLocale, t, type Locale } from './i18n';
 import { desktop, desktopBridge, invokeResearch } from './market-feed';
 import type { PineInputValue, PineResult, StrategyResult } from './pine';
 import { freezeResearchSample, type ResearchCoverage, type ResearchFreezeSample } from './research-coverage';
+import { createHistoryFilters, historyRunMetadata, type HistoryRun } from './research-history';
 
-interface RunSummary {
-  id: string;
-  name: string;
-  created_at: string;
-  engine: string;
-  snapshot_id: string;
+interface RunSummary extends HistoryRun {
   draft_id?: string;
   draft_revision?: number;
   base_run_id?: string;
@@ -20,6 +17,7 @@ export interface StoredRun extends RunSummary {
   result: PineResult & { strategy: StrategyResult };
   parameters?: Record<string, PineInputValue>;
   coverage?: ResearchCoverage;
+  evaluation?: ResearchEvaluation;
   strategy_kind?: 'pine' | 'python';
 }
 
@@ -46,13 +44,6 @@ function failureMessage(error: unknown): string {
   return '无法访问本机回测存档。';
 }
 
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString(getLocale(), {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-  }) : '';
-}
-
 export function createResearchWorkspace(
   request: () => Promise<RunRequest | undefined>,
   showRun: (run: StoredRun) => void,
@@ -69,6 +60,10 @@ export function createResearchWorkspace(
   const load = find<HTMLButtonElement>('load-research-run');
   const close = find<HTMLButtonElement>('close-research-runs');
   const recent = find<HTMLUListElement>('recent-research-runs');
+  const prev = find<HTMLButtonElement>('research-history-prev');
+  const next = find<HTMLButtonElement>('research-history-next');
+  let historyOffset = 0;
+  const filters = createHistoryFilters(find('recent-research-title'), () => { historyOffset = 0; void refreshRecent(); });
   const status = find('research-runs-status');
   const saveStatus = find('research-save-status');
   const context = find('stored-run-context');
@@ -118,11 +113,16 @@ export function createResearchWorkspace(
 
   async function refreshRecent() {
     const version = ++listing;
+    prev.disabled = next.disabled = true;
     recentMessage('正在读取…');
     try {
-      const { runs } = await invokeResearch<{ runs: RunSummary[] }>('list_runs', { limit: 8 });
+      const criteria = filters.args();
+      const { runs, total } = await invokeResearch<{ runs: RunSummary[]; total: number }>(
+        'list_runs', { limit: 12, offset: historyOffset, ...criteria });
       if (listing !== version || !dialog.open) return;
-      if (!runs.length) return recentMessage('还没有已保存的回测。');
+      prev.disabled = historyOffset === 0;
+      next.disabled = historyOffset + 12 >= total;
+      if (!runs.length) return recentMessage(Object.keys(criteria).length ? '没有符合条件的回测。' : '还没有已保存的回测。');
       recent.replaceChildren(...runs.map((run) => {
         const item = document.createElement('li');
         const action = document.createElement('button');
@@ -132,7 +132,7 @@ export function createResearchWorkspace(
         action.className = 'button';
         action.disabled = lookingUp;
         name.textContent = run.name;
-        meta.textContent = [run.id, formatDate(run.created_at)].filter(Boolean).join(' · ');
+        meta.textContent = historyRunMetadata(run);
         action.append(name, meta);
         action.addEventListener('click', () => { input.value = run.id; void openRun(run.id); });
         item.append(action);
@@ -217,12 +217,15 @@ export function createResearchWorkspace(
     entry.hidden = false;
     entry.addEventListener('click', () => {
       input.value = '';
+      historyOffset = 0;
       status.textContent = '';
       dialog.showModal();
       input.focus();
       void refreshRecent();
     });
     close.addEventListener('click', () => dialog.close());
+    prev.addEventListener('click', () => { historyOffset = Math.max(0, historyOffset - 12); void refreshRecent(); });
+    next.addEventListener('click', () => { historyOffset += 12; void refreshRecent(); });
     dialog.addEventListener('cancel', (event) => { if (lookingUp) event.preventDefault(); });
     find('research-runs-form').addEventListener('submit', (event) => { event.preventDefault(); void openRun(input.value.trim()); });
     save.addEventListener('click', () => void freezeAndRun());

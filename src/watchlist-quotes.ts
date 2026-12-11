@@ -1,5 +1,5 @@
 import {
-  listenMarketQuotes, listenMarketQuoteSubscription, readMarketQuotes, setMarketQuoteSymbols,
+  listenMarketReconnect, listenMarketQuotes, listenMarketQuoteSubscription, readMarketQuotes, setMarketQuoteSymbols,
   type MarketQuoteSubscription, type MarketQuoteUpdate,
 } from './market-feed';
 import { createQuoteBook } from './quote-book';
@@ -87,7 +87,7 @@ export function createWatchlistQuotes({ symbols, retainedSymbols, detailSymbol, 
     const requested = targets.slice(0, quoteBatchSize);
     const key = requested.join(',');
     if (posting) {
-      resubmit ||= postedKey !== key;
+      resubmit ||= force || postedKey !== key;
       return;
     }
     if (key === postedKey && (!force || !key)) return;
@@ -102,7 +102,7 @@ export function createWatchlistQuotes({ symbols, retainedSymbols, detailSymbol, 
       posting = false;
       if (resubmit) {
         resubmit = false;
-        void reconcile(false);
+        void reconcile(true);
       }
     }
   }
@@ -195,6 +195,7 @@ export function createWatchlistQuotes({ symbols, retainedSymbols, detailSymbol, 
     void reconcile(false);
   }, () => { /* Periodic quote snapshots remain available. */ });
   void listenMarketQuoteSubscription(acceptSubscription).catch(() => { /* Commands also return subscription state. */ });
+  void listenMarketReconnect(() => refresh(true))?.catch(() => { /* The timer also reconciles. */ });
   window.setInterval(() => refresh(true), snapshotInterval);
 
   return { values: book.values, refresh: () => refresh() };

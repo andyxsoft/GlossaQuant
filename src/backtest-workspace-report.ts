@@ -6,6 +6,7 @@ import { canFocusBacktestTrade, createBacktestTradeFocus, type BacktestTradeTarg
 import { createBacktestTradeTable } from './backtest-trade-table';
 import type { Candle } from './data';
 import { getLocale, onLocaleChange, t, translateLabel } from './i18n';
+import { stockPriceBasisLabel, stockSourceLabel } from './stock-history';
 import type { StoredRun } from './research-workspace';
 import { chartAppearance, chartPalette, onAppearanceChange } from './theme';
 import './backtest-trade-table.css';
@@ -28,7 +29,9 @@ const copy = {
   file: ['来源文件', 'Source file'], source: ['行情来源', 'Data source'], zone: ['无偏移时间的时区', 'Time zone for timestamps without an offset'],
   adjustment: ['复权口径', 'Price adjustment'], snapshot: ['行情快照', 'Snapshot'], run: ['运行 ID', 'Run ID'],
   original: ['复跑来源', 'Original run'], excluded: ['排除未收盘', 'Unclosed excluded'], bars: ['K 线数', 'Bar count'],
-  sample: ['样本范围', 'Sample range'], fingerprint: ['文件 SHA-256', 'File SHA-256'],
+  sample: ['样本范围', 'Sample range'], scored: ['实际计分范围', 'Actual scoring window'],
+  warmup: ['实际预热范围', 'Actual warm-up window'], training: ['声明的训练范围（不含终点）', 'Declared training window (exclusive end)'],
+  fingerprint: ['文件 SHA-256', 'File SHA-256'],
   dataset: ['CSV 数据集', 'CSV dataset'], engine: ['回测引擎', 'Engine'], draft: ['草稿修订', 'Draft revision'],
   settings: ['生效设置', 'Effective settings'], commission: ['手续费', 'Commission'],
   onClose: ['允许收盘成交', 'Fills may occur at close'], nextBar: ['市价单从下一根 K 线起成交', 'Market orders fill from the next bar'],
@@ -215,10 +218,17 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
     const percent = new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 2 });
     const m = (value: number) => [amount.format(value), strategy.currency].filter(Boolean).join(' ');
     const pct = (value: number) => percent.format(value / 100);
-    const source = label(csv ? 'imported' : run.source === 'cache' ? 'cache' : dataset.demo ? 'simulated' : 'current');
+    const stock = dataset.stockData;
+    const source = stock ? stockSourceLabel(stock.source)
+      : label(csv ? 'imported' : run.source === 'cache' ? 'cache' : dataset.demo ? 'simulated' : 'current');
     const range = dataset.candles.length ? `${time(dataset.candles[0].time, dataset.interval)} – ${time(dataset.candles.at(-1)!.time, dataset.interval)} UTC` : '—';
+    const { scoring, warmup, requested } = run.evaluation ?? {};
+    const window = (scope: { from: number; through: number; bars: number }) =>
+      `${time(scope.from, dataset.interval)} – ${time(scope.through, dataset.interval)} UTC · ${label('bars')} ${amount.format(scope.bars)}`;
+    const scored = scoring && window(scoring);
     find('[data-bwr-title]').textContent = run.name;
-    find('[data-bwr-subtitle]').textContent = [dataset.name, run.period ?? (dataset.cadenceLabel && t(dataset.cadenceLabel)), source, range].filter(Boolean).join(' · ');
+    find('[data-bwr-subtitle]').textContent = [dataset.name, run.period ?? (dataset.cadenceLabel && t(dataset.cadenceLabel)), source,
+      scored ? `${label('scored')} · ${scored}` : range].filter(Boolean).join(' · ');
     const metrics: Metric[] = [
       { title: label('initial'), value: m(strategy.initialCapital) }, { title: label('final'), value: m(strategy.finalEquity) },
       { title: label('returns'), value: performance?.strategyReturn === undefined ? '—' : pct(performance.strategyReturn), tone: performance?.strategyReturn },
@@ -236,12 +246,14 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
     const adjustment = csv?.price_basis === 'unadjusted' ? 'raw' : csv?.price_basis === 'forward' ? 'forward'
       : csv?.price_basis === 'backward' ? 'backward' : 'unknown';
     rowList(find('[data-bwr-data]'), [
-      [label('source'), source], [label('symbol'), dataset.name], [label('period'), run.period ?? dataset.cadenceLabel],
+      [label('source'), source], [label('symbol'), stock ? `${dataset.name} · ${stock.ticker} · ${stock.currency}` : dataset.name], [label('period'), run.period ?? dataset.cadenceLabel],
       [label('sample'), range], [label('bars'), amount.format(dataset.candles.length)],
-      [label('file'), csv?.file_name], [label('timeBasis'), csv && label(basis)], [label('zone'), csv?.time_zone],
-      [label('adjustment'), csv ? label(adjustment) : dataset.priceBasis === 'forward' ? label('forward') : undefined],
+      [label('scored'), scored], [label('warmup'), warmup && window(warmup)],
+      [label('training'), requested?.training_from && `${requested.training_from} → ${requested.training_to}`],
+      [label('file'), csv?.file_name], [t('文件声明来源'), csv?.data_source], [label('timeBasis'), csv && label(basis)], [label('zone'), csv?.time_zone],
+      [label('adjustment'), stock ? stockPriceBasisLabel(stock.priceBasis) : csv?.price_basis === 'split_adjusted' ? t('拆股调整') : csv ? label(adjustment) : dataset.priceBasis === 'forward' ? label('forward') : undefined],
       [label('excluded'), csv && amount.format(csv.excluded_rows)], [label('fingerprint'), csv?.sha256],
-      [label('dataset'), run.csv_dataset_id], [label('snapshot'), run.snapshot_id], [label('run'), run.id], [label('original'), run.rerun_of],
+      [label('dataset'), stock?.batchId ?? run.csv_dataset_id], [label('snapshot'), run.snapshot_id], [label('run'), run.id], [label('original'), run.rerun_of],
       [label('engine'), run.engine], [label('draft'), run.draft_revision === undefined ? undefined : `${run.draft_revision} · ${run.draft_id ?? ''}`],
     ]);
 

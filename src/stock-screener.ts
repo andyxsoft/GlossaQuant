@@ -216,6 +216,8 @@ export function createStockScreener(launcher: HTMLButtonElement, options: Screen
   let scopeOptions = new Map<ScreenerScope, ScreenerScopeOption>();
   let activeRequest = defaultScreenerRequest(draftMarket);
   let activePage: ScreenerPage | undefined;
+  let lastCompleted: { id: string; completed_at: string; scope_id: ScreenerScope; scope_name: string | null;
+    request: ScreenerRequest; page: ScreenerPage } | undefined;
   let screenAbort: AbortController | undefined;
   let progress: ScreenerScanProgress | undefined;
   let emptyScope = false;
@@ -588,6 +590,9 @@ export function createStockScreener(launcher: HTMLButtonElement, options: Screen
       });
       if (ticket !== version || !dialog.open) return;
       activePage = page;
+      lastCompleted = { id: crypto.randomUUID(), completed_at: new Date().toISOString(), scope_id: scope,
+        scope_name: scope === 'market' ? null : scopeOptions.get(scope)?.name ?? null,
+        request: { ...request, page: symbols ? 0 : request.page }, page };
       if (page.sortScope === 'complete') {
         const last = Math.max(0, Math.ceil(page.total / page.pageSize) - 1);
         if (activeRequest.page > last) activeRequest = { ...activeRequest, page: last };
@@ -792,5 +797,6 @@ export function createStockScreener(launcher: HTMLButtonElement, options: Screen
   });
   onLocaleChange(localize);
   localize();
-  return { open };
+  return { open, researchResult: () => ({ result: lastCompleted, view_status: busy ? 'running'
+    : dirty ? 'edited' : failure ? 'error' : emptyScope ? 'empty_scope' : lastCompleted ? 'completed' : 'empty' }) };
 }

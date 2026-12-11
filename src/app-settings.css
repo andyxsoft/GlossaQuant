@@ -128,6 +128,11 @@
   border-radius: 8px;
 }
 .data-source-setting .meta { margin: 3px 0 0; }
+.settings-market-region { border-block: 1px solid var(--edge); padding-block: 10px; }
+.settings-longbridge-guide { margin-top: 12px; padding: 10px 14px; border: 1px solid var(--edge); border-radius: 8px; }
+.settings-longbridge-guide summary { cursor: pointer; font-size: 13px; font-weight: 650; }
+.settings-longbridge-guide ol { display: grid; gap: 8px; margin: 8px 0 2px; padding-inline-start: 20px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.settings-longbridge-guide a { display: inline-block; margin-inline-start: 4px; color: var(--accent); }
 .settings-defaults { display: grid; gap: 14px; margin-top: 20px; padding-top: 15px; border-top: 1px solid var(--edge); }
 .settings-number-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .settings-number-fields label { display: grid; align-content: end; gap: 4px; min-width: 0; font-size: 12px; }
@@ -176,3 +181,7 @@
   .settings-tabs button { padding: 7px 3px; text-align: center; overflow-wrap: anywhere; }
   .settings-panel { padding: 14px; }
 }
+
+.settings-agent-identity { display: grid; gap: 8px; margin: 0; }
+.settings-agent-identity > div { display: grid; grid-template-columns: minmax(100px, 30%) 1fr; gap: 8px; }
+.settings-agent-identity dd { margin: 0; overflow-wrap: anywhere; }

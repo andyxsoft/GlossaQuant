@@ -1,6 +1,7 @@
 import './script-alerts-view.css';
 import { getLocale, onLocaleChange, t, translateLabel } from './i18n';
 import { marketPeriodLabel, type MarketSelection } from './market-feed';
+import { isCustomMarketPeriod, marketPeriodSeconds } from './market-periods';
 import type {
   ScriptAlertCandidate, ScriptAlertCondition, ScriptAlertDraft, ScriptAlertEvent, ScriptAlertMonitorState, ScriptAlertRule,
   ScriptAlertSnapshot,
@@ -13,8 +14,8 @@ const messages = {
   history: ['触发记录', 'History'],
   new: ['新建提醒', 'New alert'],
   refresh: ['刷新', 'Refresh'],
-  help: ['工作台运行并连接长桥时检查新确认的 K 线。启动或恢复时从最新已确认的 K 线开始。',
-    'The running workbench checks newly confirmed bars while connected to Longbridge. Startup and resume begin at the latest confirmed bar.'],
+  help: ['工作台运行并连接长桥时监控已启用的规则。暂停规则可停止监控。',
+    'The running workbench monitors enabled rules while connected to Longbridge. Pause a rule to stop monitoring it.'],
   frozen: ['提醒按创建时保存的脚本和参数运行。',
     'Alerts use the script and inputs saved at creation.'],
   script: ['图表脚本', 'Chart script'],
@@ -24,6 +25,11 @@ const messages = {
   regular: ['仅盘中', 'Regular session'],
   all: ['全时段', 'All sessions'],
   mode: ['提醒来源', 'Alert source'],
+  timing: ['计算时机', 'Evaluation timing'],
+  timingRealtime: ['盘中实时', 'Real time'],
+  timingAtClose: ['收盘确认', 'Bar close'],
+  realtimeHelp: ['使用长桥盘中推送。信号可能在收盘前变化，每条规则每根 K 线最多提醒一次。',
+    'Uses live Longbridge updates. Signals can change before the close. Each rule alerts at most once per bar.'],
   modePlot: ['指标数值', 'Indicator value'],
   modeNamed: ['Pine 命名条件', 'Named Pine condition'],
   modeCalls: ['任意 alert() 调用', 'Any alert() call'],
@@ -40,7 +46,7 @@ const messages = {
   once: ['单次', 'Once'],
   repeating: ['重复', 'Repeating'],
   onceInfo: ['触发后停止。', 'Stops after the first trigger.'],
-  repeatingInfo: ['每根符合条件的已确认 K 线最多触发一次。', 'Fires at most once for each matching confirmed bar.'],
+  repeatingInfo: ['每根符合条件的 K 线最多触发一次。', 'Fires at most once for each matching bar.'],
   expires: ['到期时间（可选，本机时区）', 'Expiration (optional, local time)'],
   create: ['创建提醒', 'Create alert'],
   cancel: ['返回', 'Back'],
@@ -92,10 +98,12 @@ const messages = {
   resumedNotice: ['提醒已恢复。', 'Alert resumed.'],
   deletedNotice: ['提醒已删除。', 'Alert deleted.'],
   idleMonitor: ['当前没有启用的脚本提醒。', 'No script alerts are active.'],
-  watchingMonitor: ['正在检查已确认的 K 线。', 'Checking confirmed bars.'],
-  unavailableMonitor: ['暂时无法完成检查。', 'Could not complete the latest check.'],
+  watchingMonitor: ['正在监控长桥行情。', 'Monitoring Longbridge market data.'],
+  unavailableMonitor: ['暂时无法完成监控。请检查长桥连接、行情权限或交易时段。', 'Monitoring is temporarily unavailable. Check the Longbridge connection, data permissions, or trading sessions.'],
   notifications: ['系统通知', 'System notifications'],
-  notificationsShared: ['价格提醒和脚本提醒共用此设置。', 'This setting applies to price and script alerts.'],
+  notificationsOn: ['开启系统通知', 'Enable system notifications'],
+  notificationsOff: ['关闭系统通知', 'Disable system notifications'],
+  notificationsShared: ['此开关控制提醒的系统通知。', 'This setting controls system alert notifications.'],
   notificationsFailed: ['无法更新系统通知设置。', 'Could not update the notification setting.'],
   noticeHistory: ['查看记录', 'View history'],
   noticeDismiss: ['关闭提醒消息', 'Dismiss notification'],
@@ -159,9 +167,10 @@ function setOptions<T extends Message>(select: HTMLSelectElement, keys: readonly
   if (keys.includes(saved as T)) select.value = saved;
 }
 
-function availableModes(candidate?: ScriptAlertCandidate): AlertMode[] {
+function availableModes(candidate?: ScriptAlertCandidate, realtime = false): AlertMode[] {
   if (!candidate) return [];
   if (candidate.kind === 'strategy') {
+    if (realtime) return candidate.hasAlertCalls ? ['modeCalls'] : [];
     return candidate.hasAlertCalls ? ['modeFills', 'modeCalls', 'modeCombined'] : ['modeFills'];
   }
   const modes: AlertMode[] = [];
@@ -169,6 +178,12 @@ function availableModes(candidate?: ScriptAlertCandidate): AlertMode[] {
   if (candidate.alertConditions?.length) modes.push('modeNamed');
   if (candidate.hasAlertCalls) modes.push('modeCalls');
   return modes;
+}
+
+function supportsRealtime(candidate?: ScriptAlertCandidate) {
+  const period = candidate?.selection.period;
+  return Boolean(period && !isCustomMarketPeriod(period) && marketPeriodSeconds(period) < 86_400
+    && availableModes(candidate, true).length);
 }
 
 function setNamedConditions(select: HTMLSelectElement, conditions: NonNullable<ScriptAlertCandidate['alertConditions']>) {
@@ -226,6 +241,11 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
         <label for="script-alert-script" data-label="script"></label>
         <select id="script-alert-script"></select>
         <p class="script-alerts-market"></p>
+      </div>
+      <div class="script-alerts-field">
+        <label for="script-alert-timing" data-label="timing"></label>
+        <select id="script-alert-timing" aria-describedby="script-alert-realtime-help"></select>
+        <p id="script-alert-realtime-help" class="script-alerts-help" data-label="realtimeHelp" hidden></p>
       </div>
       <div class="script-alerts-field script-alerts-mode" hidden>
         <label for="script-alert-mode" data-label="mode"></label>
@@ -287,6 +307,7 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
   const empty = find('.script-alerts-empty');
   const form = find<HTMLFormElement>('form');
   const script = find<HTMLSelectElement>('#script-alert-script');
+  const timing = find<HTMLSelectElement>('#script-alert-timing');
   const mode = find<HTMLSelectElement>('#script-alert-mode');
   const named = find<HTMLSelectElement>('#script-alert-condition');
   const plot = find<HTMLSelectElement>('#script-alert-plot');
@@ -373,7 +394,7 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
     state.dataset.state = rule.status;
     heading.append(node('strong', '', rule.scriptName), state);
     row.append(heading, node('p', 'script-alerts-market', marketLabel(rule.market)),
-      node('p', 'script-alerts-rule-detail', `${conditionLabel(rule.condition)} · ${label(rule.frequency)}`));
+      node('p', 'script-alerts-rule-detail', `${label(rule.realtime ? 'timingRealtime' : 'timingAtClose')} · ${conditionLabel(rule.condition)} · ${label(rule.frequency)}`));
     if (rule.draftOrigin) row.append(renderLineage(rule.draftOrigin, `rule-${rule.id}`));
     renderTimes(row, [stamp('expiration', rule.expiresAt), stamp('checked', rule.lastBarTime), stamp('last', rule.lastTriggeredAt)]);
     const actions = node('div', 'script-alerts-row-actions');
@@ -402,7 +423,7 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
   function renderEvent(event: ScriptAlertSnapshot['events'][number]) {
     const row = node('li', 'script-alerts-row');
     row.append(node('strong', '', event.scriptName), node('p', 'script-alerts-market', marketLabel(event.market)),
-      node('p', 'script-alerts-rule-detail', conditionLabel(event.condition)));
+      node('p', 'script-alerts-rule-detail', `${label(event.realtime ? 'timingRealtime' : 'timingAtClose')} · ${conditionLabel(event.condition)}`));
     if (event.draftOrigin) row.append(renderLineage(event.draftOrigin, `event-${event.id}`));
     if (event.value != null && Number.isFinite(event.value)) {
       row.append(node('p', 'script-alerts-observed', `${label('observed')} ${numberLabel(event.value)}`));
@@ -474,6 +495,7 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
   function renderNotifications() {
     const toggle = action('notifications');
     toggle.hidden = !options.notificationsEnabled || !options.requestNotifications;
+    toggle.textContent = label(notifications === true ? 'notificationsOff' : notifications === false ? 'notificationsOn' : 'notifications');
     toggle.title = label('notificationsShared');
     toggle.setAttribute('aria-pressed', String(notifications === true));
     toggle.setAttribute('aria-disabled', String(notifications === undefined || notificationBusy));
@@ -553,7 +575,11 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
 
   function updateForm() {
     const candidate = chosen();
-    const modes = availableModes(candidate);
+    const supportsLive = supportsRealtime(candidate);
+    setOptions(timing, supportsLive ? ['timingRealtime', 'timingAtClose'] : ['timingAtClose']);
+    timing.disabled = !supportsLive;
+    const realtime = timing.value === 'timingRealtime';
+    const modes = availableModes(candidate, realtime);
     setOptions(mode, modes);
     setNamedConditions(named, candidate?.alertConditions ?? []);
     const currentPlot = plot.value;
@@ -564,8 +590,9 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
     find('.script-alerts-plot').hidden = mode.value !== 'modePlot';
     find('.script-alerts-fills').hidden = mode.value !== 'modeFills';
     find('.script-alerts-named').hidden = mode.value !== 'modeNamed';
-    find('#script-alert-pine-help').hidden = mode.value !== 'modeNamed' && mode.value !== 'modeCalls'
-      && mode.value !== 'modeCombined';
+    find('#script-alert-realtime-help').hidden = !realtime;
+    find('#script-alert-pine-help').hidden = realtime || (mode.value !== 'modeNamed' && mode.value !== 'modeCalls'
+      && mode.value !== 'modeCombined');
     const warning = !candidates.length ? 'noScripts' : !candidate ? 'choose'
       : !modes.length ? 'noSources' : undefined;
     formNote.hidden = !warning;
@@ -586,9 +613,12 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
     feedback = undefined;
     candidates = options.chartScripts();
     form.reset();
+    timing.value = '';
     mode.value = '';
     clearInvalid();
     setCandidate(scriptId ?? candidates[0]?.id ?? '');
+    frequency.value = timing.value === 'timingRealtime' ? 'repeating' : 'once';
+    updateForm();
     renderList();
     renderFeedback();
     (candidates.length ? script : action('cancel')).focus();
@@ -628,7 +658,7 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
 
   function formCondition(candidate: ScriptAlertCandidate): ScriptAlertCondition | undefined {
     const selected = mode.value as AlertMode;
-    if (!availableModes(candidate).includes(selected)) return;
+    if (!availableModes(candidate, timing.value === 'timingRealtime').includes(selected)) return;
     switch (selected) {
       case 'modePlot': {
         const value = threshold.valueAsNumber;
@@ -664,6 +694,7 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
     const draft: ScriptAlertDraft = {
       scriptId: candidate.id, selection: candidate.selection, condition,
       frequency: frequency.value as ScriptAlertDraft['frequency'], expiresAt: expiryTime,
+      realtime: timing.value === 'timingRealtime',
     };
     clearInvalid();
     writing = true;
@@ -689,6 +720,7 @@ export function createScriptAlertsView(launcher: HTMLButtonElement, options: Scr
     if (invalid) { clearInvalid(); feedback = undefined; renderFeedback(); }
   });
   script.addEventListener('change', () => { updateForm(); });
+  timing.addEventListener('change', () => { updateForm(); });
   mode.addEventListener('change', () => { updateForm(); });
   frequency.addEventListener('change', () => { updateForm(); });
   action('new').onclick = () => { if (!writing) openForm(); };

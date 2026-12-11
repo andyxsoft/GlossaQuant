@@ -57,6 +57,7 @@ const labels = {
   descriptive: ['分别显示原始结果。逐笔对比及差值需要相同样本与记账币种。', 'Each run is shown separately. Trade comparisons and deltas require the same sample and accounting currency.'],
   sampleMismatch: ['冻结行情内容不同', 'Frozen market data differs'], symbolMismatch: ['交易标的不同', 'Instruments differ'],
   sampleUnavailable: ['无法核实行情快照', 'Frozen market data cannot be verified'],
+  scoringMismatch: ['绩效计分区间不同', 'Scoring windows differ'],
   periodMismatch: ['K 线周期不同', 'Bar timeframes differ'], policyMismatch: ['行情来源或调整口径不同', 'Market-data policies differ'],
   timeBasisMismatch: ['K 线时间口径不同', 'Bar time conventions differ'], sessionsMismatch: ['交易时段不同', 'Trading sessions differ'],
   currencyMismatch: ['记账币种不同', 'Accounting currencies differ'], currencyMissing: ['记账币种无法核实', 'Accounting currency is unavailable'],
@@ -98,7 +99,7 @@ type Label = keyof typeof labels;
 const labelsByBlocker: Record<string, Label> = {
   data_hash_mismatch: 'sampleMismatch', symbol_mismatch: 'symbolMismatch', period_mismatch: 'periodMismatch',
   policy_mismatch: 'policyMismatch', time_basis_mismatch: 'timeBasisMismatch', trade_sessions_mismatch: 'sessionsMismatch',
-  currency_mismatch: 'currencyMismatch', currency_unavailable: 'currencyMissing', sample_unavailable: 'sampleUnavailable',
+  currency_mismatch: 'currencyMismatch', currency_unavailable: 'currencyMissing', sample_unavailable: 'sampleUnavailable', scoring_window_mismatch: 'scoringMismatch',
 };
 const recordLabels: Record<RecordKind, Label> = { entries: 'entries', exits: 'exits', open_trades: 'openTrades', equity: 'equity' };
 const fieldLabels: Record<string, Label> = {

@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Quant Workbench",
+  "productName": "GlossaQuant",
   "version": "0.1.0",
   "identifier": "local.trading.workbench",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Quant Workbench",
+        "title": "GlossaQuant",
         "width": 1440,
         "height": 950,
         "minWidth": 800,
@@ -40,9 +40,14 @@
       "target/research-runtime/openpine-runner.mjs": "research/openpine-runner.mjs",
       "target/research-runtime/ml4t-runner.py": "research/ml4t-runner.py",
       "../skills/quant-workbench/SKILL.md": "agent/skills/quant-workbench/SKILL.md",
+      "../skills/quant-workbench/references/mcp.md": "agent/skills/quant-workbench/references/mcp.md",
       "../skills/pine-script-authoring/SKILL.md": "agent/skills/pine-script-authoring/SKILL.md",
       "../skills/quant-backtest-run/SKILL.md": "agent/skills/quant-backtest-run/SKILL.md",
-      "../skills/quant-backtest-audit/SKILL.md": "agent/skills/quant-backtest-audit/SKILL.md"
+      "../skills/quant-backtest-audit/SKILL.md": "agent/skills/quant-backtest-audit/SKILL.md",
+      "../docs/README.md": "docs/README.md",
+      "../docs/agent.md": "docs/agent.md",
+      "../docs/architecture.md": "docs/architecture.md",
+      "../docs/indicators/": "docs/indicators/"
     },
     "icon": ["icons/icon.icns", "icons/icon.png"],
     "macOS": {

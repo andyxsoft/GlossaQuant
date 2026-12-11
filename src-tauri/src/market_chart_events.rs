@@ -6,7 +6,7 @@ use longbridge::{
 };
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use tauri::{async_runtime, AppHandle};
+use tauri::{async_runtime, AppHandle, State};
 use time::{Date, OffsetDateTime};
 use time_tz::OffsetDateTimeExt;
 use tokio::time::timeout;
@@ -16,7 +16,7 @@ use super::{
     company_events::{event_warning, provider_date, provider_text},
     data_directory,
     symbols::market_symbol,
-    MarketKey, REQUEST_TIMEOUT,
+    MarketKey, MarketState, REQUEST_TIMEOUT,
 };
 
 const FRESH_MILLIS: i64 = 30 * 60 * 1_000;
@@ -329,6 +329,7 @@ fn combined_events(
 #[tauri::command]
 pub async fn read_chart_company_events(
     app: AppHandle,
+    state: State<'_, MarketState>,
     symbol: String,
     locale: Option<String>,
     from: Option<String>,
@@ -360,7 +361,7 @@ pub async fn read_chart_company_events(
         .map(|feed| feed.as_ref().is_none_or(|snapshot| !snapshot.fresh(millis)));
     let mut warning = None;
     if needs_fetch.contains(&true) {
-        match cached_config(&directory).await {
+        match cached_config(&directory, state.region).await {
             Ok(config) => {
                 // The date type is a localized display field, not a code. Use the verified
                 // Chinese value for ex-date classification independent of the UI language.

@@ -5,7 +5,7 @@ import { chartStyleOptions } from './chart-styles';
 import { getLocalePreference, onLocaleChange, setLocale, t } from './i18n';
 import { desktop, desktopBridge, marketSelection } from './market-feed';
 import { marketPeriodLabel, marketPeriods, type NativeMarketPeriod } from './market-periods';
-import { createSettingsDiagnostics, createSettingsNotifications, createSettingsStorage, type SettingsMarketState } from './settings-services';
+import { createMarketRegionSettings, createSettingsDiagnostics, createSettingsNotifications, createSettingsStorage, type SettingsMarketState } from './settings-services';
 import { parseWorkbenchPreferences, updateWorkbenchPreferences, workbenchPreferences } from './workbench-preferences';
 import type { BacktestPosition } from './workspace-layout';
 
@@ -250,6 +250,7 @@ function bindAgentSettings() {
   const copy = find<HTMLButtonElement>('copy-agent-command');
   const status = (message: string) => markStatus('agent-settings-status', message);
   let setupCommands: Record<string, string> = {};
+  let connection: boolean | undefined;
   find('agent-settings-browser-note').hidden = true;
   find('agent-settings-desktop').hidden = false;
 
@@ -257,14 +258,27 @@ function bindAgentSettings() {
     command.value = setupCommands[host.value.toLowerCase()] ?? '';
     copy.disabled = !command.value;
   }
+  function updateConnection() {
+    find('agent-settings-connection').textContent = connection === undefined ? '—'
+      : t(connection ? '已授权当前界面' : '未授权当前界面');
+  }
   async function load() {
     control.disabled = true;
     status('');
     try {
-      const info = await bridge!.core.invoke<{ enabled: boolean; setupCommands: Record<string, string> }>('agent_control_info', {});
+      const info = await bridge!.core.invoke<{
+        enabled: boolean; workspaceDirectory: string | null; setupCommands: Record<string, string>;
+        versions: { mcp_version: string; contract_version: number; skill_bundle_version: string };
+      }>('agent_control_info', {});
       setupCommands = info.setupCommands;
       updateCommand();
       control.checked = info.enabled;
+      connection = info.enabled;
+      updateConnection();
+      find('agent-settings-workspace').textContent = info.workspaceDirectory ?? '—';
+      find('agent-settings-version').textContent = info.versions
+        ? `${info.versions.mcp_version} · ${t('契约版本 {version}', { version: info.versions.contract_version })}` : '—';
+      find('agent-settings-skill-version').textContent = info.versions?.skill_bundle_version ?? '—';
       control.disabled = false;
     } catch { status('无法读取 Agent 接入状态。'); }
   }
@@ -284,6 +298,8 @@ function bindAgentSettings() {
     control.disabled = true;
     try {
       control.checked = await bridge.core.invoke<boolean>('set_agent_control', { enabled });
+      connection = control.checked;
+      updateConnection();
       status('');
     } catch {
       control.checked = !enabled;
@@ -305,6 +321,7 @@ export function createAppSettings(layout: Parameters<typeof bindBacktestSettings
   const general = bindGeneralSettings(options.profiles);
   const appearance = bindAppearanceSettings();
   const charts = bindChartSettings();
+  const marketRegion = createMarketRegionSettings();
   const diagnostics = createSettingsDiagnostics(options.market);
   const notifications = createSettingsNotifications();
   const storage = createSettingsStorage();
@@ -315,6 +332,7 @@ export function createAppSettings(layout: Parameters<typeof bindBacktestSettings
   function localize() {
     backtest.localize();
     charts.localize();
+    marketRegion.paint();
     if (dialog.open) {
       general.localize();
       diagnostics.paint();
@@ -345,7 +363,10 @@ export function createAppSettings(layout: Parameters<typeof bindBacktestSettings
       find(`settings-data-${name}`).hidden = !active;
     });
     find('settings-content').scrollTop = 0;
-    if (source === 'online') void diagnostics.load();
+    if (source === 'online') {
+      void marketRegion.load();
+      void diagnostics.load();
+    }
   }
 
   function open(page = selected) {

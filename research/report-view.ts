@@ -8,6 +8,7 @@ import { createBacktestTradeTable } from '../src/backtest-trade-table';
 import type { Dataset } from '../src/data';
 import type { ClosedStrategyTrade, PineInputValue, StrategyResult, StrategyTrade } from '../src/pine';
 import type { ResearchCoverage } from '../src/research-coverage';
+import type { ResearchEvaluation } from '../src/backtest-performance';
 import { renderRunComparison, type RunComparison } from '../src/run-comparison-view';
 
 interface Comparison {
@@ -36,9 +37,10 @@ interface ReportData {
     time_basis?: string | null;
     price_basis?: 'forward';
     price_basis_as_of?: number;
-    csv?: { file_name: string; sha256: string; excluded_rows: number; time_zone?: string; price_basis?: string; currency?: string };
+    csv?: { file_name: string; sha256: string; excluded_rows: number; time_zone?: string; price_basis?: string; currency?: string; data_source?: string };
     data_hash?: string;
     coverage?: Partial<ResearchCoverage>;
+    evaluation?: ResearchEvaluation;
     warnings?: string[];
     parameters?: Record<string, PineInputValue>;
   };
@@ -157,10 +159,17 @@ const copy = {
   csvBackward: ['后复权', 'Backward-adjusted'],
   csvUnknown: ['未声明', 'Undeclared'],
   csvCurrency: ['CSV 申报币种', 'Declared CSV currency'],
+  stockTicker: ['来源代码', 'Provider symbol'], stockBatch: ['本机历史批次', 'Local history batch'],
+  csvSource: ['文件声明来源', 'File-declared source'], stockCurrency: ['行情币种', 'Quote currency'],
+  tencent: ['腾讯行情', 'Tencent Quotes'], splitAdjusted: ['拆股调整', 'Split-adjusted'],
+  stockUnadjusted: ['不复权', 'Unadjusted'],
   csvExcluded: ['最近导入排除未确认 K 线', 'Unconfirmed bars excluded in last import'],
   bars: ['样本 K 线', 'Sample bars'],
   requestedFrom: ['请求起点（含）', 'Requested start (inclusive)'],
   requestedTo: ['请求终点（不含）', 'Requested end (exclusive)'],
+  scoringWindow: ['实际计分范围', 'Actual scoring window'],
+  warmupWindow: ['实际预热范围', 'Actual warm-up window'],
+  trainingWindow: ['声明的训练范围（不含终点）', 'Declared training window (exclusive end)'],
   first: ['首根 K 线', 'First bar'],
   last: ['末根 K 线', 'Last bar'],
   calendar: ['交易日历', 'Trading calendar'],
@@ -171,6 +180,9 @@ const copy = {
   calendarDates: ['日历区间', 'Calendar dates'],
   missingDays: ['无样本 K 线的交易日', 'Trading dates without sample bars'],
   unknownDays: ['日历未知的日期', 'Dates with unknown calendar'],
+  intradayCoverage: ['盘中覆盖核验', 'Intraday coverage check'],
+  intradayGaps: ['盘中疑似缺口', 'Suspected intraday gaps'],
+  intradayEdges: ['时段边界覆盖不足', 'Incomplete session coverage'],
   orderFill: ['撮合规则', 'Fill timing'],
   fillClose: ['允许收盘成交', 'Close fills enabled'],
   fillNext: ['下一可用 K 线起成交', 'Orders fill from the next available bar'],
@@ -785,7 +797,10 @@ function showReport(root: HTMLElement, data: ReportData) {
     const summary = run.symbol || (dataset.demo ? say('demo') : dataset.name);
     const timeframe = run.period || dataset.pineTimeframe || dataset.cadenceLabel || '—';
     find('#report-name').textContent = run.name;
-    const priceBasis = run.price_basis === 'forward' ? say('forwardPrices') : undefined;
+    const stock = dataset.stockData;
+    const stockSource = stock && (stock.source === 'tencent' ? say('tencent') : 'Yahoo Finance');
+    const priceBasis = stock ? say(stock.priceBasis === 'splitAdjusted' ? 'splitAdjusted' : 'stockUnadjusted')
+      : run.price_basis === 'forward' ? say('forwardPrices') : undefined;
     find('.report-hero-detail').replaceChildren(...[summary, timeframe, priceBasis, run.engine, isoTime(run.created_at)].filter(Boolean)
       .map((value) => element('span', value)));
     find('#report-footer-id').textContent = `${say('runId')} · ${run.run_id}`;
@@ -813,15 +828,21 @@ function showReport(root: HTMLElement, data: ReportData) {
     const details = [field(say('runId'), run.run_id, { code: true }),
       field(say('snapshotId'), run.snapshot_id, { code: true }), field(say('generated'), isoTime(run.created_at)),
       field(say('engine'), run.engine || '—'), field(say('symbol'), summary), field(say('period'), timeframe),
-      field(say('source'), mapped(knownSources, run.source)), field(say('timeBasis'), mapped(knownTimeBasis, run.time_basis)),
+      field(say('source'), stockSource ?? mapped(knownSources, run.source)), field(say('timeBasis'), mapped(knownTimeBasis, run.time_basis)),
       field(say('bars'), count(coverage.bars ?? candles.length))];
     if (priceBasis) details.push(field(say('priceBasis'), priceBasis));
+    if (stock) {
+      details.push(field(say('stockTicker'), stock.ticker), field(say('stockCurrency'), stock.currency));
+      if (stock.batchId) details.push(field(say('stockBatch'), stock.batchId, { code: true }));
+    }
     if (run.csv) {
       const csv = run.csv;
       details.push(field(say('csvFile'), csv.file_name), field(say('csvHash'), csv.sha256, { code: true }),
         field(say('csvExcluded'), count(csv.excluded_rows)));
       if (csv.time_zone) details.push(field(say('csvTimeZone'), csv.time_zone));
-      if (csv.price_basis) details.push(field(say('csvPriceBasis'), mapped(knownCsvPriceBasis, csv.price_basis)));
+      if (csv.price_basis) details.push(field(say('csvPriceBasis'),
+        csv.price_basis === 'split_adjusted' ? say('splitAdjusted') : mapped(knownCsvPriceBasis, csv.price_basis)));
+      if (csv.data_source) details.push(field(say('csvSource'), csv.data_source));
       if (csv.currency) details.push(field(say('csvCurrency'), csv.currency));
     }
     if (finite(run.price_basis_as_of)) details.push(field(say('forwardRetrieved'), time(run.price_basis_as_of / 1000, true)));
@@ -830,6 +851,16 @@ function showReport(root: HTMLElement, data: ReportData) {
     if (run.base_run_id) details.push(field(say('baseRunId'), run.base_run_id, { code: true }));
     if (run.strategy_kind) details.push(field(say('strategyKind'), run.strategy_kind === 'python' ? 'Python' : run.strategy_kind === 'pine' ? 'Pine' : run.strategy_kind));
     if (dataset.marketTradeSessions) details.push(field(say('marketSessions'), say(dataset.marketTradeSessions === 'all' ? 'allSessions' : 'regular')));
+    const evaluation = run.evaluation;
+    if (evaluation) {
+      const window = ({ from, through, bars }: ResearchEvaluation['scoring']) =>
+        `${time(from, true)} → ${time(through, true)} · ${say('bars')} ${count(bars)}`;
+      details.push(field(say('scoringWindow'), window(evaluation.scoring)));
+      if (evaluation.warmup) details.push(field(say('warmupWindow'), window(evaluation.warmup)));
+      if (evaluation.requested.training_from && evaluation.requested.training_to) {
+        details.push(field(say('trainingWindow'), `${isoTime(evaluation.requested.training_from)} → ${isoTime(evaluation.requested.training_to)}`));
+      }
+    }
     if (coverage.requested_from) details.push(field(say('requestedFrom'), isoTime(coverage.requested_from)));
     if (coverage.requested_to) details.push(field(say('requestedTo'), isoTime(coverage.requested_to)));
     if (first !== undefined) details.push(field(say('first'), time(first)), field(say('last'), time(last)));
@@ -838,6 +869,14 @@ function showReport(root: HTMLElement, data: ReportData) {
       [`${coverage.calendar_from_date} → ${coverage.calendar_to_date}`, coverage.market_timezone].filter(Boolean).join(' · ')));
     if (coverage.missing_trading_days != null) details.push(field(say('missingDays'), count(coverage.missing_trading_days)));
     if (coverage.unknown_calendar_days != null) details.push(field(say('unknownDays'), count(coverage.unknown_calendar_days)));
+    const intraday = coverage.intraday_coverage;
+    if (intraday) {
+      const state = intraday.status === 'checked' ? 'calendarVerified'
+        : intraday.status === 'partial' ? 'calendarPartial' : 'calendarUnknown';
+      details.push(field(say('intradayCoverage'), say(state)));
+      if (intraday.suspected_gap_count != null) details.push(field(say('intradayGaps'), count(intraday.suspected_gap_count)));
+      if (intraday.incomplete_window_count != null) details.push(field(say('intradayEdges'), count(intraday.incomplete_window_count)));
+    }
     if (run.data_hash) details.push(field(say('dataHash'), run.data_hash, { code: true }));
     find('#report-run-meta').replaceChildren(...details);
 

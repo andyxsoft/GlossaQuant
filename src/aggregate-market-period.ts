@@ -26,6 +26,10 @@ interface BucketBars {
   published: boolean;
 }
 
+export function regularMarketSessions(symbol: string) {
+  return (sessions[symbol.slice(-2)] ?? []).filter(([, , phase]) => phase === 'regular');
+}
+
 export function marketSessionWindow(symbol: string, bar: Pick<Candle, 'time' | 'tradeSession'>): Bucket | undefined {
   const phases = sessions[symbol.slice(-2)] ?? [];
   if (!phases.length) return;

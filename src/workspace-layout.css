@@ -78,6 +78,15 @@
 .empty-report { padding: 17px; color: var(--muted); font-size: 12px; }
 #market-auth-dialog { width: min(390px, calc(100% - 30px)); padding: 20px; }
 #market-auth-form { display: grid; gap: 9px; }
+#longbridge-account-dialog { width: min(440px, calc(100% - 30px)); padding: 20px; }
+#longbridge-account-form { display: grid; gap: 16px; }
+.longbridge-account-options { display: grid; gap: 8px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.longbridge-account-options legend { margin-bottom: 8px; }
+.longbridge-account-options label { display: flex; align-items: center; gap: 8px; }
+.longbridge-account-options input[type="radio"] { accent-color: var(--accent); }
+.longbridge-account-options small { display: block; margin-top: 2px; }
+#longbridge-signup-offer:not([hidden]) { display: grid; justify-items: start; gap: 8px; }
+#longbridge-signup-offer :is(h3, p) { margin: 0; }
 .auth-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .backtest-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; min-width: 0; }
 .backtest-header .backtest-actions select { min-width: 0; max-width: min(32vw, 18rem); }

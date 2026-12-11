@@ -1,3 +1,5 @@
+import { marketSessionWindow, regularMarketSessions } from '../src/aggregate-market-period.ts';
+import { marketPeriodSeconds } from '../src/market-periods.ts';
 import { chartLocalTime, chartTimeValue, marketClock, utcClock } from '../src/exchange-time.ts';
 
 const daySeconds = 86_400;
@@ -91,6 +93,91 @@ function incompleteEdge(explicit, start, end, known, missing) {
   return known.filter(({ day }) => day >= start && day <= end).length === dayCount(start, end) ? false : null;
 }
 
+function intradayQuality({ candles, known, missing, dateOfBar, symbol, period, from, to, clock, now, allSessions, completeSample }) {
+  const phases = regularMarketSessions(symbol);
+  const step = marketPeriodSeconds(period);
+  const unavailable = { status: 'unavailable', reason: 'calendar_or_session_unknown' };
+  if (!completeSample) return { status: 'unavailable', reason: 'incomplete_sample' };
+  if (!known.length || !phases.length || !Number.isFinite(step) || step <= 0) return unavailable;
+
+  const first = from ?? candles[0]?.time;
+  const last = Math.min(to ?? (candles.at(-1)?.periodEnd ?? candles.at(-1)?.time + step), now);
+  if (!Number.isFinite(first) || !(last > first)) return unavailable;
+
+  const absent = new Set(missing);
+  const byDay = new Map();
+  for (const bar of candles) {
+    const day = dateOfBar(bar);
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(bar);
+  }
+  const diagnostic = {
+    status: 'checked', checked_trading_days: 0, suspected_gap_count: 0, suspected_missing_bars: 0,
+    incomplete_window_count: 0, extended_boundaries_unverified: allSessions, examples: [],
+  };
+  function recordGap(day, kind, start, end) {
+    const estimated = Math.floor((end - start) / step);
+    if (estimated < 1) return;
+    if (kind === 'internal') {
+      diagnostic.suspected_gap_count++;
+      diagnostic.suspected_missing_bars += estimated;
+    } else diagnostic.incomplete_window_count++;
+    if (diagnostic.examples.length < exampleLimit) {
+      diagnostic.examples.push({ day, kind, from: iso(start), to: iso(end), expected_bars: estimated });
+    }
+  }
+  function scanWindow(day, bars, start, end) {
+    if (!(end > start)) return;
+    let next = start;
+    let seen = false;
+    for (const bar of bars) {
+      if (bar.time < start || bar.time >= end) continue;
+      recordGap(day, seen ? 'internal' : 'start', next, bar.time);
+      next = Math.max(next, Math.min(end, bar.periodEnd ?? bar.time + step));
+      seen = true;
+    }
+    recordGap(day, seen ? 'end' : 'empty_session', next, end);
+  }
+  const market = marketKeys[symbol.slice(-2)];
+  for (const { day, status } of known) {
+    if (status === 'closed' || absent.has(day)) continue;
+    const midnight = chartLocalTime(`${day}T00:00`, clock);
+    const closingTime = schedules[market]?.[status];
+    if (midnight === undefined || !closingTime) { diagnostic.status = 'partial'; continue; }
+    const close = chartLocalTime(`${day}T${closingTime}`, clock);
+    if (close === undefined) { diagnostic.status = 'partial'; continue; }
+    const bars = byDay.get(day) ?? [];
+    let checked = false;
+    for (const [openMinute, closeMinute] of phases) {
+      const start = Math.max(first, midnight + openMinute * 60);
+      const end = Math.min(last, midnight + closeMinute * 60, close);
+      if (end <= start) continue;
+      checked = true;
+      scanWindow(day, bars, start, end);
+    }
+    if (allSessions) {
+      // Extended sessions vary by calendar and provider. Inspect only the gaps
+      // between observed bars in the same phase and leave its edges unverified.
+      const windows = new Map();
+      for (const bar of bars) {
+        const phase = marketSessionWindow(symbol, bar);
+        if (!phase || phase.phase === 'regular') continue;
+        if (!windows.has(phase.start)) windows.set(phase.start, { phase, bars: [] });
+        windows.get(phase.start).bars.push(bar);
+      }
+      for (const { phase, bars: observed } of windows.values()) {
+        const start = observed[0].time;
+        const end = Math.min(last, phase.end, observed.at(-1).periodEnd ?? observed.at(-1).time + step);
+        scanWindow(day, observed, start, end);
+        checked = true;
+      }
+    }
+    if (checked) diagnostic.checked_trading_days++;
+  }
+  if (allSessions) diagnostic.status = 'partial';
+  return diagnostic;
+}
+
 export function marketCoverage({ candles, symbol = null, period = null, source = 'cache', from = null, to = null,
   db, now = Date.now() / 1000, confirmed = source === 'cache', tradeSessions = 'intraday', completeSample = true }) {
   const region = /\.(US|HK|SH|SZ|SG)$/.exec(symbol ?? '')?.[1];
@@ -134,6 +221,7 @@ export function marketCoverage({ candles, symbol = null, period = null, source =
     incomplete_explicit_end: null,
     latest_expected_trading_date: null,
   };
+  if (!calendarBars && market) coverage.intraday_coverage = { status: 'unavailable', reason: 'sample_range_unknown' };
   if (!market || first == null || last == null || first > last) return coverage;
 
   const today = tradingDate(now, clock);
@@ -151,12 +239,21 @@ export function marketCoverage({ candles, symbol = null, period = null, source =
   const scope = { from, to, first, last, today, now, market, clock, allSessions, daily: period === '1D' };
   const expected = known.filter((day) => fullTradingDay(day, scope)).map(({ day }) => day);
   if (coverage.calendar_verified) coverage.latest_expected_trading_date = expected.at(-1) ?? null;
-  if (!completeSample) return coverage;
+  if (!completeSample) {
+    if (coverage.intraday_coverage) coverage.intraday_coverage.reason = 'incomplete_sample';
+    return coverage;
+  }
   const observed = new Set(candles.map(dateOfBar));
   const missing = expected.filter((day) => !observed.has(day));
   coverage.missing_trading_days = missing.length;
   coverage.missing_trading_examples = missing.slice(0, exampleLimit);
   coverage.incomplete_explicit_start = incompleteEdge(from != null, first, firstDate ?? last, known, missing);
   coverage.incomplete_explicit_end = incompleteEdge(to != null, lastDate ?? first, last, known, missing);
+  if (!calendarBars) {
+    const diagnostic = intradayQuality({ candles, known, missing, dateOfBar,
+      symbol, period, from, to, clock, now, allSessions, completeSample });
+    if (diagnostic.status === 'checked' && !coverage.calendar_verified) diagnostic.status = 'partial';
+    coverage.intraday_coverage = diagnostic;
+  }
   return coverage;
 }

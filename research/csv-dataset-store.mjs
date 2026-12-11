@@ -179,12 +179,17 @@ export function createCsvDatasetStore(dataDir) {
       });
     },
 
-    list({ limit, offset }) {
-      return access(false, () => ({ total: 0, datasets: [] }), (db) => ({
-        total: db.prepare('SELECT COUNT(*) AS count FROM csv_dataset').get().count,
-        datasets: db.prepare('SELECT * FROM csv_dataset ORDER BY updated_at DESC, dataset_id LIMIT ? OFFSET ?')
-          .all(limit, offset).map(summary),
-      }));
+    list({ limit, offset, query = '' }) {
+      return access(false, () => ({ total: 0, datasets: [] }), db => {
+        const where = query ? `WHERE instr(upper(coalesce(json_extract(provenance, '$.symbol'), json_extract(header, '$.name'))), ?) > 0
+                                    OR instr(upper(json_extract(provenance, '$.file_name')), ?) > 0` : '';
+        const args = query ? [query, query] : [];
+        return {
+          total: db.prepare(`SELECT COUNT(*) AS count FROM csv_dataset ${where}`).get(...args).count,
+          datasets: db.prepare(`SELECT * FROM csv_dataset ${where} ORDER BY updated_at DESC, dataset_id LIMIT ? OFFSET ?`)
+            .all(...args, limit, offset).map(summary),
+        };
+      });
     },
 
     read(datasetId, { from, to, limit, recent = false }) {

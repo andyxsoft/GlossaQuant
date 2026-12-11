@@ -8,9 +8,10 @@ if (!windows && process.platform !== 'linux') throw new Error('Mac 请用 sh scr
 const localData = windows ? process.env.LOCALAPPDATA : join(homedir(), '.local', 'opt');
 const settingsRoot = windows ? process.env.APPDATA : (process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'));
 if (!localData || !settingsRoot) throw new Error('无法定位当前用户的应用和数据目录。');
-const appId = 'local.trading.workbench';
+const { identifier: appId, productName } = JSON.parse(await readFile(
+  new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
 const target = resolve('src-tauri/target');
-const destination = process.env.WORKBENCH_INSTALL_DIR || join(localData, 'Quant Workbench');
+const destination = process.env.WORKBENCH_INSTALL_DIR || await defaultInstallDirectory();
 if (!isAbsolute(destination) || /[\r\n]/.test(destination)) {
   throw new Error('WORKBENCH_INSTALL_DIR 需要不含换行的绝对路径。');
 }
@@ -21,6 +22,23 @@ if (!npm) throw new Error('请通过 npm run workbench:install 启动安装。')
 
 function run(command, args, options = {}) {
   execFileSync(command, args, { stdio: 'inherit', ...options });
+}
+
+async function defaultInstallDirectory() {
+  const legacy = join(localData, 'Quant Workbench');
+  const directory = await lstat(legacy).catch(error => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  return directory?.isDirectory() && await readInstallMarker(legacy) === appId
+    ? legacy : join(localData, productName);
+}
+
+async function readInstallMarker(directory) {
+  return readFile(join(directory, 'workbench-id'), 'utf8').then(value => value.trim(), error => {
+    if (error.code === 'ENOENT' || error.code === 'EISDIR') return '';
+    throw error;
+  });
 }
 
 run(process.execPath, [npm, 'run', 'build']);
@@ -54,6 +72,12 @@ async function installProgram() {
       await copyFile(join(target, 'research-runtime', name), join(research, name));
     }
     await cp('skills', join(stage, 'agent', 'skills'), { recursive: true });
+    const docs = join(stage, 'docs');
+    await mkdir(docs);
+    for (const name of ['README.md', 'agent.md', 'architecture.md']) {
+      await copyFile(join('docs', name), join(docs, name));
+    }
+    await cp('docs/indicators', join(docs, 'indicators'), { recursive: true });
     await copyFile('src-tauri/icons/icon.png', join(stage, 'icon.png'));
     await writeFile(join(stage, 'workbench-id'), `${appId}\n`);
 
@@ -63,9 +87,8 @@ async function installProgram() {
     });
     const previous = join(lock, 'previous');
     if (current) {
-      const id = current.isDirectory() && await readFile(join(installDir, 'workbench-id'), 'utf8')
-        .catch(error => { if (error.code === 'ENOENT') return ''; throw error; });
-      if (id !== `${appId}\n`) throw new Error(`安装路径已由其他文件使用 ${installDir}`);
+      const id = current.isDirectory() && await readInstallMarker(installDir);
+      if (id !== appId) throw new Error(`安装路径已由其他文件使用 ${installDir}`);
       await rename(installDir, previous);
     }
     try {
@@ -90,14 +113,15 @@ async function installProgram() {
 
 async function installLinuxShortcut() {
   const root = join(settingsRoot, 'applications');
-  const quote = value => `"${value.replace(/[\\"$`]/g, match => `\\${match}`).replaceAll('%', '%%')}"`;
+  const escapeValue = value => value.replaceAll('\\', '\\\\').replaceAll('\t', '\\t');
+  const executable = join(installDir, program).replace(/[\\"$`]/g, match => `\\${match}`).replaceAll('%', '%%');
   await mkdir(root, { recursive: true });
   await writeFile(join(root, 'quant-workbench.desktop'), [
     '[Desktop Entry]',
     'Type=Application',
-    'Name=Quant Workbench',
-    `Exec=${quote(join(installDir, program))} --browser`,
-    `Icon=${join(installDir, 'icon.png')}`,
+    `Name=${productName}`,
+    `Exec=${escapeValue(`"${executable}" --browser`)}`,
+    `Icon=${escapeValue(join(installDir, 'icon.png'))}`,
     'Terminal=false',
     'Categories=Office;Finance;',
     '',

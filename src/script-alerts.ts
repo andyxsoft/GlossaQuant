@@ -27,6 +27,7 @@ export interface ScriptAlertDraft {
   selection: MarketSelection;
   condition: ScriptAlertCondition;
   frequency: AlertFrequency;
+  realtime?: boolean;
   expiresAt?: number | null;
 }
 
@@ -37,6 +38,7 @@ export interface ScriptAlertInput {
   inputs: Record<string, PineInputValue>;
   condition: ScriptAlertCondition;
   frequency: AlertFrequency;
+  realtime?: boolean;
   expiresAt?: number | null;
 }
 
@@ -69,6 +71,7 @@ export interface ScriptAlertEvent {
   fills?: string[];
   messages?: string[];
   triggeredAt: number;
+  realtime?: boolean;
   draftOrigin?: DraftObservationOrigin;
 }
 
@@ -155,7 +158,8 @@ function strategyFills(strategy: StrategyResult, action: 'any' | 'entry' | 'exit
   return byTime;
 }
 
-export function observeScriptAlert(candles: readonly Candle[], result: PineResult, condition: ScriptAlertCondition, after: number) {
+export function observeScriptAlert(candles: readonly Candle[], result: PineResult, condition: ScriptAlertCondition,
+  after: number, priorUpdate?: { value?: number }) {
   if (condition.kind !== 'plot') {
     const fillAction = condition.kind === 'fills' ? condition.action : condition.kind === 'alertCalls' && condition.includeFills ? 'any' : undefined;
     if (fillAction && !result.strategy) throw new Error('The script did not return strategy results');
@@ -183,12 +187,12 @@ export function observeScriptAlert(candles: readonly Candle[], result: PineResul
   return candles.flatMap(({ time }, index): ScriptAlertObservation[] => {
     if (time <= after) return [];
     const value = values.get(time);
-    const previous = values.get(candles[index - 1]?.time);
+    const previous = priorUpdate ? priorUpdate.value : values.get(candles[index - 1]?.time);
     return [{ barTime: time, value, matched: value !== undefined && crossed(condition.comparison, condition.threshold, value, previous) }];
   });
 }
 
-function alertDataset(market: MarketSelection, source: Candle[]): Dataset {
+export function alertDataset(market: MarketSelection, source: Candle[]): Dataset {
   const candles = isCustomMarketPeriod(market.period) ? aggregateMarketPeriod(market.symbol, market.period).snapshot(source).candles : source;
   return { name: market.symbol, candles, interval: marketPeriodSeconds(market.period), hasVolume: true,
     pineTimeframe: marketPeriodTimeframe(market.period), cadenceLabel: marketPeriodLabel(market.period),
@@ -202,7 +206,7 @@ export function createScriptAlertMonitor(options: MonitorOptions) {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function poll() {
-    const rules = (await options.list()).rules.filter((rule) => rule.status === 'active');
+    const rules = (await options.list()).rules.filter((rule) => rule.status === 'active' && !rule.realtime);
     const activeIds = new Set(rules.map(({ id }) => id));
     for (const id of initialized.keys()) if (!activeIds.has(id)) initialized.delete(id);
     if (!rules.length) { options.onStatus('idle'); return; }

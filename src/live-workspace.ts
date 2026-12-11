@@ -1,10 +1,12 @@
+import { browserScreen } from './browser-screen';
+import { marketDataSourceState, requireMarketData, type MarketDataSource } from './market-data-gateway';
 import { workspaceStorage } from './workspace-storage';
 import { aggregateMarketPeriod } from './aggregate-market-period';
 import { retainEarlierHistory } from './chart-history';
 import { sameCandles, type Candle, type Dataset } from './data';
 import { getLocale, onLocaleChange, t } from './i18n';
 import {
-  authorizeMarket, cachedMarket, demoPeriodGroups, desktop, isCustomMarketPeriod, lastMarketSelection, listenMarket, listenMarketCache, marketError,
+  authorizeMarket, cachedMarket, demoPeriodGroups, desktop, isCustomMarketPeriod, lastMarketSelection, listenMarket, listenMarketCache, listenMarketReconnect, marketError,
   marketPeriodGroups, marketPeriodLabel, marketPeriodSeconds, marketPeriodTimeframe, marketSelection, normalizeMarketPeriod,
   rememberMarket, sameMarketSelection, sourceMarketSelection, stopMarket, supportsFullMarketSession, syncMarket,
   type MarketPeriod, type MarketSelection, type MarketUpdate,
@@ -30,7 +32,7 @@ export function createLiveWorkspace(
   applyUpdate: (update: MarketUpdate) => void,
   work: (work: () => Promise<void>) => Promise<void>,
   canLoad: () => boolean,
-  onSelection: (selection?: MarketSelection, preserveIntervalPosition?: boolean) => boolean,
+  onSelection: (selection?: MarketSelection, preserveIntervalPosition?: boolean, provider?: MarketDataSource) => boolean,
   onSync: (selectionChanged: boolean) => void | Promise<void>,
   onIntent: () => void,
   onDemoPeriod: (period: MarketPeriod) => void,
@@ -43,6 +45,12 @@ export function createLiveWorkspace(
   const trouble = find('data-error');
   const connectionStatus = find('market-connection-status');
   const setupNotice = find('market-setup-notice');
+  const accountDialog = find<HTMLDialogElement>('longbridge-account-dialog');
+  const accountForm = find<HTMLFormElement>('longbridge-account-form');
+  const existingAccount = find<HTMLInputElement>('longbridge-account-existing');
+  const newAccount = find<HTMLInputElement>('longbridge-account-new');
+  const signupOffer = find('longbridge-signup-offer');
+  const continueAccount = find<HTMLButtonElement>('continue-longbridge-account');
   const auth = find<HTMLDialogElement>('market-auth-dialog');
   const authorize = find<HTMLButtonElement>('authorize-market');
   const refresh = find<HTMLButtonElement>('refresh-market');
@@ -58,8 +66,10 @@ export function createLiveWorkspace(
   let source: MarketSelection | undefined;
   let aggregation: ReturnType<typeof aggregateMarketPeriod> | undefined;
   let pending: MarketSelection | undefined;
+  let pendingSource: MarketDataSource = 'longbridge';
   let synchronizing = false;
   let subscribed = false;
+  let reconciling = false;
   let periodEnabled = true;
   let periodContext = '';
   let setupSeen = false;
@@ -135,7 +145,7 @@ export function createLiveWorkspace(
     } else applyUpdate(update);
   }
 
-  async function load(selection: MarketSelection, preserveIntervalPosition = false) {
+  async function load(selection: MarketSelection, preserveIntervalPosition = false, provider: MarketDataSource = 'longbridge') {
     const switching = !sameMarketSelection(selection, active);
     if (switching) lastSync = undefined;
     active = requested = selection;
@@ -147,7 +157,7 @@ export function createLiveWorkspace(
     refreshPeriodSelector();
     rememberMarket(selection);
     showSessionOption(selection);
-    const resetDisplay = onSelection(selection, preserveIntervalPosition);
+    const resetDisplay = onSelection(selection, preserveIntervalPosition, provider);
     error();
     updates.clear();
     designate('正在读取本地行情');
@@ -216,12 +226,16 @@ export function createLiveWorkspace(
   function flush() {
     if (!pending || !canLoad()) return;
     const next = pending;
+    const provider = pendingSource;
     pending = undefined;
-    void work(() => load(next, true));
+    void work(() => load(next, true, provider));
   }
 
-  function openSelection(selection: MarketSelection) {
+  function openSelection(selection: MarketSelection, provider = marketDataSourceState().source) {
+    try { requireMarketData('sync_market', provider); }
+    catch (failure) { error(marketError(failure)); return; }
     pending = selection;
+    pendingSource = provider;
     refreshPeriodSelector();
     if (supportsFullMarketSession(selection)) {
       regularOnly = (selection.tradeSessions ?? 'intraday') === 'intraday';
@@ -267,11 +281,32 @@ export function createLiveWorkspace(
     if (!manual && !submitAuth.disabled) authForm.requestSubmit();
   }
 
-  authorize.addEventListener('click', () => openAuthorization());
+  function updateAccountChoice() {
+    signupOffer.hidden = !newAccount.checked;
+    continueAccount.hidden = newAccount.checked;
+    continueAccount.disabled = !existingAccount.checked;
+  }
+
+  function chooseAccount() {
+    if (!desktop || accountDialog.open || auth.open) return;
+    accountForm.reset();
+    updateAccountChoice();
+    accountDialog.showModal();
+  }
+
+  accountForm.addEventListener('change', updateAccountChoice);
+  accountForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!accountDialog.open || !existingAccount.checked) return;
+    accountDialog.close();
+    openAuthorization();
+  });
+  find('close-longbridge-account').addEventListener('click', () => accountDialog.close());
+  authorize.addEventListener('click', chooseAccount);
   find('market-manual-connect').addEventListener('click', () => openAuthorization(true));
   find('connect-market-first-run').addEventListener('click', () => {
     setupNotice.hidden = true;
-    openAuthorization();
+    chooseAccount();
   });
   find('dismiss-market-first-run').addEventListener('click', () => { setupNotice.hidden = true; });
   find('close-market-auth').addEventListener('click', () => auth.close());
@@ -288,13 +323,45 @@ export function createLiveWorkspace(
       clientId.value = '';
       setupNotice.hidden = true;
       auth.close();
-      syncForm();
+      openSelection(selectionForPeriod(pending?.symbol ?? requested.symbol, pending?.period ?? requested.period), 'longbridge');
     }, (failure: unknown) => { authStatus.textContent = marketError(failure); })
       .finally(() => {
         clientId.disabled = false;
         submitAuth.disabled = false;
       });
   });
+
+  async function reconcileBrowserMarket() {
+    const selection = active;
+    if (!selection || pending || synchronizing || reconciling || marketDataSourceState().source !== 'longbridge') return;
+    const current = readDataset();
+    if (current.demo || current.name !== selection.symbol || !current.candles.length) return;
+    reconciling = true;
+    try {
+      const result = await syncMarket(selection);
+      if (active !== selection || pending) return;
+      if (result.source) aggregation?.seed(result.source.candles, result.source.current, result.candles);
+      const last = readDataset().candles.at(-1);
+      for (const candle of result.candles) {
+        if (!last || candle.time > last.time || (candle.time === last.time && !sameCandles([last], [candle]))) {
+          applyUpdate({ ...selection, candle, confirmed: true });
+        }
+      }
+      if (result.current) applyUpdate({ ...selection, candle: result.current, confirmed: false });
+      subscribed = result.subscribed;
+      if (!result.warning) lastSync = Date.now();
+      designate(subscribed ? '长桥已订阅' : '历史行情', subscribed ? 'streaming' : result.warning ? 'stale' : '');
+      error(result.warning);
+    } catch (failure) {
+      if (active === selection && !pending) {
+        subscribed = false;
+        designate('本地缓存 · 等待连接', 'stale');
+        error(marketError(failure));
+      }
+    } finally {
+      reconciling = false;
+    }
+  }
 
   return {
     open,
@@ -330,6 +397,12 @@ export function createLiveWorkspace(
       find('data-source-settings').hidden = false;
       void listenMarket(receive).catch((failure: unknown) => error(marketError(failure)));
       void listenMarketCache(error).catch((failure: unknown) => error(marketError(failure)));
+      if (browserScreen) {
+        void listenMarketReconnect(reconcileBrowserMarket)?.catch(() => { /* Visible charts can retry below. */ });
+        window.setInterval(() => {
+          if (!document.hidden && !subscribed) void reconcileBrowserMarket();
+        }, 30_000);
+      }
       if (loadLastSelection) open(requested.symbol);
     },
     pause() {

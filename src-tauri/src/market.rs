@@ -25,6 +25,8 @@ use tokio::{
     time::timeout,
 };
 
+use crate::market_region::MarketRegion;
+
 #[path = "market_auth.rs"]
 mod auth;
 #[path = "market_cache.rs"]
@@ -39,6 +41,8 @@ pub(super) mod company_events;
 pub(super) mod exchange_status;
 #[path = "market_forward.rs"]
 pub(super) mod forward;
+#[path = "market_chart_history.rs"]
+mod chart_history;
 #[path = "market_history.rs"]
 pub(super) mod historical;
 #[path = "market_hours.rs"]
@@ -72,7 +76,7 @@ const ALERT_CONNECT_INTERVAL: Duration = Duration::from_secs(60);
 const SUBSCRIPTION_TIMEOUT: Duration = Duration::from_secs(5);
 const NO_MARKET_DATA: &str = "长桥没有返回该标的和时段的行情";
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ChartTradeSessions {
     #[default]
@@ -341,6 +345,7 @@ fn month_after(date: Date, months: u8) -> Option<Date> {
 
 #[derive(Default)]
 pub struct MarketState {
+    pub(crate) region: MarketRegion,
     session: Mutex<Option<MarketSession>>,
     alert_connect_attempt: Mutex<Option<Instant>>,
     chart_requests: Mutex<secondary::ChartRequests>,
@@ -353,6 +358,10 @@ pub struct MarketState {
 }
 
 impl MarketState {
+    pub(crate) fn new(region: MarketRegion) -> Self {
+        Self { region, ..Self::default() }
+    }
+
     async fn session(&self) -> tokio::sync::MutexGuard<'_, Option<MarketSession>> {
         let mut session = self.session.lock().await;
         if session
@@ -372,6 +381,8 @@ struct MarketSession {
     push_is_open: Arc<AtomicBool>,
     quote_subscriptions: live_quotes::QuoteSubscriptionSession,
     candle_feeds: secondary::CandleFeeds,
+    chart_history: chart_history::ChartHistory,
+    quote_snapshots: Arc<symbols::QuoteSnapshots>,
     candle_fence: mpsc::UnboundedSender<oneshot::Sender<()>>,
 }
 
@@ -417,33 +428,13 @@ struct MarketConfig {
     screener_http: Option<HttpClient>,
 }
 
-fn configure(config: Config, http_config: Option<HttpClientConfig>) -> MarketConfig {
-    let mainland = !matches!(
-        env::var("LONGPORT_REGION")
-            .or_else(|_| env::var("LONGBRIDGE_REGION"))
-            .as_deref(),
-        Ok("hk" | "global")
-    );
+fn configure(config: Config, http_config: Option<HttpClientConfig>, region: MarketRegion) -> MarketConfig {
     let http = env::var("LONGPORT_HTTP_URL")
         .or_else(|_| env::var("LONGBRIDGE_HTTP_URL"))
-        .unwrap_or_else(|_| {
-            if mainland {
-                "https://openapi.longbridge.cn"
-            } else {
-                "https://openapi.longbridge.com"
-            }
-            .into()
-        });
+        .unwrap_or_else(|_| region.api_url().into());
     let ws = env::var("LONGPORT_QUOTE_WS_URL")
         .or_else(|_| env::var("LONGBRIDGE_QUOTE_WS_URL"))
-        .unwrap_or_else(|_| {
-            if mainland {
-                "wss://openapi-quote.longbridge.cn/v2"
-            } else {
-                "wss://openapi-quote.longbridge.com/v2"
-            }
-            .into()
-        });
+        .unwrap_or_else(|_| region.quote_url().into());
     let screener_http = http_config.map(|http_config| {
         let mut client =
             HttpClient::new(http_config.http_url(http.clone())).header("accept-language", "zh-CN");
@@ -468,9 +459,9 @@ fn configure(config: Config, http_config: Option<HttpClientConfig>) -> MarketCon
     }
 }
 
-async fn cached_config(directory: &Path) -> Result<MarketConfig, String> {
+async fn cached_config(directory: &Path, region: MarketRegion) -> Result<MarketConfig, String> {
     if let Ok(config) = Config::from_apikey_env() {
-        return Ok(configure(config, HttpClientConfig::from_apikey_env().ok()));
+        return Ok(configure(config, HttpClientConfig::from_apikey_env().ok(), region));
     }
     let client = local_client(directory).ok_or(NEED_AUTH)?;
     let needs_browser = Notify::new();
@@ -484,7 +475,7 @@ async fn cached_config(directory: &Path) -> Result<MarketConfig, String> {
             .map_err(|_| NEED_AUTH)?,
     };
     let http = HttpClientConfig::from_oauth(oauth.clone());
-    Ok(configure(Config::from_oauth(oauth), Some(http)))
+    Ok(configure(Config::from_oauth(oauth), Some(http), region))
 }
 
 fn make_session(
@@ -514,6 +505,8 @@ fn make_session(
     ));
     live_quotes::restore_quote_watch(app, state.quote_watch.clone(), quote_subscriptions.clone());
     MarketSession {
+        chart_history: chart_history::ChartHistory::new(quotes.clone()),
+        quote_snapshots: Arc::default(),
         quotes,
         screener,
         screener_http: config.screener_http,
@@ -531,7 +524,7 @@ async fn market_session<'a>(
     let mut guard = state.session().await;
     if guard.is_none() {
         let directory = data_directory(app)?;
-        let config = cached_config(&directory).await?;
+        let config = cached_config(&directory, state.region).await?;
         *guard = Some(make_session(
             app,
             directory.join("market.sqlite3"),
@@ -564,6 +557,14 @@ async fn existing_quote_context(state: &MarketState) -> Option<QuoteContext> {
     existing_quote_session(state)
         .await
         .map(|(quotes, _)| quotes)
+}
+
+async fn existing_chart_history(state: &MarketState) -> Option<chart_history::ChartHistory> {
+    state
+        .session()
+        .await
+        .as_ref()
+        .map(|session| session.chart_history.clone())
 }
 
 #[derive(Serialize)]
@@ -730,21 +731,15 @@ async fn history(
     count: usize,
 ) -> Result<Vec<StoredCandle>, String> {
     let anchor = anchor.map(|value| key.offset_time(value)).transpose()?;
-    history_at(quotes, key, forward, anchor, count).await
+    let bars = history_page_at(quotes, key, forward, anchor, count).await?;
+    Ok(sorted_history_rows(key, bars))
 }
 
-async fn history_at(
-    quotes: &QuoteContext,
-    key: &MarketKey,
-    forward: bool,
-    anchor: Option<PrimitiveDateTime>,
-    count: usize,
-) -> Result<Vec<StoredCandle>, String> {
-    let bars = history_page_at(quotes, key, forward, anchor, count).await?;
+fn sorted_history_rows(key: &MarketKey, bars: Vec<Candlestick>) -> Vec<StoredCandle> {
     let mut rows: Vec<_> = bars.into_iter().filter_map(|bar| key.candle(bar)).collect();
     rows.sort_unstable_by_key(|row| row.source_time);
     rows.dedup_by_key(|row| row.candle.time);
-    Ok(rows)
+    rows
 }
 
 async fn history_page_at(
@@ -754,12 +749,23 @@ async fn history_page_at(
     anchor: Option<PrimitiveDateTime>,
     count: usize,
 ) -> Result<Vec<Candlestick>, String> {
+    request_history_page(quotes, key, forward, anchor, count, AdjustType::NoAdjust).await
+}
+
+async fn request_history_page(
+    quotes: &QuoteContext,
+    key: &MarketKey,
+    forward: bool,
+    anchor: Option<PrimitiveDateTime>,
+    count: usize,
+    adjustment: AdjustType,
+) -> Result<Vec<Candlestick>, String> {
     timeout(
         REQUEST_TIMEOUT,
         quotes.history_candlesticks_by_offset(
             &key.symbol,
             key.period.sdk,
-            AdjustType::NoAdjust,
+            adjustment,
             forward,
             anchor,
             count.min(MAX_LIMIT),
@@ -789,7 +795,7 @@ fn save_history(
 }
 
 async fn fill_missing(
-    quotes: &QuoteContext,
+    history: &chart_history::ChartHistory,
     cache: &mut Cache,
     key: &MarketKey,
     limit: usize,
@@ -807,7 +813,9 @@ async fn fill_missing(
         let mut cursor = last.source_time;
         // Forward pages cover a stale cache without fetching the same historical prefix again.
         for page in 0..4 {
-            let next = history(quotes, key, true, Some(cursor + 60), MAX_LIMIT).await?;
+            let next = history
+                .rows_from_offset(key, true, Some(cursor + 60), MAX_LIMIT)
+                .await?;
             let next: Vec<_> = next
                 .into_iter()
                 .filter(|row| row.source_time > cursor)
@@ -824,21 +832,18 @@ async fn fill_missing(
             }
         }
     } else {
-        let latest = history(quotes, key, false, None, limit.saturating_add(1)).await?;
+        let latest = history
+            .rows_from_offset(key, false, None, limit.saturating_add(1))
+            .await?;
         fetched += save_history(cache, key, latest, now, &mut current)?;
     }
 
     let rows = cache.read(key, limit)?;
     if rows.len() < limit {
         if let Some(first) = rows.first() {
-            let earlier = history(
-                quotes,
-                key,
-                false,
-                Some(first.source_time - 60),
-                limit - rows.len(),
-            )
-            .await?;
+            let earlier = history
+                .rows_from_offset(key, false, Some(first.source_time - 60), limit - rows.len())
+                .await?;
             let earlier: Vec<_> = earlier
                 .into_iter()
                 .filter(|row| row.source_time < first.source_time)
@@ -932,9 +937,9 @@ pub async fn sync_comparison_market(
     }
 
     // Comparison reads share the enabled chart session and have no subscription or authorization lifecycle.
-    let quotes = existing_quote_context(&state).await;
-    let synchronization = match quotes {
-        Some(quotes) => fill_missing(&quotes, &mut cache, &key, limit)
+    let history = existing_chart_history(&state).await;
+    let synchronization = match history {
+        Some(history) => fill_missing(&history, &mut cache, &key, limit)
             .await
             .map(|(fetched, _, warning)| (fetched, warning)),
         None => Err("长桥行情尚未连接。连接后可继续补齐对比行情。".into()),
@@ -950,34 +955,50 @@ pub async fn sync_market(
     period: String,
     limit: usize,
     trade_sessions: Option<ChartTradeSessions>,
+    view: Option<String>,
 ) -> Result<MarketSnapshot, String> {
-    let trade_sessions = trade_sessions.unwrap_or_default();
-    let key = MarketKey::parse_chart(&symbol, &period, trade_sessions)?;
-    let directory = data_directory(&app)?;
-    let path = directory.join("market.sqlite3");
+    let key = MarketKey::parse_chart(&symbol, &period, trade_sessions.unwrap_or_default())?;
+    let path = data_directory(&app)?.join("market.sqlite3");
     let limit = limit.clamp(1, MAX_LIMIT);
     let mut cache = Cache::open(&path)?;
     let original = cache.read(&key, limit)?;
     let cached = original.len();
-    let mut requests = state.chart_requests.lock().await;
-    requests.primary = Some(key.clone());
-    let scope = requests.sources();
-    let guard = match market_session(&app, &state).await {
-        Ok(guard) => guard,
-        Err(error) if cached > 0 => {
-            return Ok(snapshot(original, cached, 0, false, None, Some(error)))
+    let history = {
+        let mut requests = state.chart_requests.lock().await;
+        requests.set_primary(view.as_deref(), Some(key.clone()));
+        match market_session(&app, &state).await {
+            Ok(guard) => {
+                let session = guard.as_ref().expect("market session initialized");
+                let scope = requests.sources(&session.candle_feeds);
+                secondary::prune_feeds(session, &scope).await;
+                session.chart_history.clone()
+            }
+            Err(error) if cached > 0 => {
+                return Ok(snapshot(original, cached, 0, false, None, Some(error)));
+            }
+            Err(error) => return Err(error),
         }
-        Err(error) => return Err(error),
     };
-    let session = guard.as_ref().expect("market session initialized");
-    secondary::prune_feeds(session, &scope).await;
     let (fetched, current, mut warning) =
-        match fill_missing(&session.quotes, &mut cache, &key, limit).await {
+        match fill_missing(&history, &mut cache, &key, limit).await {
             Ok(result) => result,
             Err(error) if !cache.read(&key, limit)?.is_empty() => (0, None, Some(error)),
             Err(error) => return Err(error),
         };
-    let (subscribed, current) = match secondary::ensure_feed(session, &key).await {
+    let requested = {
+        let requests = state.chart_requests.lock().await;
+        let session = state.session().await;
+        if let Some(session) = session.as_ref() {
+            secondary::apply_scope(session, &requests)
+                .await
+                .into_iter()
+                .find_map(|(candidate, outcome)| (candidate == key).then_some(outcome))
+                .unwrap_or_else(|| Err(secondary::CONFLICTING_SESSIONS.into()))
+        } else {
+            Err("长桥行情连接已关闭，请重新同步。".into())
+        }
+    };
+    let (subscribed, current) = match requested {
         Ok(streaming) => (
             true,
             current
@@ -1000,11 +1021,30 @@ pub async fn sync_market(
 }
 
 #[tauri::command]
-pub async fn stop_market(state: State<'_, MarketState>) -> Result<(), String> {
+pub async fn stop_market(
+    state: State<'_, MarketState>,
+    view: Option<String>,
+) -> Result<(), String> {
     let mut requests = state.chart_requests.lock().await;
-    requests.primary = None;
-    secondary::prune_existing(&state, &requests.sources()).await;
+    requests.set_primary(view.as_deref(), None);
+    secondary::reconcile_existing(&state, &requests).await;
     Ok(())
+}
+
+pub(crate) async fn release_browser_view(
+    app: &AppHandle,
+    state: &MarketState,
+    owner: &str,
+    disconnected: impl FnOnce() -> bool,
+) {
+    let mut requests = state.chart_requests.lock().await;
+    if !disconnected() {
+        return;
+    }
+    requests.remove_browser(owner);
+    state.quote_watch.replace(Some(owner), Vec::new());
+    let _ = live_quotes::reconcile_quote_watch(app, state).await;
+    secondary::reconcile_existing(state, &requests).await;
 }
 
 #[tauri::command]
@@ -1021,7 +1061,7 @@ pub async fn authorize_market(
     let reused = if reuse_saved == Some(true) && client_id.trim().is_empty() {
         let directory = data_directory(&app)?;
         let _session = state.session.lock().await;
-        match cached_config(&directory).await {
+        match cached_config(&directory, state.region).await {
             Ok(_) => true,
             Err(error) if error == NEED_AUTH => false,
             Err(error) => return Err(error),
@@ -1030,7 +1070,7 @@ pub async fn authorize_market(
         false
     };
     if !reused {
-        auth::authorize(client_id).await?;
+        auth::authorize(client_id, state.region).await?;
     }
     let _requests = state.chart_requests.lock().await;
     let mut session = state.session.lock().await;
@@ -1215,7 +1255,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "uses the locally authorized Longbridge SDK account and network"]
     async fn live_longbridge_history_cache_and_subscription() {
-        let config = cached_config(&env::temp_dir()).await.unwrap();
+        let config = cached_config(&env::temp_dir(), MarketRegion::Global).await.unwrap();
         let (quotes, _receiver) = QuoteContext::new(Arc::new(config.quote));
         let database = env::temp_dir().join(format!(
             "trading-longbridge-live-{}.sqlite3",
@@ -1224,7 +1264,7 @@ mod tests {
         let key = MarketKey::parse("AAPL.US", "1D").unwrap();
         {
             let mut cache = Cache::open(&database).unwrap();
-            let (fetched, _, _) = fill_missing(&quotes, &mut cache, &key, 8).await.unwrap();
+            let (fetched, _, _) = fill_missing(&chart_history::ChartHistory::new(quotes.clone()), &mut cache, &key, 8).await.unwrap();
             let saved = cache.read(&key, 8).unwrap();
             assert_eq!(saved.len(), 8);
             assert!(fetched >= saved.len());
@@ -1232,12 +1272,12 @@ mod tests {
                 .windows(2)
                 .all(|pair| pair[0].source_time < pair[1].source_time));
             assert_eq!(
-                fill_missing(&quotes, &mut cache, &key, 8).await.unwrap().0,
+                fill_missing(&chart_history::ChartHistory::new(quotes.clone()), &mut cache, &key, 8).await.unwrap().0,
                 0
             );
             cache.mark_sync(&key, 0, 8).unwrap();
             assert_eq!(
-                fill_missing(&quotes, &mut cache, &key, 8).await.unwrap().0,
+                fill_missing(&chart_history::ChartHistory::new(quotes.clone()), &mut cache, &key, 8).await.unwrap().0,
                 0
             );
             let subscribed = timeout(
@@ -1260,7 +1300,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "uses the locally authorized Longbridge SDK account and network"]
     async fn live_longbridge_us_sessions() {
-        let config = cached_config(&env::temp_dir()).await.unwrap();
+        let config = cached_config(&env::temp_dir(), MarketRegion::Global).await.unwrap();
         let (quotes, _receiver) = QuoteContext::new(Arc::new(config.quote));
         let full = MarketKey::parse_chart("AAPL.US", "5m", ChartTradeSessions::All).unwrap();
         let bars = history(&quotes, &full, false, None, 720).await.unwrap();

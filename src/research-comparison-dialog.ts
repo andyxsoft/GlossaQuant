@@ -3,6 +3,7 @@ import { getLocale, onLocaleChange, translateLabel, type Locale } from './i18n';
 import { desktop, desktopBridge, invokeResearch } from './market-feed';
 import { renderRunComparison, type RunComparison } from './run-comparison-view';
 import type { StoredRun } from './research-workspace';
+import { historyRunMetadata, type HistoryRun } from './research-history';
 import { onAppearanceChange } from './theme';
 
 interface ComparisonDialogOptions {
@@ -10,7 +11,6 @@ interface ComparisonDialogOptions {
   locked(): boolean;
 }
 
-interface RecentRun { id: string; name: string; engine: string; created_at: string }
 interface RunPair { baseline_run_id: string; candidate_run_id: string }
 interface ComparisonPage extends RunPair { locale: Locale }
 
@@ -98,7 +98,7 @@ export function createResearchComparisonDialog({ currentRun, locked }: Compariso
     candidate: find<HTMLSelectElement>('#research-comparison-candidate-recent'),
   };
   const sides: Side[] = ['baseline', 'candidate'];
-  let inputs: RecentRun[] = [];
+  let inputs: HistoryRun[] = [];
   let recentStatus: Message | undefined;
   let feedback: Message | undefined;
   let launcherFocus: HTMLElement | undefined;
@@ -127,14 +127,10 @@ export function createResearchComparisonDialog({ currentRun, locked }: Compariso
   }
 
   function drawPickers() {
-    const format = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'short' });
     for (const side of sides) {
       const list = pickers[side];
-      list.replaceChildren(new Option(text('selectRecent'), ''), ...inputs.map(({ id, name, engine, created_at }) => {
-        const parsed = Date.parse(created_at);
-        const date = Number.isFinite(parsed) ? format.format(parsed) : '';
-        return new Option([name, engine, date, id].filter(Boolean).join(' · '), id);
-      }));
+      list.replaceChildren(new Option(text('selectRecent'), ''), ...inputs.map(run =>
+        new Option(`${run.name} · ${historyRunMetadata(run)}`, run.id)));
       list.value = inputs.some(({ id }) => id === fields[side].value.trim()) ? fields[side].value.trim() : '';
       list.disabled = !inputs.length;
     }
@@ -166,7 +162,7 @@ export function createResearchComparisonDialog({ currentRun, locked }: Compariso
     const request = ++recentRequest;
     setLatestStatus('loadingRecent');
     try {
-      const { runs } = await invokeResearch<{ runs: RecentRun[] }>('list_runs', { limit: 12 });
+      const { runs } = await invokeResearch<{ runs: HistoryRun[] }>('list_runs', { limit: 12 });
       if (request !== recentRequest || !dialog.open) return;
       inputs = runs;
       drawPickers();
@@ -176,8 +172,7 @@ export function createResearchComparisonDialog({ currentRun, locked }: Compariso
     }
   }
 
-  function open() {
-    const existing = currentRun();
+  function open(existing = currentRun()) {
     if (!desktop || !existing || locked() || dialog.open || document.querySelector('dialog[open]')) return;
     launcherFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : launcher;
     const inherited = Boolean(existing.base_run_id && existing.base_run_id !== existing.id);
@@ -268,7 +263,7 @@ export function createResearchComparisonDialog({ currentRun, locked }: Compariso
     refresh();
   }
 
-  launcher.addEventListener('click', open);
+  launcher.addEventListener('click', () => open());
   action('close').onclick = () => dialog.close();
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
@@ -280,5 +275,5 @@ export function createResearchComparisonDialog({ currentRun, locked }: Compariso
   onAppearanceChange(() => shown?.view.refreshAppearance());
   onLocaleChange(localize);
   localize();
-  return { refresh };
+  return { open, refresh };
 }

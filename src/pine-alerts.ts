@@ -98,13 +98,14 @@ function alertMessage(message: string, candle: Candle, dataset: Dataset, timefra
   });
 }
 
-export function preparePineAlerts(engine: PineTS, script: Indicator, indicator: boolean, confirmedBars: boolean) {
+export function preparePineAlerts(engine: PineTS, script: Indicator, indicator: boolean, confirmedBars: boolean,
+  realtimeAlert: boolean) {
   const prepared = script.prepare();
   const { conditions, hasAlertCalls, plots } = inspectAlertCalls(prepared.fn, indicator);
   const alertConditions: NonNullable<PineResult['alertConditions']> = [];
   if (conditions || hasAlertCalls) engine.setAlertMode('realtime');
 
-  if (conditions || confirmedBars) {
+  if (conditions || confirmedBars || realtimeAlert) {
     const { fn } = prepared;
     const contexts = new WeakSet<Context>();
     prepared.fn = Object.assign((context: Context) => {
@@ -114,6 +115,12 @@ export function preparePineAlerts(engine: PineTS, script: Indicator, indicator: 
           // The native market reader proved this input closed. Preserve the original
           // timestamps exposed to the script, including time_close.
           Object.defineProperty(context.pine.barstate, 'isconfirmed', { value: true });
+        } else if (realtimeAlert) {
+          const barstate = context.pine.barstate;
+          Object.defineProperties(barstate, {
+            isconfirmed: { get: () => !barstate.islast },
+            islastconfirmedhistory: { get: () => context.idx === context.length - 2 },
+          });
         }
         if (conditions) {
           const original = context.pine.alertcondition;
@@ -134,7 +141,7 @@ export function preparePineAlerts(engine: PineTS, script: Indicator, indicator: 
     if (!conditions && !hasAlertCalls) return {};
     const alertEvents: PineAlertEvent[] = [];
     const candle = dataset.candles.at(-1);
-    if (candle && context.pine.barstate.isconfirmed) {
+    if (candle && (realtimeAlert || context.pine.barstate.isconfirmed)) {
       const runtimePlots: RuntimePlot[] = Object.values(context.plots);
       const now = Date.now();
       for (const event of context.alerts) {

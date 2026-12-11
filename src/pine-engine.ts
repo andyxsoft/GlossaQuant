@@ -3,7 +3,7 @@ import { preparePineAlerts } from './pine-alerts';
 import { prepareConfirmedMarketRequests } from './pine-confirmed-request';
 import { candleData, LocalPineMarket, localTicker, localTimeframe } from './pine-market';
 import { readPineMarketRequests, readPineSource } from './pine-runtime-source';
-import { runStrategy } from './pine-strategy';
+import { prepareStrategyWarmup, runStrategy } from './pine-strategy';
 import { validateStrategyMarketRequests } from './pine-strategy-requests';
 import { readPineTradeProperties } from './pine-trade-properties';
 import { pineCandleSources, type PineInput, type PineInputValue, type PineRequest, type PineResult, type PineStrategyInspection } from './pine';
@@ -73,7 +73,7 @@ export async function executePine(data: PineRequest): Promise<PineResult> {
   const timeframe = dataset.pineTimeframe ?? localTimeframe(dataset.interval);
   const market = requests.length || tickSize !== undefined || csv ? new LocalPineMarket(dataset, timeframe, tickSize) : undefined;
   const usesMarketRequests = Boolean(requests.length && market?.longbridge);
-  const protectedRun = declaration === 'strategy' || data.confirmedBars === true;
+  const protectedRun = declaration === 'strategy' || data.confirmedBars === true || data.realtimeAlert === true;
   if (requests.length && declaration === 'strategy' && !market?.longbridge) {
     throw new Error('跨周期策略需要长桥图表或冻结的长桥行情样本');
   }
@@ -83,12 +83,14 @@ export async function executePine(data: PineRequest): Promise<PineResult> {
   const engine = new PineTS(market ?? candleData(dataset), market ? localTicker : 'LOCAL:CSV', timeframe, undefined, undefined, end);
   const script = new Indicator(source);
   const inputs = applyInputs(script, data.inputs);
-  const readAlerts = preparePineAlerts(engine, script, declaration === 'indicator', data.confirmedBars === true);
+  const readAlerts = preparePineAlerts(engine, script, declaration === 'indicator',
+    data.confirmedBars === true, data.realtimeAlert === true);
   if (requests.length && market?.longbridge) prepareConfirmedMarketRequests(script, market, protectedRun);
   if (declaration === 'strategy') {
+    prepareStrategyWarmup(script, data.warmupBars ?? 0);
     for (const [name, value] of Object.entries(tradeProperties ?? {})) script.prop[name] = value;
     const { context, strategy } = await runStrategy(engine, script, dataset.candles, syntax, usesMarketRequests,
-      csv && tickSize === undefined);
+      csv && tickSize === undefined, data.warmupBars);
     if (tickSize !== undefined) strategy.tickSize = tickSize;
     if (market?.warnings.size) strategy.warnings = [...market.warnings, ...strategy.warnings];
     return { overlay: Boolean(context.strategy?.config.overlay), plots: context.plots, inputs, strategy,

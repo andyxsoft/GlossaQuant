@@ -14,6 +14,24 @@ const MAX_BACKFILL_PAGES: usize = MAX_ANCHORED_CANDLES / (MAX_LIMIT - 1) + 1;
 const MISSING_ORIGIN: &str = "找不到脚本提醒的起始 K 线，无法继续计算。";
 const WINDOW_TOO_LONG: &str = "脚本提醒的样本已超过 10,000 根 K 线。";
 
+pub(crate) fn supports_realtime(period: &str) -> bool {
+    super::MarketPeriod::parse(period).is_ok_and(|period| period.minutes > 0)
+}
+
+pub(crate) async fn configure_script_alert_stream(
+    app: AppHandle,
+    state: State<'_, MarketState>,
+    selections: Vec<super::secondary::SecondarySelection>,
+) -> Result<Vec<super::secondary::SecondarySubscription>, String> {
+    super::secondary::set_secondary_chart_subscriptions(
+        app,
+        state,
+        selections,
+        Some(super::secondary::SCRIPT_ALERT_OWNER.into()),
+    )
+    .await
+}
+
 #[tauri::command]
 pub async fn read_script_alert_sample(
     app: AppHandle,

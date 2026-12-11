@@ -1,10 +1,25 @@
-import type { StrategyResult } from './pine';
+import type { ScoringWindow, StrategyResult } from './pine';
 
 interface PerformancePoint { time: number; value: number }
 interface MarketClose { time: number; close: number }
 const maxUtcSeconds = 8_640_000_000_000;
 
+export interface EvaluationRequest {
+  score_from: string;
+  score_to?: string;
+  training_from?: string;
+  training_to?: string;
+  warmup_bars?: number;
+}
+
+export interface ResearchEvaluation {
+  requested: EvaluationRequest;
+  scoring: ScoringWindow & { bars: number };
+  warmup?: ScoringWindow & { bars: number };
+}
+
 export interface BacktestPerformance {
+  scoringWindow?: ScoringWindow;
   initialCapital?: number;
   equity: readonly PerformancePoint[];
   benchmark: readonly PerformancePoint[];
@@ -52,8 +67,11 @@ export function backtestBenchmarkMetrics(performance?: BacktestPerformance) {
   ] as const;
 }
 
-export function buildBacktestPerformance(dataset: { candles: readonly MarketClose[] }, result: Pick<StrategyResult, 'equity' | 'initialCapital'>): BacktestPerformance {
-  const equity = closingEquity(result.equity ?? []);
+export function buildBacktestPerformance(dataset: { candles: readonly MarketClose[] },
+  result: Pick<StrategyResult, 'equity' | 'initialCapital' | 'scoringWindow'>): BacktestPerformance {
+  const scoringWindow = result.scoringWindow;
+  const includes = ({ time }: { time: number }) => !scoringWindow || (time >= scoringWindow.from && time <= scoringWindow.through);
+  const equity = closingEquity(result.equity ?? []).filter(includes);
   const capital = result.initialCapital;
   if (!Number.isFinite(capital) || capital <= 0) return { equity, benchmark: [], drawdown: [] };
 
@@ -67,12 +85,12 @@ export function buildBacktestPerformance(dataset: { candles: readonly MarketClos
     drawdown.push({ time: point.time, value });
     maxCloseDrawdown = Math.max(maxCloseDrawdown ?? 0, -value);
   }
-  const benchmark = buyAndHold(dataset.candles, equity, capital);
+  const benchmark = buyAndHold(scoringWindow ? dataset.candles.filter(includes) : dataset.candles, equity, capital);
   const finalEquity = equity.at(-1)?.value;
   const finalBenchmark = benchmark.at(-1)?.value;
   const strategyReturn = finalEquity === undefined ? undefined : performanceReturn(finalEquity, capital);
   const benchmarkReturn = finalBenchmark === undefined ? undefined : performanceReturn(finalBenchmark, capital);
   const excess = strategyReturn === undefined || benchmarkReturn === undefined ? undefined : strategyReturn - benchmarkReturn;
-  return { initialCapital: capital, equity, benchmark, drawdown, strategyReturn, benchmarkReturn, maxCloseDrawdown,
+  return { initialCapital: capital, equity, benchmark, drawdown, scoringWindow, strategyReturn, benchmarkReturn, maxCloseDrawdown,
     excessReturn: excess !== undefined && Number.isFinite(excess) ? excess : undefined };
 }

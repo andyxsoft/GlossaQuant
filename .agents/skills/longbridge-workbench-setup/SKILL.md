@@ -7,9 +7,9 @@ description: 为 macOS 量化工作台配置长桥 OpenAPI 行情，指导新用
 
 ## 首次连接
 
-1. 打开 macOS 的 **Quant Workbench.app**。若手头只有项目源码，参考[获取 App 与注册 OAuth 客户端](references/first-connection.md)构建。
+1. 打开 macOS 的 **GlossaQuant.app**。若手头只有项目源码，参考[获取 App 与注册 OAuth 客户端](references/first-connection.md)构建。
 2. 如果 App 已成功拉取长桥行情，可以直接验收。否则请用户在[长桥开发者中心](https://open.longbridge.com/dashboard)确认已开通 OpenAPI 和所需市场的行情权限。
-3. 从首次提示或 **设置 → 数据接入 → 在线数据接入** 点击 **连接长桥**。App 优先复用已有授权，需要新授权时会自动注册并打开系统浏览器，由用户登录并确认。要指定 OAuth Client ID，在同一设置页选择 **使用已有 Client ID**。行情用途只需基础授权。成功后 App 会自动同步当前标的。见[首次连接](references/first-connection.md#注册-oauth-客户端)。
+3. 从首次提示或 **设置 → 数据接入 → 在线数据接入** 点击 **连接长桥**。已有账号时选择 **已有长桥账号** 并继续。App 优先复用已有授权，需要新授权时会自动注册并打开系统浏览器，由用户登录并确认。还没有账号时，选择对应选项可查看新加坡开户活动。要指定 OAuth Client ID，在同一设置页选择 **使用已有 Client ID**。行情用途只需基础授权。成功后 App 会自动同步当前标的。见[首次连接](references/first-connection.md#注册-oauth-客户端)。
 
 实际 Client ID、密钥、Token、授权网址及回调信息由用户在本机和长桥授权页面处理。禁止向用户索取这些值、读取 SDK 凭据内容，或把这些信息放进聊天、工具输出、截图、Git、浏览器构建、插件和安装包。排查时只使用脱敏状态和错误类型。
 

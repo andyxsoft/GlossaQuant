@@ -1,13 +1,17 @@
 ---
 name: quant-backtest-audit
 description: 审计回测正确性与首处分歧。适用于逐笔对账、检查未来函数、验证信号与成交时间，以及对照 TradingView、PineTS、OpenPineScript、ML4T 的信号、成交、费用和净值。
+metadata:
+  version: "2026.12.11"
 ---
 
 # 验证回测正确性
 
 先明确比较的是信号、撮合、账本还是整个策略。优先拿已有运行 ID 和策略版本。同标的同周期的候选文件须能关联到原运行，才可用作原始输入。只有截图时先核对可见字段。若要完整复核，补充可访问的原运行 ID，或行情覆盖与指纹、源码和实际设置、逐笔及期末持仓与净值。
 
-当前会话暴露 `quant_workbench` 时，用 `get_report` 读取 `run_id` 的源码指纹、行情指纹、有效设置与分页成交。需找运行时用 `list_runs`。同引擎复跑用 `rerun_backtest`，保留原 ID 并记录新 ID 与版本。同引擎复跑用于验证可重复性。逐根净值和成交定位可在工作台的「历史回测」打开同一 ID 查看。
+用 `get_run_performance` 核对报告指标、分期和计分边界。独立结果使用同一个基准计算，记录 `reason_code` 或 `verification_id`。需要预热期禁止下单的策略暂不在独立 Pine 引擎覆盖范围内。前向观察资格可用 `get_observation_eligibility` 单独确认。
+
+当前会话暴露 `quant_workbench` 时，用 `list_runs` 找运行。按同一 `run_id` 用 `get_report` 读取指纹及分页成交，用 `get_run_inputs` 取得归档源码或 Python 模板参数和实际设置，用 `get_run_equity` 分页读取逐根净值。用 `get_run_plots` 列出并分页读取已归档的数值或布尔 Pine 输出，核对实际显式信号。需要匹配 OHLCV 时，按关联 `snapshot_id` 用 `get_snapshot`，设置 `include_candles:true`。按数据的时间口径对齐样本与净值。旧 Pine 运行未保存原稿时记录可核对的证据范围。同引擎复跑用 `rerun_backtest`，记录原 ID、新 ID 与版本以验证可重复性。
 
 | 要验证什么 | 实际做法 | 能给出的结论 |
 | --- | --- | --- |

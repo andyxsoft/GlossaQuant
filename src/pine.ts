@@ -36,7 +36,13 @@ export interface ClosedStrategyTrade extends StrategyTrade {
   profit: number;
 }
 
+export interface ScoringWindow {
+  from: number;
+  through: number;
+}
+
 export interface StrategyResult {
+  scoringWindow?: ScoringWindow;
   initialCapital: number;
   finalEquity: number;
   netProfit: number;
@@ -108,8 +114,10 @@ export interface PineRequest {
   source: string;
   inputs?: Record<string, PineInputValue>;
   confirmedBars?: boolean;
+  realtimeAlert?: boolean;
   tickSize?: number;
   tradeProperties?: PineTradeProperties;
+  warmupBars?: number;
 }
 
 export interface PineStrategyInspection {

@@ -27,6 +27,14 @@ export interface ResearchCoverage {
   latest_confirmed_date: string | null;
   latest_expected_trading_date?: string | null;
   calendar_status: 'verified' | 'partial' | 'unavailable' | 'not_applicable';
+  intraday_coverage?: {
+    status: 'checked' | 'partial' | 'unavailable';
+    suspected_gap_count?: number;
+    suspected_missing_bars?: number;
+    incomplete_window_count?: number;
+    extended_boundaries_unverified?: boolean;
+    examples?: { day: string; kind: 'start' | 'end' | 'internal' | 'empty_session'; from: string; to: string; expected_bars: number }[];
+  };
   calendar_from_date: string | null;
   calendar_to_date: string | null;
   full_trading_days: number | null;
@@ -104,7 +112,7 @@ export async function prepareResearchHistory(query: ResearchCoverageQuery) {
   const padding = isCustomMarketPeriod(query.selection.period) ? marketPeriodSeconds(query.selection.period) : 0;
   const from = Date.parse(bounds.from) / 1000 - padding;
   const to = Date.parse(bounds.to) / 1000;
-  return bridge.core.invoke<ResearchHistoryPreparation>('prepare_market_history', { ...source, from, to });
+  return bridge.core.invoke<ResearchHistoryPreparation>('prepare_market_history', { ...source, from, to }, 'longbridge');
 }
 
 export async function readPreparedResearchSample(query: ResearchCoverageQuery): Promise<ResearchFreezeSample> {

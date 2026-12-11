@@ -15,6 +15,7 @@ mod workbench_commands;
 mod workspace_preferences;
 mod external_csv;
 mod market;
+mod market_region;
 mod platform;
 mod research;
 mod research_report;
@@ -22,6 +23,7 @@ mod research_report;
 mod research_isolation_windows;
 mod script_alerts;
 mod script_library;
+mod stock_data;
 mod symbol_notes;
 mod watchlist_alerts;
 
@@ -368,12 +370,24 @@ fn is_app_url(url: &Url) -> bool {
 }
 
 fn open_source_link(url: Url) {
-    let allowed = url
-        .host_str()
-        .is_some_and(|host| host == "tradingview.com" || host.ends_with(".tradingview.com"));
-    if url.scheme() == "https" && allowed && url.username().is_empty() && url.password().is_none() {
+    if is_source_link(&url) {
         tauri::async_runtime::spawn_blocking(move || { let _ = open_default_browser(&url); });
     }
+}
+
+fn is_source_link(url: &Url) -> bool {
+    let tradingview = url
+        .host_str()
+        .is_some_and(|host| host == "tradingview.com" || host.ends_with(".tradingview.com"));
+    let longbridge = matches!(
+        url.as_str(),
+        "https://longbridge.com/us/"
+            | "https://longbridge.com/us/en/support/articles/17852034260879"
+            | "https://open.longbridge.com/"
+            | "https://sg.longbridge.com/VnDyu48KLm6qRJSS6j"
+    );
+    url.scheme() == "https" && (tradingview || longbridge)
+        && url.username().is_empty() && url.password().is_none()
 }
 
 fn open_default_browser(url: &Url) -> std::io::Result<()> {
@@ -444,9 +458,15 @@ fn main() {
         _ if cfg!(target_os = "macos") => Startup::Desktop,
         _ => Startup::Browser,
     };
+    let market_region = platform::workspace_directory()
+        .and_then(|path| market_region::MarketRegion::load(&path).ok())
+        .unwrap_or_default();
+    // The SDK reads this when authorizing or refreshing. Set it before the
+    // workbench starts Tauri or any worker threads.
+    std::env::set_var("LONGBRIDGE_REGION", market_region.sdk_region());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
-        .manage(market::MarketState::default())
+        .manage(market::MarketState::new(market_region))
         .manage(agent_control::AgentControl::default())
         .invoke_handler(workbench_commands::commands!(desktop_commands))
         .setup(move |app| {
@@ -484,7 +504,7 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("无法启动 Quant Workbench");
+        .expect("无法启动 GlossaQuant");
     app.run(|handle, event| match event {
         tauri::RunEvent::Ready => {
             if let Some(status) = handle.try_state::<ExitAfterStartup>() {
@@ -506,4 +526,31 @@ fn main() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod source_link_tests {
+    use super::*;
+
+    #[test]
+    fn longbridge_guide_only_opens_official_bookmarks() {
+        for url in [
+            "https://longbridge.com/us/",
+            "https://longbridge.com/us/en/support/articles/17852034260879",
+            "https://open.longbridge.com/",
+            "https://sg.longbridge.com/VnDyu48KLm6qRJSS6j",
+            "https://www.tradingview.com/script/example/",
+        ] {
+            assert!(is_source_link(&Url::parse(url).unwrap()));
+        }
+        for url in [
+            "http://longbridge.com/us/",
+            "https://longbridge.com.example/us/",
+            "https://longbridge.com/other/",
+            "https://sg.longbridge.com/other/",
+            "http://sg.longbridge.com/VnDyu48KLm6qRJSS6j",
+        ] {
+            assert!(!is_source_link(&Url::parse(url).unwrap()));
+        }
+    }
 }

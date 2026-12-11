@@ -1,20 +1,37 @@
 import type { Dataset } from './data';
 import { backtestDefaults } from './backtest-defaults';
+import type { EvaluationRequest } from './backtest-performance';
 import { createBacktestCsvImport } from './backtest-csv-import';
+import { createBacktestExperiments } from './backtest-experiments';
 import { createBacktestWorkspaceReport } from './backtest-workspace-report';
 import { desktopBridge, invokeResearch, marketPeriodLabel, marketPeriods, marketSelection } from './market-feed';
 import type { MarketSelection } from './market-feed';
-import { prepareResearchHistory, readPreparedResearchSample, researchMarketArgs } from './research-coverage';
+import { freezeResearchSample, researchMarketArgs } from './research-coverage';
+import { fillStockSourceOptions, freezeStockHistory, isOnlineStockSource, showStockSourceCoverage, stockSourceCapabilities, stockSourceLabel } from './stock-history';
 import { loadResearchSample, sampleBounds, sampleDate } from './research-sample';
 import type { ResearchSample } from './research-sample';
+import { createSavedHistoryPicker } from './saved-history-picker';
 import type { StoredRun } from './research-workspace';
+import { createHistoryFilters, historyRunMetadata, type HistoryRun } from './research-history';
 import { createPineEditor } from './pine-editor';
 import { createParameterField } from './parameters';
 import { inspectPineStrategy, maxScriptSize } from './pine';
 import type { PineInputValue } from './pine';
-import { parsePineTradeProperties } from './pine-trade-properties';
-import { getLocale, onLocaleChange, t, translateChrome } from './i18n';
+import { parsePineTradeProperties, type PineTradeProperties } from './pine-trade-properties';
+import { getLocale, onLocaleChange, t, translateChrome, translateLabel } from './i18n';
 import './backtest-workspace.css';
+
+const evaluationLabels = {
+  window: ['计分与预热', 'Scoring and warm-up'],
+  scoreFrom: ['计分起点（UTC）', 'Scoring start (UTC)'],
+  scoreTo: ['计分终点，不含（UTC）', 'Scoring end, exclusive (UTC)'],
+  warmup: ['计分前预热 K 线数', 'Warm-up bars before scoring'],
+  trainingFrom: ['训练起点（UTC）', 'Training start (UTC)'],
+  trainingTo: ['训练终点，不含（UTC）', 'Training end, exclusive (UTC)'],
+  note: ['样本范围须包含所需预热 K 线。训练日期用于说明已用的选参区间。', 'Include the warm-up bars in the sample. Training dates record the period used to select the parameters.'],
+} as const;
+const evaluationCopy = (key: keyof typeof evaluationLabels) =>
+  `<span data-evaluation-copy="${key}" data-i18n-ignore>${translateLabel(evaluationLabels[key])}</span>`;
 
 const starter = `//@version=6
 strategy("我的策略", overlay = true, initial_capital = 10000)
@@ -53,7 +70,11 @@ export interface WorkspaceChartContext {
 }
 
 interface DraftSummary { draft_id: string; revision: number; name: string }
-interface DraftRevision extends DraftSummary { source: string; parameters: Inputs }
+interface DraftRevision extends DraftSummary {
+  source: string;
+  parameters: Inputs;
+  execution?: { tick_size?: number; trade_properties?: PineTradeProperties; evaluation?: EvaluationRequest };
+}
 export interface CsvWorkspaceDataset {
   dataset_id: string;
   label: string;
@@ -75,6 +96,7 @@ export function createIndependentBacktest(options: {
   chart: HTMLElement;
   capture(): WorkspaceChartContext;
   strategies(): WorkspaceStrategy[];
+  compare(run: StoredRun): void;
 }) {
   const root = document.createElement('main');
   root.className = 'independent-backtest';
@@ -83,7 +105,7 @@ export function createIndependentBacktest(options: {
   root.innerHTML = `
     <header class="independent-backtest-header">
       <div><button type="button" class="button subtle" data-btw="return">← 返回图表</button><h1 data-i18n>策略回测</h1></div>
-      <div><button type="button" class="button" data-btw="history">历史回测</button><button type="button" class="button" data-btw="new">新建回测</button><button type="button" class="button primary" data-btw="run">运行回测</button></div>
+      <div><button type="button" class="button" data-btw="experiments">参数与成本实验</button><button type="button" class="button" data-btw="history">历史回测</button><button type="button" class="button" data-btw="new">新建回测</button><button type="button" class="button primary" data-btw="run">运行回测</button></div>
     </header>
     <p class="meta" data-btw="status" role="status" hidden></p>
     <p class="meta" data-btw="stale" role="status" hidden>配置已修改 · 当前显示原报告</p>
@@ -91,26 +113,57 @@ export function createIndependentBacktest(options: {
       <form data-btw="setup" class="independent-backtest-setup">
         <header><h2 data-i18n>实验配置</h2><button type="button" class="button subtle" data-btw="collapse">收起配置</button></header>
         <fieldset data-btw="settings">
-          <label>数据来源<select data-btw="source"><option value="chart">当前图表</option><option value="market">长桥历史行情</option><option value="csv">本地 CSV</option></select></label>
+          <label>数据来源<select data-btw="source"><option value="chart">当前图表</option><option value="market">在线历史行情</option><option value="saved">本机行情</option><option value="csv">本地 CSV</option><option value="archive" hidden>原报告的冻结快照</option></select></label>
           <p data-btw="chart-label" class="meta"></p>
+          <p data-btw="archive-label" class="meta" hidden></p>
           <div class="independent-backtest-fields" data-btw="market-fields" hidden>
-            <label>证券代码<input data-btw="symbol" placeholder="AAPL.US" maxlength="32" spellcheck="false"></label>
+            <label>行情来源<select data-btw="provider" aria-describedby="backtest-stock-source-coverage"></select></label>
+            <label>证券代码<input data-btw="symbol" maxlength="32" spellcheck="false"></label>
             <label>行情周期<select data-btw="period"></select></label>
+            <div id="backtest-stock-source-coverage" data-btw="provider-coverage" class="stock-source-coverage meta" aria-live="polite" data-i18n-ignore></div>
+            <p data-btw="provider-notice" class="stock-source-notice meta" role="status" data-i18n-ignore hidden></p>
+          </div>
+          <div class="saved-history-picker" data-btw="saved-fields" hidden>
+            <label>行情来源<select data-history-source>
+              <option value="longbridge">长桥 · 不复权</option>
+              <option value="longbridge-forward">长桥 · 前复权</option>
+              <option value="tencent">腾讯行情</option>
+              <option value="yahoo">Yahoo Finance</option>
+              <option value="csv">本地 CSV</option>
+            </select></label>
+            <label>筛选标的<input data-history-query type="search" placeholder="AAPL.US" maxlength="64"></label>
+            <label>本机数据集<select data-history-data></select></label>
+            <p class="meta" data-history-summary role="status" data-i18n-ignore></p>
+            <div class="independent-backtest-actions">
+              <button type="button" class="button subtle" data-history-prev>上一页</button>
+              <button type="button" class="button subtle" data-history-next>下一页</button>
+            </div>
           </div>
           <div data-btw="csv-fields" hidden>
             <label>筛选标的<input data-btw="csv-filter" type="search" placeholder="AAPL.US"></label>
             <label>已导入的标的<select data-btw="csv"></select></label><p class="meta" data-btw="csv-summary"></p>
+            <p class="meta" data-i18n>从本机文件读取。覆盖、周期和复权口径由导入文件决定。</p>
             <button type="button" class="button" data-btw="import">批量导入 CSV…</button>
             <button type="button" class="button subtle" data-btw="guide">CSV 格式说明</button>
           </div>
-          <div class="independent-backtest-fields"><label>起始日期<input type="date" data-btw="from"></label><label>结束日期<input type="date" data-btw="through"></label></div>
+          <div class="independent-backtest-fields" data-btw="dates"><label>起始日期<input type="date" data-btw="from"></label><label>结束日期<input type="date" data-btw="through"></label></div>
+          <details data-btw="evaluation-fields"><summary>${evaluationCopy('window')}</summary>
+            <div class="independent-backtest-fields">
+              <label>${evaluationCopy('scoreFrom')}<input type="datetime-local" step="0.001" data-btw="score-from"></label>
+              <label>${evaluationCopy('scoreTo')}<input type="datetime-local" step="0.001" data-btw="score-to"></label>
+              <label>${evaluationCopy('warmup')}<input type="number" min="0" max="30000" step="1" value="0" data-btw="warmup"></label>
+              <label>${evaluationCopy('trainingFrom')}<input type="datetime-local" step="0.001" data-btw="training-from"></label>
+              <label>${evaluationCopy('trainingTo')}<input type="datetime-local" step="0.001" data-btw="training-to"></label>
+            </div>
+            <p class="meta">${evaluationCopy('note')}</p>
+          </details>
           <hr>
           <label>策略<select data-btw="strategy"></select></label>
           <label data-btw="revision-field" hidden>草稿修订<select data-btw="revision"></select></label>
           <div class="independent-backtest-actions"><button type="button" class="button" data-btw="new-strategy">新建 Pine…</button><button type="button" class="button subtle" data-btw="edit-strategy">复制并编辑</button></div>
           <details open><summary>策略参数</summary><div class="independent-backtest-fields" data-btw="inputs"></div><p class="meta" data-btw="input-status" role="status"></p></details>
           <details><summary>交易参数</summary>
-            <label data-btw="mode-field">取值方式<select data-btw="mode"><option value="script">跟随脚本</option><option value="override">覆盖本次回测</option></select></label>
+            <label data-btw="mode-field">取值方式<select data-btw="mode"><option value="script">跟随脚本</option><option value="draft" hidden data-i18n-ignore></option><option value="override">覆盖本次回测</option></select></label>
             <div class="independent-backtest-fields" data-btw="trade-controls">
               <label>初始资金<input name="capital" type="number" min="0.01" max="10000000000" step="any"></label>
               <label>下单规模<input name="quantity" type="number" min="0.00000001" max="10000000000" step="any"></label>
@@ -124,7 +177,7 @@ export function createIndependentBacktest(options: {
         </fieldset>
       </form>
       <section class="independent-backtest-content" aria-label="回测详情">
-        <div class="independent-backtest-actions"><button type="button" class="button" data-btw="expand" hidden>展开配置</button><button type="button" class="button" data-btw="rerun" hidden>按原设置复跑</button><button type="button" class="button subtle" data-btw="browser" hidden>在浏览器打开报告</button></div>
+        <div class="independent-backtest-actions"><button type="button" class="button" data-btw="expand" hidden>展开配置</button><button type="button" class="button" data-btw="rerun" hidden>按原设置复跑</button><button type="button" class="button" data-btw="continue" hidden>用原快照继续研究</button><button type="button" class="button" data-btw="compare" hidden>对照回测</button><button type="button" class="button" data-btw="experiment" hidden>从此报告建立实验</button><button type="button" class="button subtle" data-btw="browser" hidden>在浏览器打开报告</button></div>
         <section class="independent-backtest-editor" data-btw="editor" aria-label="策略编辑器" hidden>
           <header><h2 data-i18n>策略编辑器</h2><button type="button" class="button subtle" data-btw="close-editor">返回报告</button></header>
           <label>策略名称<input data-btw="draft-name" maxlength="80"></label>
@@ -151,11 +204,16 @@ export function createIndependentBacktest(options: {
   const source = select('source');
   const picker = select('strategy');
   const csvPicker = select('csv');
+  const provider = select('provider');
+  const savedHistory = createSavedHistoryPicker(find('saved-fields'), setRange);
+  fillStockSourceOptions(provider);
   const draftRevision = select('revision');
   const mode = select('mode');
   const phase = find('status');
   const report = createBacktestWorkspaceReport(find('report'));
+  const experiments = createBacktestExperiments(root, openRecord);
   const historyDialog = find<HTMLDialogElement>('history-dialog');
+  const historyFilters = createHistoryFilters(find('history-status'), () => { historyOffset = 0; void listHistory(); });
   const editorStatus = root.querySelector<HTMLElement>('#independent-pine-status')!;
   const control = (name: string) => setup.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
   const numberValue = (name: string) => (control(name) as HTMLInputElement).valueAsNumber;
@@ -163,9 +221,11 @@ export function createIndependentBacktest(options: {
   let dataSets: CsvWorkspaceDataset[] = [];
   let context: WorkspaceChartContext;
   let run: StoredRun | undefined;
+  let frozenRun: StoredRun | undefined;
   let activeDraft: DraftRevision | undefined;
   let draftHead: number | undefined;
   let editorDraft: DraftRevision | undefined;
+  let editorExecution: DraftRevision['execution'];
   let inputControls: ReturnType<typeof createParameterField>[] = [];
   let inspection: Awaited<ReturnType<typeof inspectPineStrategy>> | undefined;
   let inputError: unknown;
@@ -213,15 +273,23 @@ export function createIndependentBacktest(options: {
     phase.hidden = !message;
   }
 
+  function showProviderNotice(message = '') {
+    const notice = find('provider-notice');
+    notice.textContent = message;
+    notice.hidden = !message;
+  }
+
   function markChanged() {
+    showProviderNotice();
     changed = true;
     find('stale').hidden = !run || !find('editor').hidden;
   }
 
   function updateAvailability() {
     find<HTMLFieldSetElement>('settings').disabled = busy;
-    button('run').disabled = !desktopBridge || busy || selecting;
+    button('run').disabled = !desktopBridge || busy || selecting || !picker.value;
     button('history').disabled = !desktopBridge || busy;
+    button('experiments').disabled = button('history').disabled;
     button('new').disabled = busy;
     button('import').disabled = !desktopBridge || busy;
     button('new-strategy').disabled = !desktopBridge || busy;
@@ -234,6 +302,12 @@ export function createIndependentBacktest(options: {
     button('rerun').disabled = busy || !desktopBridge;
     button('browser').hidden = button('rerun').hidden;
     button('browser').disabled = busy || !desktopBridge;
+    button('experiment').hidden = button('rerun').hidden || run?.strategy_kind === 'python';
+    button('experiment').disabled = button('rerun').disabled;
+    button('continue').hidden = button('experiment').hidden;
+    button('continue').disabled = button('rerun').disabled;
+    button('compare').hidden = button('rerun').hidden;
+    button('compare').disabled = button('rerun').disabled;
   }
 
   async function work(action: () => Promise<void>) {
@@ -253,12 +327,31 @@ export function createIndependentBacktest(options: {
     updateAvailability();
   }
 
-  function setSource(kind: 'chart' | 'market' | 'csv') {
+  function setSource(kind: 'chart' | 'market' | 'saved' | 'csv' | 'archive') {
     source.value = kind;
+    showProviderNotice();
     find('market-fields').hidden = kind !== 'market';
+    find('saved-fields').hidden = kind !== 'saved';
+    if (kind === 'saved') savedHistory.open(context.dataset.stockData?.source ?? (context.csvId ? 'csv' : context.market && 'longbridge'));
+    else savedHistory.close();
     find('csv-fields').hidden = kind !== 'csv';
     find('chart-label').hidden = kind !== 'chart';
-    find('chart-label').textContent = context?.label ?? '';
+    find('archive-label').hidden = kind !== 'archive';
+    find('dates').hidden = kind === 'archive';
+    find('archive-label').textContent = frozenRun
+      ? [frozenRun.dataset.name, frozenRun.period, frozenRun.snapshot_id].filter(Boolean).join(' · ')
+      : '';
+    const provenance = context?.dataset.stockData;
+    find('chart-label').textContent = [context?.label, provenance && stockSourceLabel(provenance.source)].filter(Boolean).join(' · ');
+    syncProviderFields();
+  }
+
+  function syncProviderFields() {
+    showStockSourceCoverage(provider.value, 'backtest', find('provider-coverage'), field('symbol'));
+    const period = select('period');
+    const fixedPeriod = isOnlineStockSource(provider.value) ? stockSourceCapabilities(provider.value).fixedPeriod : undefined;
+    period.disabled = source.value === 'market' && Boolean(fixedPeriod);
+    if (period.disabled && fixedPeriod) period.value = fixedPeriod;
   }
 
   function setRange(first?: string, last?: string) {
@@ -357,7 +450,11 @@ export function createIndependentBacktest(options: {
 
   function showTrading(reset: boolean) {
     const python = isPython();
-    const props = inspection?.tradeProperties;
+    const draftMode = mode.options[1];
+    draftMode.hidden = !activeDraft?.execution?.trade_properties;
+    draftMode.textContent = translateLabel(['沿用草稿设置', 'Use saved draft settings']);
+    const props = mode.value === 'script' ? inspection?.tradeProperties
+      : { ...inspection?.tradeProperties, ...activeDraft?.execution?.trade_properties };
     const locked = !python && mode.value !== 'override';
     find('mode-field').hidden = python;
     for (const name of ['capital', 'quantity', 'quantity-type', 'commission-type', 'commission', 'slippage']) {
@@ -378,7 +475,9 @@ export function createIndependentBacktest(options: {
     find('fee-label').textContent = t(feeLabel[control('commission-type').value as keyof typeof feeLabel] ?? '手续费');
     find('trade-note').textContent = python ? t('模板固定做多、下一根开盘撮合、零滑点。') : [
       inspection?.currency, inspection?.processOrdersOnClose === undefined ? undefined : t(inspection.processOrdersOnClose ? '收盘撮合' : '下一根开盘撮合'),
-      t('脚本指定的委托数量优先。留空的交易属性沿用脚本。'),
+      activeDraft?.execution?.trade_properties && mode.value === 'override'
+        ? translateLabel(['留空的交易属性沿用草稿设置。脚本指定的委托数量优先。', 'Blank fields inherit the draft settings. Explicit order sizes in the script take priority.'])
+        : t('脚本指定的委托数量优先。留空的交易属性沿用脚本。'),
     ].filter(Boolean).join(' · ');
   }
 
@@ -410,6 +509,7 @@ export function createIndependentBacktest(options: {
   async function chooseStrategy(revision?: number) {
     const token = ++draftToken;
     const id = picker.value;
+    const previousExecution = activeDraft?.execution;
     activeDraft = undefined;
     draftHead = undefined;
     draftRevision.parentElement!.hidden = !id.startsWith('draft_');
@@ -430,6 +530,15 @@ export function createIndependentBacktest(options: {
         draftRevision.value = String(draft.revision);
         if (draft.revision !== draftHead) button('edit-strategy').textContent = t('复制并编辑');
       }
+      if (activeDraft?.execution?.trade_properties) mode.value = 'draft';
+      else if (mode.value === 'draft') mode.value = 'script';
+      if (activeDraft?.execution?.evaluation || previousExecution?.evaluation) {
+        setEvaluationFields(activeDraft?.execution?.evaluation);
+      }
+      if (activeDraft?.execution?.tick_size !== undefined || previousExecution?.tick_size !== undefined) {
+        const tick = activeDraft?.execution?.tick_size ?? context.tickSize;
+        control('tick').value = tick === undefined ? '' : String(tick);
+      }
       inspectPending = inspect(activeDraft ?? knownStrategies.get(id));
       await inspectPending;
     } catch (error) {
@@ -448,26 +557,28 @@ export function createIndependentBacktest(options: {
   }
 
   async function freeze() {
+    if (source.value === 'archive' && frozenRun) return { snapshot_id: frozenRun.snapshot_id };
     const dates = { from: field('from').value, through: field('through').value };
-    const bounds = sampleBounds(dates);
+    if (source.value === 'saved') return savedHistory.freeze(dates);
     if (source.value === 'csv') {
       if (!csvPicker.value) throw new Error(t('请选择已导入的 CSV 数据。'));
-      return invokeResearch<{ snapshot_id: string }>('freeze_csv_dataset', { dataset_id: csvPicker.value, ...bounds });
+      return freezeStockHistory({ source: 'csv', datasetId: csvPicker.value, ...dates });
     }
-    const market = source.value === 'market' ? marketSelection(field('symbol').value, select('period').value,
-      field('symbol').value.trim().toUpperCase() === context.market?.symbol ? context.market.tradeSessions : undefined) : context.market;
-    if (market && (source.value === 'market' || !context.dataset.priceBasis)) {
-      if (!dates.from || !dates.through) throw new Error(t('请选择回测起止日期。'));
-      const query = { selection: market, ...dates };
-      showMessage(t('正在检查缓存并补齐历史行情…'));
-      const coverage = await prepareResearchHistory(query);
-      if (coverage.warning) showMessage(coverage.warning);
-      const prepared = await readPreparedResearchSample(query);
-      return invokeResearch<{ snapshot_id: string }>('freeze_current', { ...prepared });
+    const online = source.value === 'market';
+    const selected = online ? provider.value : 'longbridge';
+    if (!isOnlineStockSource(selected)) throw new Error(t('请选择行情来源。'));
+    const symbol = field('symbol').value;
+    const session = stockSourceCapabilities(selected).extendedSessions && symbol.trim().toUpperCase() === context.market?.symbol
+      ? context.market.tradeSessions : undefined;
+    const market = online ? marketSelection(symbol, select('period').value, session) : context.market;
+    if (market && (online || !context.dataset.priceBasis)) {
+      showMessage(t('正在读取历史行情…'));
+      return freezeStockHistory({ source: selected, selection: market, ...dates }, showProviderNotice);
     }
     const dataset = await loadResearchSample(context.dataset, undefined, { ...dates, period: '' });
-    return invokeResearch<{ snapshot_id: string }>('freeze_current', {
-      dataset, ...bounds, ...(market && dataset.priceBasis === 'forward' ? { market: researchMarketArgs(market), origin: 'forward' } : {}),
+    return freezeResearchSample({
+      dataset, ...sampleBounds(dates),
+      ...(market && dataset.priceBasis === 'forward' ? { market: researchMarketArgs(market), origin: 'forward' as const } : {}),
     });
   }
 
@@ -490,6 +601,30 @@ export function createIndependentBacktest(options: {
     });
   }
 
+  function setEvaluationFields(config?: EvaluationRequest) {
+    const datetime = (value?: string) => value ? new Date(value).toISOString().slice(0, -1) : '';
+    field('score-from').value = datetime(config?.score_from);
+    field('score-to').value = datetime(config?.score_to);
+    field('training-from').value = datetime(config?.training_from);
+    field('training-to').value = datetime(config?.training_to);
+    field('warmup').value = String(config?.warmup_bars ?? 0);
+  }
+
+  function evaluationRequest(): EvaluationRequest | undefined {
+    const utc = (name: string) => {
+      const value = field(name).value;
+      return value ? `${value}Z` : undefined;
+    };
+    const score_from = utc('score-from');
+    const score_to = utc('score-to');
+    const training_from = utc('training-from');
+    const training_to = utc('training-to');
+    const warmup_bars = field('warmup').value ? field('warmup').valueAsNumber : 0;
+    if (!score_from && !score_to && !training_from && !training_to && !warmup_bars) return;
+    if (!score_from) throw new Error(translateLabel(['请填写计分起点。', 'Enter the scoring start.']));
+    return { score_from, score_to, training_from, training_to, warmup_bars };
+  }
+
   async function openRecord(id: string) {
     const record = await invokeResearch<StoredRun>('get_stored_run', { run_id: id });
     if (!record?.dataset?.candles.length || !record?.result?.strategy) throw new Error(t('该运行缺少可打开的策略报告或行情快照。'));
@@ -508,6 +643,7 @@ export function createIndependentBacktest(options: {
     const parameters = snapshotInputs();
     const tick = control('tick').value === '' || python ? undefined : numberValue('tick');
     const properties = python ? undefined : tradeProperties();
+    const evaluation = evaluationRequest();
     const pythonInputs = python ? {
       template: picker.value, fast: numberValue('fast'), slow: numberValue('slow'), quantity: numberValue('quantity'),
       initial_capital: numberValue('capital'), commission_percent: numberValue('commission'),
@@ -515,12 +651,18 @@ export function createIndependentBacktest(options: {
     if (pythonInputs && (!Object.values(pythonInputs).slice(1).every(Number.isFinite) || pythonInputs.fast >= pythonInputs.slow)) {
       throw new Error(t('请填写有效的 Python 参数，快线周期必须小于慢线周期。'));
     }
+    showProviderNotice();
     showMessage(t('正在冻结行情样本…'));
     const { snapshot_id } = await freeze();
     showMessage(t('正在运行回测并保存结果…'));
-    const timing = { ...(tick === undefined ? {} : { tick_size: tick }), ...(properties && Object.keys(properties).length ? { trade_properties: properties } : {}) };
     const draft = activeDraft;
-    const task = pythonInputs ? invokeResearch<{ run_id: string }>('run_python_backtest', { snapshot_id, ...pythonInputs })
+    const timing = {
+      evaluation: evaluation ?? (draft?.execution?.evaluation ? null : undefined),
+      ...(tick !== undefined ? { tick_size: tick } : draft?.execution?.tick_size !== undefined ? { tick_size: null } : {}),
+      ...(properties ? { trade_properties: properties }
+        : draft?.execution?.trade_properties && mode.value === 'script' ? { trade_properties: {} } : {}),
+    };
+    const task = pythonInputs ? invokeResearch<{ run_id: string }>('run_python_backtest', { snapshot_id, ...pythonInputs, evaluation })
       : draft ? invokeResearch<{ run_id: string }>('run_workspace_draft_backtest', {
         snapshot_id, draft_id: draft.draft_id, revision: draft.revision, parameters, ...timing,
       }) : invokeResearch<{ run_id: string }>('run_backtest', { snapshot_id, name: selected!.name, source: selected!.source, parameters, ...timing });
@@ -544,6 +686,7 @@ export function createIndependentBacktest(options: {
     });
     const selected = copy ? activeDraft ?? knownStrategies.get(picker.value) : undefined;
     editorDraft = copy && activeDraft?.revision === draftHead ? activeDraft : undefined;
+    editorExecution = copy ? activeDraft?.execution : undefined;
     loadedSource = selected?.source ?? starter;
     editor.load(loadedSource);
     field('draft-name').value = selected ? `${selected.name}${editorDraft ? '' : t('（副本）')}`.slice(0, 80) : t('我的策略');
@@ -564,7 +707,7 @@ export function createIndependentBacktest(options: {
     const previous = editorDraft;
     const saved = previous ? await invokeResearch<DraftRevision>('update_draft', { draft_id: previous.draft_id,
       expected_revision: previous.revision, name, source: nextSource, ...(previous.source === nextSource ? {} : { parameters: {} }) })
-      : await invokeResearch<DraftRevision>('create_draft', { name, source: nextSource });
+      : await invokeResearch<DraftRevision>('create_draft', { name, source: nextSource, ...(editorExecution && { execution: editorExecution }) });
     editorDraft = saved;
     loadedSource = nextSource;
     editorStatus.textContent = `${t('已保存草稿')} · r${saved.revision}`;
@@ -581,12 +724,16 @@ export function createIndependentBacktest(options: {
   function reset(next: WorkspaceChartContext) {
     context = next;
     initialized = true;
+    frozenRun = undefined;
+    source.querySelector<HTMLOptionElement>('[value="archive"]')!.hidden = true;
+    provider.value = next.dataset.stockData?.source ?? 'longbridge';
     setSource(next.csvId ? 'csv' : 'chart');
     fillPeriods();
-    field('symbol').value = next.market?.symbol ?? '';
+    field('symbol').value = next.market?.symbol ?? (next.dataset.stockData ? next.dataset.name : '');
     select('period').value = backtestDefaults().samplePeriod || next.market?.period || '1D';
     control('tick').value = next.tickSize === undefined ? '' : String(next.tickSize);
     mode.value = 'script';
+    setEvaluationFields();
     setRange(next.sample?.from || (next.dataset.candles[0] && sampleDate(next.dataset.candles[0].time)),
       next.sample?.through || (next.dataset.candles.at(-1) && sampleDate(next.dataset.candles.at(-1)!.time)));
     if (next.sample?.period && Array.from(select('period').options).some(option => option.value === next.sample?.period)) {
@@ -629,21 +776,27 @@ export function createIndependentBacktest(options: {
     const token = ++historyToken;
     const status = find('history-status');
     status.textContent = t('正在读取…');
+    button('prev-history').disabled = button('next-history').disabled = true;
     try {
-      const response = await invokeResearch<{ total: number; runs: { id: string; name: string; created_at: string }[] }>('list_runs', { limit: 20, offset: historyOffset });
+      const criteria = historyFilters.args();
+      const response = await invokeResearch<{ total: number; runs: HistoryRun[] }>(
+        'list_runs', { limit: 20, offset: historyOffset, ...criteria });
       if (token !== historyToken || !historyDialog.open) return;
       const rows = response.runs.map(item => {
         const row = document.createElement('li');
         const action = document.createElement('button');
         action.type = 'button'; action.className = 'button';
-        const date = new Date(item.created_at);
-        action.textContent = [item.name, Number.isFinite(date.getTime()) ? date.toLocaleString(getLocale()) : undefined].filter(Boolean).join(' · ');
+        const name = document.createElement('strong');
+        name.textContent = item.name;
+        const meta = document.createElement('span');
+        meta.textContent = historyRunMetadata(item);
+        action.append(name, meta);
         action.addEventListener('click', () => openHistoryRecord(item.id));
         row.append(action);
         return row;
       });
       find('history-list').replaceChildren(...rows);
-      status.textContent = rows.length ? '' : t('还没有已保存的回测。');
+      status.textContent = rows.length ? '' : t(Object.keys(criteria).length ? '没有符合条件的回测。' : '还没有已保存的回测。');
       button('prev-history').disabled = historyOffset === 0;
       button('next-history').disabled = historyOffset + 20 >= response.total;
     } catch (error) { if (token === historyToken) status.textContent = reason(error); }
@@ -660,14 +813,15 @@ export function createIndependentBacktest(options: {
   setup.addEventListener('input', markChanged);
   setup.addEventListener('change', markChanged);
   source.addEventListener('change', () => {
-    setSource(source.value as 'chart' | 'market' | 'csv');
+    setSource(source.value as 'chart' | 'market' | 'saved' | 'csv' | 'archive');
     if (source.value === 'csv') setCsvRange();
   });
+  provider.addEventListener('change', syncProviderFields);
   csvPicker.addEventListener('change', setCsvRange);
   field('csv-filter').addEventListener('input', () => showCsvChoices(csvPicker.value));
   picker.addEventListener('change', () => { mode.value = 'script'; closeEditor(); void chooseStrategy(); });
   draftRevision.addEventListener('change', () => { closeEditor(); void chooseStrategy(Number(draftRevision.value)); });
-  mode.addEventListener('change', () => showTrading(false));
+  mode.addEventListener('change', () => showTrading(true));
   control('commission-type').addEventListener('change', () => showTrading(false));
   button('return').addEventListener('click', close);
   button('new').addEventListener('click', () => { showMessage(''); reset(options.capture()); setRun(); });
@@ -696,6 +850,26 @@ export function createIndependentBacktest(options: {
     if (!historyDialog.open && !document.querySelector('dialog[open]')) { historyDialog.showModal(); historyOffset = 0; void listHistory(); }
   });
   button('close-history').addEventListener('click', () => historyDialog.close());
+  button('experiments').addEventListener('click', () => experiments.open(button('experiments')));
+  button('experiment').addEventListener('click', () => {
+    if (run && reportOrigin(run)) experiments.open(button('experiment'), run);
+  });
+  button('compare').addEventListener('click', () => { if (run && reportOrigin(run)) options.compare(run); });
+  button('continue').addEventListener('click', () => { void work(async () => {
+    const baseline = run;
+    if (!baseline || !reportOrigin(baseline) || baseline.strategy_kind === 'python') return;
+    const draft = await invokeResearch<DraftRevision>('fork_draft', { base_run_id: baseline.id });
+    await refreshStrategies(draft.draft_id);
+    await chooseStrategy(draft.revision);
+    frozenRun = baseline;
+    source.querySelector<HTMLOptionElement>('[value="archive"]')!.hidden = false;
+    setSource('archive');
+    delete setup.dataset.collapsed;
+    button('expand').hidden = true;
+    markChanged();
+    showMessage(t('已从报告派生草稿，回测将使用原冻结快照。'));
+    picker.focus();
+  }); });
   button('prev-history').addEventListener('click', () => { historyOffset = Math.max(0, historyOffset - 20); void listHistory(); });
   button('next-history').addEventListener('click', () => { historyOffset += 20; void listHistory(); });
   find<HTMLFormElement>('history-form').addEventListener('submit', event => { event.preventDefault(); openHistoryRecord(field('history-id').value.trim()); });
@@ -715,7 +889,16 @@ export function createIndependentBacktest(options: {
     if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]') && !editing()) close();
   });
   translateChrome(root);
-  onLocaleChange(() => { fillPeriods(); inputControls.forEach(input => input.localize()); showTrading(false); });
+  onLocaleChange(() => {
+    for (const node of root.querySelectorAll<HTMLElement>('[data-evaluation-copy]')) {
+      node.textContent = translateLabel(evaluationLabels[node.dataset.evaluationCopy as keyof typeof evaluationLabels]);
+    }
+    fillPeriods();
+    fillStockSourceOptions(provider);
+    syncProviderFields();
+    inputControls.forEach(input => input.localize());
+    showTrading(false);
+  });
   updateAvailability();
   return { open, close, openImport, refreshCsv, isOpen: () => !root.hidden };
 }

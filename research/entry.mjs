@@ -3,17 +3,21 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { createResearchService, nativePeriods } from './service.mjs';
+import { onlineBatchPattern, onlineHistorySources } from './history-library.mjs';
 import { independentEngines } from './independent-engines.mjs';
-import { setupAgent } from './agent-setup.mjs';
+import { getInstallation, setupAgent } from './agent-setup.mjs';
 import { callDesktop, DesktopError, desktopAvailability } from './agent-desktop.mjs';
 import { pineIsolationProfile, runResearchSandbox } from './execution-sandbox.mjs';
 import { createScriptAlertMonitor } from '../src/script-alerts';
+import { createRealtimeScriptAlertMonitor } from '../src/realtime-script-alerts';
+import { pineCommissionTypes, pineQuantityTypes } from '../src/pine-trade-properties';
+import agentContract from '../src/agent-contract.json' with { type: 'json' };
 
 const worker = fileURLToPath(new URL('./pine-runner.mjs', import.meta.url));
 const maxInputBytes = 8 * 1024 * 1024;
 let activePineTasks = 0;
-async function executePine(request, scriptAlert = false) {
-  if (activePineTasks >= 2) throw new Error('已有回测正在运行，请稍后重试。');
+async function executePine(request, purpose = 'strategy') {
+  if (activePineTasks >= 2) throw new Error('已有 Pine 任务正在运行，请稍后重试。');
   activePineTasks++;
   try {
     const { error, stdout } = await runResearchSandbox({
@@ -22,13 +26,16 @@ async function executePine(request, scriptAlert = false) {
       args: [process.execPath, '--permission', `--allow-fs-read=${worker}`, '--max-old-space-size=256', worker],
       files: [process.execPath, worker],
       timeout: 15_000,
-    }, JSON.stringify({ ...request, scriptAlert }));
+    }, JSON.stringify({ ...request, scriptAlert: purpose === 'alert', inspect: purpose === 'inspect' }));
     let response;
     try { response = JSON.parse(stdout); } catch { /* A killed process may have no response. */ }
     if (typeof response?.error === 'string') throw new Error(response.error.slice(0, 520));
-    if (!error && (scriptAlert ? response?.result?.plots : response?.result?.strategy)) return response.result;
-    if (error?.killed || error?.code === 124) throw new Error('Pine 回测超时或超出资源上限。请缩短样本或简化策略。');
-    throw new Error('Pine 隔离进程未返回有效的策略结果。');
+    if (!error) {
+      if (purpose === 'inspect' && Array.isArray(response?.inspection?.inputs)) return response.inspection;
+      if (purpose === 'alert' ? response?.result?.plots : response?.result?.strategy) return response.result;
+    }
+    if (error?.killed || error?.code === 124) throw new Error('Pine 任务超时或超出资源上限。请缩短样本或简化策略。');
+    throw new Error('Pine 隔离进程未返回有效结果。');
   } finally {
     activePineTasks--;
   }
@@ -59,15 +66,67 @@ function startAlertMonitor() {
     if (Object.hasOwn(body, 'error')) throw body.error;
     return body.result;
   }
+  const statusByMonitor = { close: 'idle', realtime: 'idle' };
+  function reportStatus(mode, status) {
+    if (statusByMonitor[mode] === status) return;
+    statusByMonitor[mode] = status;
+    const states = Object.values(statusByMonitor);
+    const combined = states.includes('unavailable') ? 'unavailable' : states.includes('watching') ? 'watching' : 'idle';
+    void call('report_status', { status: combined }).catch(() => {});
+  }
+  const changed = () => { void call('report_change').catch(() => {}); };
+  const list = () => call('list_script_alerts');
+  const commit = input => call('commit_script_alert_observations', input);
   const monitor = createScriptAlertMonitor({
-    list: () => call('list_script_alerts'),
+    list,
     sample: (selection, from) => call('read_script_alert_sample', { ...selection, from }),
-    commit: input => call('commit_script_alert_observations', input),
-    run: (dataset, source, inputs) => executePine({ dataset, source, inputs }, true),
-    onStatus: status => { void call('report_status', { status }).catch(() => {}); },
-    onChange: () => { void call('report_change').catch(() => {}); },
+    commit,
+    run: (dataset, source, inputs) => executePine({ dataset, source, inputs }, 'alert'),
+    onStatus: status => reportStatus('close', status),
+    onChange: changed,
   });
+  const live = createRealtimeScriptAlertMonitor({
+    list,
+    commit,
+    subscribe: selections => call('configure_script_alert_stream', { selections }),
+    sample: (selection, limit) => call('read_script_alert_sample', { ...selection, limit }),
+    run: (dataset, source, inputs, confirmed) => executePine({ dataset, source, inputs, realtimeAlert: !confirmed }, 'alert'),
+    onStatus: status => reportStatus('realtime', status),
+    onChange: changed,
+  });
+  async function watchStream() {
+    for (;;) {
+      try {
+        const response = await fetch(`${endpoint}/_workbench/monitor/events`, {
+          headers: { Authorization: `Bearer ${token}` },
+          redirect: 'error',
+        });
+        if (response.status === 403) process.exit(0);
+        if (!response.ok || !response.body) throw new Error('行情事件流不可用');
+        live.reset(true);
+        let buffer = '';
+        for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+          buffer += chunk;
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() ?? '';
+          for (const frame of frames) {
+            if (!frame.startsWith('data: ')) continue;
+            const { name, payload } = JSON.parse(frame.slice(6));
+            if (name === 'market-candle') live.push(payload);
+            if (name === 'script-alert-configuration-changed') { live.refresh(); monitor.refresh(); }
+            if (name === 'monitor-stream-gap' || name === 'market-authorization-changed') live.reset(true);
+          }
+        }
+      } catch (error) {
+        if (error?.cause?.code === 'ECONNREFUSED') process.exit(0);
+      }
+      live.reset(false);
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+    }
+  }
   monitor.refresh();
+  setInterval(live.refresh, 15_000).unref();
+  void watchStream();
 }
 
 async function readRequest() {
@@ -88,10 +147,41 @@ const dateBound = z.string().max(40).optional();
 const tradeSessions = z.enum(['intraday', 'all']).optional();
 const runId = z.string().max(96);
 const draftId = z.string().max(96);
+const snapshotId = z.string().max(96);
+const symbol = z.string().min(4).max(40);
+const priceBasis = z.enum(['unadjusted', 'forward']);
+const historySources = ['longbridge', ...onlineHistorySources, 'csv'];
+const historyRef = z.union([
+  z.strictObject({source: z.literal('longbridge'), kind: z.literal('cache'), symbol, period, trade_sessions: tradeSessions}),
+  z.strictObject({source: z.literal('longbridge'), kind: z.literal('forward'), id: z.string().regex(/^[0-9a-f]{32}$/)}),
+  z.strictObject({source: z.enum(onlineHistorySources), kind: z.literal('online'), id: z.string().regex(onlineBatchPattern)}),
+  z.strictObject({source: z.literal('csv'), kind: z.literal('csv'), id: z.string().regex(/^csv_[0-9a-f]{64}$/)}),
+]);
 const revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const pineSource = z.string().min(1).max(160_000);
+const plotKey = z.string().min(1).max(160_000);
 const strategyName = z.string().max(80);
 const pineParameters = z.record(z.string().max(128), z.union([z.string().max(2000), z.number(), z.boolean()]));
+const tradeProperties = z.strictObject({
+  initial_capital: z.number().positive().optional(),
+  default_qty_type: z.enum(pineQuantityTypes).optional(),
+  default_qty_value: z.number().positive().optional(),
+  commission_type: z.enum(pineCommissionTypes).optional(),
+  commission_value: z.number().nonnegative().optional(),
+  slippage: z.number().int().nonnegative().optional(),
+});
+const evaluationWindow = z.strictObject({score_from: z.string().max(40), score_to: dateBound,
+  training_from: dateBound, training_to: dateBound, warmup_bars: z.number().int().min(0).max(30_000).optional()});
+const draftExecution = z.strictObject({tick_size: z.number().positive().optional(), trade_properties: tradeProperties.optional(),
+  evaluation: evaluationWindow.optional()});
+const experimentId = z.string().max(96);
+const experimentRequest = z.strictObject({
+  request_id: z.string().min(1).max(96), name: strategyName, draft_id: draftId, revision,
+  snapshot_id: snapshotId.optional(), evaluation: evaluationWindow.nullable().optional(),
+  parameter_sets: z.array(z.strictObject({name: strategyName, inputs: pineParameters})).min(1).max(12),
+  cost_cases: z.array(z.strictObject({name: strategyName, tick_size: z.number().positive().optional(),
+    trade_properties: tradeProperties.pick({commission_type: true, commission_value: true, slippage: true}).optional()})).min(1).max(12),
+});
 const slot = z.number().int().min(0).max(3);
 const scriptId = z.string().min(1).max(128).regex(/^[a-zA-Z0-9:_-]+$/);
 const scriptKind = z.enum(['indicator', 'strategy']);
@@ -99,6 +189,26 @@ const desktopTools = {
   get_chart_workspace: {
     description: '读取 App 工作图、图槽编号、标的及脚本实例。需在 App 开启 Agent 本机控制。',
     inputSchema: z.strictObject({}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  list_watchlist_scopes: {
+    description: '分页读取授权 App 窗口的自选列表及颜色范围，返回范围 ID 和标的数。',
+    inputSchema: z.strictObject({limit, offset}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  read_watchlist: {
+    description: '从授权 App 的自选范围分页读取标的和名称。省略 scope_id 时读取当前范围。',
+    inputSchema: z.strictObject({scope_id: scriptId.optional(), limit, offset}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  read_screener_result: {
+    description: '读取授权 App 的最近一次已完成的 stock 选股或 pine 筛选及其状态。按返回结果分页，不发起筛选。',
+    inputSchema: z.strictObject({kind: z.enum(['stock', 'pine']), limit, offset}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  list_observations: {
+    description: '读取授权 App 的草稿前向观察规则和最近触发状态。仅返回观察身份、标的、时间及状态。',
+    inputSchema: z.strictObject({limit, offset}),
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
   set_chart_market: {
@@ -139,7 +249,7 @@ const desktopTools = {
 };
 const tools = {
   get_workbench_capabilities: {
-    description: '查看当前工作台 MCP 的研究能力和桌面连接状态。',
+    description: '查看当前工作台的安装与文档位置、研究工作区、可用工具和桌面连接状态。',
     inputSchema: z.strictObject({}),
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
@@ -156,36 +266,68 @@ const tools = {
     }),
     annotations: {openWorldHint: false, destructiveHint: false},
   },
+  list_history_datasets: {
+    description: '按来源分页查找工作台保存过的行情，返回可直接用于 freeze_history_dataset 的 ref。长桥可选 price_basis，其他来源使用各自保存的价格口径。',
+    inputSchema: z.strictObject({source: z.enum(historySources), price_basis: priceBasis.optional(),
+      query: z.string().max(64).optional(), limit, offset})
+      .refine((args) => args.source === 'longbridge' || args.price_basis === undefined, {
+        path: ['price_basis'], message: '仅长桥支持选择价格口径。',
+      }),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  freeze_history_dataset: {
+    description: '从工作台已保存的具体行情 ref 冻结新快照，可按 UTC 区间截取。返回实际覆盖、行情指纹和 snapshot_id。',
+    inputSchema: z.strictObject({ref: historyRef, from: dateBound, to: dateBound}),
+    annotations: {openWorldHint: false, destructiveHint: false},
+  },
+  list_snapshots: {
+    description: '分页列出可复用的冻结快照。最近创建优先，返回来源、日期覆盖与指纹。',
+    inputSchema: z.strictObject({limit, offset}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  get_snapshot: {
+    description: '读取指定冻结快照的来源、覆盖和指纹。include_candles 为 true 时按升序分页返回冻结 K 线。',
+    inputSchema: z.strictObject({snapshot_id: snapshotId, include_candles: z.boolean().optional(), limit, offset}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  inspect_pine_strategy: {
+    description: '在隔离进程中静态检查 Pine 策略，读取 input ID、类型、默认值和声明的交易配置。无需行情。',
+    inputSchema: z.strictObject({source: pineSource}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
   run_backtest: {
-    description: '以冻结快照和一份 Pine v5/v6 strategy() 源码运行历史模拟，返回可在 App 打开的 run_id。',
+    description: '在冻结快照上运行 Pine v5/v6 strategy()。可覆盖当次模拟的仓位、资金、费用和滑点，返回 run_id。',
     inputSchema: z.strictObject({
-      snapshot_id: z.string().max(96),
+      snapshot_id: snapshotId,
       source: pineSource,
       name: strategyName.optional(),
       parameters: pineParameters.optional(),
       tick_size: z.number().positive().optional(),
+      trade_properties: tradeProperties.optional(),
+      evaluation: evaluationWindow.optional(),
     }),
     annotations: {openWorldHint: false, destructiveHint: false},
   },
   rerun_backtest: {
-    description: '按已归档的 Pine 源码、参数和原行情快照重跑，生成新报告并保留原运行。',
+    description: '按已归档的 Pine 源码或 Python 模板、实际参数和原快照重跑，返回新 run_id。',
     inputSchema: z.strictObject({run_id: z.string().max(96)}),
     annotations: {openWorldHint: false, destructiveHint: false},
   },
   fork_draft: {
-    description: '从已保存的 Pine 回测复制源码、参数和冻结样本引用，创建一个独立策略草稿。',
+    description: '从已保存的 Pine 回测复制源码、参数、交易配置及冻结样本引用，创建独立策略草稿。',
     inputSchema: z.strictObject({base_run_id: runId, name: strategyName.optional()}),
     annotations: {openWorldHint: false, destructiveHint: false},
   },
   create_draft: {
     description: '从 Pine v5/v6 strategy() 源码新建独立草稿。回测新草稿时提交指定修订和明确的 snapshot_id。',
-    inputSchema: z.strictObject({name: strategyName.min(1), source: pineSource, parameters: pineParameters.optional()}),
+    inputSchema: z.strictObject({name: strategyName.min(1), source: pineSource, parameters: pineParameters.optional(), execution: draftExecution.optional()}),
     annotations: {openWorldHint: false, destructiveHint: false},
   },
   update_draft: {
     description: '用读取到的 expected_revision 保存新的草稿修订。parameters 若提供则整组替换。较早修订仍可查询和回测。',
     inputSchema: z.strictObject({draft_id: draftId, expected_revision: revision,
-      name: strategyName.optional(), source: pineSource.optional(), parameters: pineParameters.optional()}),
+      name: strategyName.optional(), source: pineSource.optional(), parameters: pineParameters.optional(),
+      execution: draftExecution.optional()}),
     annotations: {openWorldHint: false, destructiveHint: false},
   },
   get_draft: {
@@ -204,19 +346,71 @@ const tools = {
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
   run_draft_backtest: {
-    description: '回测指定草稿修订的已保存源码和参数。有基线才可省略 snapshot_id。返回带修订号的新 run_id。',
-    inputSchema: z.strictObject({draft_id: draftId, revision, snapshot_id: z.string().max(96).optional(),
-      tick_size: z.number().positive().optional()}),
+    description: '回测指定草稿修订。有基线才可省略 snapshot_id。默认沿用修订的交易配置。可替换当次输入组及覆盖交易参数，返回相对修订的覆盖变化。',
+    inputSchema: z.strictObject({draft_id: draftId, revision, snapshot_id: snapshotId.optional(),
+      parameters: pineParameters.optional(), tick_size: z.number().positive().nullable().optional(),
+      trade_properties: tradeProperties.optional(), evaluation: evaluationWindow.nullable().optional()}),
     annotations: {openWorldHint: false, destructiveHint: false},
   },
-  list_runs: {
-    description: '分页列出这台 Mac 工作台已保存的历史模拟报告。',
+  create_experiment: {
+    description: '保存固定草稿修订、样本与计分窗口的参数组 × 成本场景实验。最多 24 项。相同 request_id 和计划返回原实验；创建时不运行。',
+    inputSchema: experimentRequest,
+    annotations: {openWorldHint: false, destructiveHint: false, idempotentHint: true},
+  },
+  list_experiments: {
+    description: '分页列出工作区实验与完成数量，可在 App 关闭时使用。',
     inputSchema: z.strictObject({limit, offset}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  get_experiment: {
+    description: '读取完整实验计划、逐项状态及绩效。仅使用 succeeded 项的 run_id 打开回测档案。',
+    inputSchema: z.strictObject({experiment_id: experimentId}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  advance_experiment: {
+    description: '领取一个待运行或中断的组合并归档模拟结果。每次最多运行一项。返回全局进度，查询不推进实验。',
+    inputSchema: z.strictObject({experiment_id: experimentId}),
+    annotations: {openWorldHint: false, destructiveHint: false},
+  },
+  set_experiment_stopped: {
+    description: '停止领取新项目（正在执行的项目可以结束），或取消停止。继续运行时再调用 advance_experiment。',
+    inputSchema: z.strictObject({experiment_id: experimentId, stopped: z.boolean()}),
+    annotations: {openWorldHint: false, destructiveHint: false, idempotentHint: true},
+  },
+  retry_experiment_failures: {
+    description: '把该实验的失败组合重新排队。保留既有运行 ID，成功项不受影响。',
+    inputSchema: z.strictObject({experiment_id: experimentId}),
+    annotations: {openWorldHint: false, destructiveHint: false, idempotentHint: true},
+  },
+  list_runs: {
+    description: '分页查找已保存的模拟报告。可按标的、策略名关键词、创建时间 UTC（起点含、终点不含）及实验 ID 联合筛选。',
+    inputSchema: z.strictObject({limit, offset, symbol: symbol.optional(), query: z.string().max(160).optional(),
+      created_from: dateBound, created_to: dateBound, experiment_id: experimentId.optional()}),
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
   get_report: {
     description: '按 run_id 获取策略、快照和回测摘要，并分页读取模拟成交。',
     inputSchema: z.strictObject({run_id: z.string().max(96), limit, offset}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  get_run_inputs: {
+    description: '按 run_id 读取原始 Pine 源码或 Python 模板参数、本次生效输入和模拟交易设置。缺少旧版 Pine 源码时会返回 null。',
+    inputSchema: z.strictObject({run_id: runId}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  get_run_equity: {
+    description: '按 run_id 分页读取归档逐根净值，返回图表 K 线时间、时间口径和币种。offset 从零起。',
+    inputSchema: z.strictObject({run_id: runId, limit, offset}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  get_run_performance: {
+    description: '读取归档策略收益、买入持有、超额收益、收盘净值回撤及模拟手续费。可按交易日、周、月、季或年分页读取同一计分窗口的分期绩效。',
+    inputSchema: z.strictObject({run_id: runId, period: z.enum(['day', 'week', 'month', 'quarter', 'year']).optional(), limit, offset}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
+  get_run_plots: {
+    description: '分页列出归档的显式 Pine 数值或布尔输出。传入列表返回的 plot_key 可分页读取该输出的时间和值。',
+    inputSchema: z.strictObject({run_id: runId, plot_key: plotKey.optional(), limit, offset}),
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
   compare_runs: {
@@ -249,25 +443,43 @@ const tools = {
     inputSchema: z.strictObject({run_id: z.string().max(96)}),
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
+  get_observation_eligibility: {
+    description: '读取归档 Pine 草稿运行的前向观察资格、有效参数与标的范围，或返回受阻原因。启用需在 App 中确认。',
+    inputSchema: z.strictObject({run_id: runId}),
+    annotations: {openWorldHint: false, readOnlyHint: true},
+  },
   run_python_backtest: {
     description: '用 ML4T Backtest 在冻结行情上运行独立的 SMA 或 EMA 交叉模板，并归档模拟结果。手续费使用百分数。',
     inputSchema: z.strictObject({
       snapshot_id: z.string().max(96), template: z.enum(['sma-cross', 'ema-cross']),
       fast: z.number().int().min(2).max(499), slow: z.number().int().min(3).max(500),
       quantity: z.number().int().min(1).max(100_000), initial_capital: z.number().positive().max(10_000_000_000),
-      commission_percent: z.number().min(0).max(10), name: z.string().max(80).optional(),
+      commission_percent: z.number().min(0).max(10), name: z.string().max(80).optional(), evaluation: evaluationWindow.optional(),
     }),
     annotations: {openWorldHint: false, destructiveHint: false},
   },
+};
+
+const toolGroups = {
+  samples: ['inspect_market_coverage', 'freeze_snapshot', 'list_history_datasets', 'freeze_history_dataset',
+    'list_snapshots', 'get_snapshot'],
+  drafts: ['inspect_pine_strategy', 'create_draft', 'fork_draft', 'update_draft', 'get_draft', 'list_drafts', 'list_draft_revisions'],
+  backtests: ['run_backtest', 'run_draft_backtest', 'run_python_backtest', 'rerun_backtest', 'get_research_engines'],
+  experiments: ['create_experiment', 'list_experiments', 'get_experiment', 'advance_experiment',
+    'set_experiment_stopped', 'retry_experiment_failures'],
+  reports: ['list_runs', 'get_report', 'get_run_inputs', 'get_run_equity', 'get_run_performance', 'get_run_plots', 'compare_runs',
+    'create_report_page', 'create_comparison_page', 'run_verification', 'get_verification', 'get_observation_eligibility'],
+  desktop: Object.keys(desktopTools),
 };
 
 function message(error) {
   return error instanceof Error ? error.message : '研究请求失败。';
 }
 
-async function startMcp(dispatch) {
-  const server = new McpServer({name: 'quant-workbench', version: '0.1.0'}, {
-    instructions: '本机量化工作台。先用 get_workbench_capabilities 查询能力。验证策略时检查行情覆盖、冻结已确认样本，使用指定草稿修订与 snapshot_id 运行，报告 run_id、实际样本和成本。只有用户要求合成样本时使用 demo。研究工具可在界面关闭时使用。工作图操作须由用户在当前工作台界面开启。',
+async function startMcp(dispatch, executable) {
+  const installation = await getInstallation(executable);
+  const server = new McpServer({name: 'quant-workbench', version: agentContract.mcp_version}, {
+    instructions: '本机量化工作台。用 get_workbench_capabilities 发现各场景工具。实际行情从本机缓存或已保存的行情批次冻结，也可复用指定 snapshot_id。Pine 参数 ID 可先静态检查。回测报告用 run_id 核对实际样本、输入和成本。只有用户接受合成样本时使用 demo。研究工具可在界面关闭时使用，工作图与脚本库须在界面开启本机控制。',
     maxToolInputElements: 300,
   });
   for (const [method, config] of Object.entries({ ...tools, ...desktopTools })) {
@@ -275,26 +487,32 @@ async function startMcp(dispatch) {
       try {
         let result;
         if (method === 'get_workbench_capabilities') {
-          result = { contract_version: 1, research_available: true, desktop: await desktopAvailability(dataDir),
-            research_tools: Object.keys(tools).filter((name) => name !== method), desktop_tools: Object.keys(desktopTools) };
-        } else if (Object.hasOwn(desktopTools, method)) result = await callDesktop(dataDir, method, args);
-        else result = await dispatch(method, args);
+          result = { ...agentContract, research_available: true, desktop: await desktopAvailability(dataDir),
+            research_tools: Object.keys(tools).filter((name) => name !== method), desktop_tools: toolGroups.desktop,
+            tool_groups: toolGroups, history_sources: historySources, installation, workspace_directory: dataDir };
+        } else if (Object.hasOwn(desktopTools, method)) {
+          result = await callDesktop(dataDir, method, args);
+        } else if (method === 'inspect_pine_strategy') {
+          result = await executePine(args, 'inspect');
+        } else {
+          // Use the same per-experiment override path as the workbench form.
+          result = await dispatch(method === 'run_draft_backtest' ? 'run_workspace_draft_backtest' : method, args);
+        }
         const structuredContent = result ?? { verification: null };
         return {structuredContent, content: [{type: 'text', text: JSON.stringify(structuredContent)}]};
       } catch (error) {
         const content = [{type: 'text', text: message(error)}];
-        if (error instanceof DesktopError) {
-          return {isError: true, structuredContent: { code: error.code, message: error.message }, content};
-        }
-        return {isError: true, content};
+        const code = error instanceof DesktopError ? error.code : 'research_error';
+        return {isError: true, structuredContent: { code, message: content[0].text }, content};
       }
     });
   }
   await server.connect(new StdioServerTransport());
 }
 
-const [mode, dataDir, host, executable, workspace] = process.argv.slice(2);
+const [mode, dataDir, ...args] = process.argv.slice(2);
 if (mode === 'agent-setup' && dataDir) {
+  const [host, executable, workspace] = args;
   try {
     process.exitCode = await setupAgent(dataDir, host, executable, workspace);
   } catch (error) {
@@ -309,7 +527,8 @@ if (mode === 'agent-setup' && dataDir) {
 } else {
   const dispatch = createResearchService({dataDir, executePine, independent: independentEngines(dataDir)});
   if (mode === 'mcp') {
-    await startMcp(dispatch);
+    const [executable] = args;
+    await startMcp(dispatch, executable);
   } else {
     try {
       const {method, args} = await readRequest();
