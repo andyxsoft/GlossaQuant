@@ -266,7 +266,7 @@ const messages = {
   '策略报告': 'Strategy report',
   '在右侧勾选一份策略，即可查看回测结果。': 'Select a strategy on the right to see its backtest.',
   '查看策略': 'View strategy',
-  '按当前已收盘 K 线与所选策略参数运行，并保存到本机历史回测': 'Run on confirmed bars with the selected inputs and save the backtest locally',
+  '按样本设置与所选策略参数运行，并保存到本机历史回测': 'Run using the sample settings and strategy inputs, then save the backtest locally',
   '冻结并运行': 'Snapshot and run',
   '账户净值': 'Account equity',
   '箭头入场': 'Arrows mark entries',

@@ -179,7 +179,7 @@ export function createWorkspaceChart(element: HTMLElement, {
     crosshair: { ...appearance.crosshair, mode: CrosshairMode.Normal },
     rightPriceScale: { ...appearance.rightPriceScale, minimumWidth: 60 },
     localization: { locale: getLocale(), dateFormat: "dd MMM 'yy" },
-    timeScale: { ...appearance.timeScale, timeVisible: true, secondsVisible: false, rightOffset: 3 },
+    timeScale: { ...appearance.timeScale, timeVisible: true, secondsVisible: false, rightOffset: 3, lockVisibleTimeRangeOnResize: true },
   });
   const scale = chart.timeScale();
   const companyEvents = companyEventSource && createChartCompanyEventLayer(element, chart, companyEventSource);
@@ -1277,6 +1277,14 @@ export function createWorkspaceChart(element: HTMLElement, {
     priceAt(y: number) {
       const raw = price.coordinateToPrice(y);
       return finite(raw) ? raw : null;
+    },
+    showLatestBars(count: number) {
+      const bars = dataset?.candles;
+      if (!bars?.length) return;
+      const first = scale.timeToIndex(bars[Math.max(0, bars.length - count)].time);
+      const last = scale.timeToIndex(bars[bars.length - 1].time);
+      // The time scale rounds the visible range outwards to whole bar indices.
+      if (first !== null && last !== null) scale.setVisibleLogicalRange({ from: first + 0.25, to: last + 2 });
     },
     resetView() {
       navigation.cancel();

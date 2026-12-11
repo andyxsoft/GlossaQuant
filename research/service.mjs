@@ -8,7 +8,8 @@ import { isCustomMarketPeriod, marketPeriodLabel, marketPeriods, marketPeriodSec
   normalizeMarketPeriod, sourceMarketPeriod } from '../src/market-periods.ts';
 import { maxScriptSize } from '../src/pine.ts';
 import { pineScriptKind } from '../src/pine-script-kind.ts';
-import { parsePineTradeProperties } from '../src/pine-trade-properties.ts';
+import { parsePineTradeProperties, readPineTradeProperties } from '../src/pine-trade-properties.ts';
+import { isPythonQuantity, isPythonQuantityType, isPythonRiskValue, pythonRiskKeys } from '../src/python-backtest-execution.ts';
 import { buildBacktestPerformance } from '../src/backtest-performance.ts';
 import { backtestPeriodSizes, buildBacktestPeriods } from '../src/backtest-periods.ts';
 import { createDraftStore } from './drafts.mjs';
@@ -642,15 +643,26 @@ function performanceSummary(dataset, strategy) {
 }
 
 function pythonParameters(args) {
-  const { template, fast, slow, quantity, initial_capital, commission_percent } = args;
+  const { template, fast, slow, quantity, initial_capital, commission_percent, quantity_type } = args;
   if (template !== 'sma-cross' && template !== 'ema-cross') throw new Error('请选择 SMA 或 EMA 交叉模板。');
-  if (![fast, slow, quantity].every(Number.isSafeInteger) || fast < 2 || slow <= fast || slow > 500
-    || quantity < 1 || quantity > 100_000 || !Number.isFinite(initial_capital) || initial_capital <= 0
+  const sizeType = quantity_type === undefined ? 'fixed' : quantity_type;
+  if (!isPythonQuantityType(sizeType) || !isPythonQuantity(quantity, sizeType)) {
+    throw new Error('请输入所选下单方式允许的股数、金额或净值百分比。');
+  }
+  if (![fast, slow].every(Number.isSafeInteger) || fast < 2 || slow <= fast || slow > 500
+    || !Number.isFinite(initial_capital) || initial_capital <= 0
     || initial_capital > 10_000_000_000 || !Number.isFinite(commission_percent)
     || commission_percent < 0 || commission_percent > 10) {
-    throw new Error('需要整数周期 2 ≤ 快线 < 慢线 ≤ 500，整数股数 1–100,000，正数初始资金（最多 100 亿）与 0–10% 手续费。');
+    throw new Error('需要整数周期 2 ≤ 快线 < 慢线 ≤ 500，正数初始资金（最多 100 亿）与 0–10% 手续费。');
   }
-  return { template, fast, slow, quantity, initial_capital, commission_percent };
+  const risk = Object.fromEntries(pythonRiskKeys.flatMap(key => {
+    const value = args[key];
+    if (value === undefined) return [];
+    if (!isPythonRiskValue(key, value)) throw new Error(`风控参数 ${key} 超出了范围。`);
+    return [[key, value]];
+  }));
+  return { template, fast, slow, quantity, initial_capital, commission_percent,
+    ...(quantity_type !== undefined && { quantity_type }), ...risk };
 }
 
 function snapshotSummary({ dataset, source_times, ...metadata }) {
@@ -1083,7 +1095,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
   async function storeRun({ snapshot, result, name, parameters, runner, strategyKind, source, rerunOf, draft, tradeProperties, evaluation, experiment }) {
     const { dataset } = snapshot;
     const strategy = scoringStrategy(result.strategy, evaluation);
-    const { equity, closedTrades, openTrades, warnings: strategyWarnings, ...stats } = strategy;
+    const { equity, closedTrades, openTrades, riskEvents, warnings: strategyWarnings, ...stats } = strategy;
     const who = experiment ? { id: experiment.run_id, created_at: new Date().toISOString() } : identity('run');
     const summary = {
       ...who,
@@ -1108,6 +1120,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
       ...(evaluation && { evaluation }),
       closed_trade_count: closedTrades.length,
       open_trade_count: openTrades.length,
+      ...(riskEvents?.length ? { risk_event_count: riskEvents.length } : {}),
       warnings: [...new Set([...snapshot.warnings, ...(strategyWarnings ?? []), ...(result.warnings ?? [])])],
       ...(rerunOf ? { rerun_of: rerunOf } : {}),
       ...(experiment && { experiment_id: experiment.experiment_id, experiment_position: experiment.position }),
@@ -1362,6 +1375,10 @@ export function createResearchService({ dataDir, executePine, independent }) {
     if (run.evaluation?.warmup?.bars) {
       return unavailable('unsupported', 'warmup_order_gate_unavailable', '独立引擎暂不支持在预热期禁止下单，无法复验相同窗口。');
     }
+    if (['stop_loss_pct', 'take_profit_pct', 'max_drawdown_pct', 'margin_long', 'margin_short'].some((key) =>
+      key.startsWith('margin_') ? run.trade_properties?.[key] !== undefined : Boolean(run.trade_properties?.[key]))) {
+      return unavailable('unsupported', 'workbench_risk_unavailable', '独立引擎暂不复验工作台止损、止盈、回撤或保证金覆盖。');
+    }
     const available = await engineAvailability('openpinescript');
     if (!available.available) return unavailable('unavailable', 'engine_unavailable', available.reason);
     if (hash(run.pine_source) !== run.source_hash) throw new Error('已保存的 Pine 源码与运行摘要不符。');
@@ -1378,7 +1395,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
       ({ result: second } = await independent.executeOpenpine({
         dataset, source: run.pine_source, inputs: run.result.inputs,
         reference: { initialCapital, currency, processOrdersOnClose, calcOnOrderFills, slippage, tickSize, commissionType, commissionValue,
-          overrides: run.trade_properties },
+          overrides: run.trade_properties && readPineTradeProperties(run.trade_properties) },
       }));
     } catch (error) {
       return unavailable('unsupported', 'outside_engine_support', error instanceof Error ? error.message : '独立引擎无法执行该策略。');
@@ -1427,7 +1444,8 @@ export function createResearchService({ dataDir, executePine, independent }) {
 
   async function runPythonBacktest(args, rerunOf) {
     const { snapshot_id, name, evaluation } = fields(args, [
-      'snapshot_id', 'name', 'template', 'fast', 'slow', 'quantity', 'initial_capital', 'commission_percent', 'evaluation',
+      'snapshot_id', 'name', 'template', 'fast', 'slow', 'quantity', 'initial_capital', 'commission_percent',
+      'quantity_type', ...pythonRiskKeys, 'evaluation',
     ]);
     const parameters = pythonParameters(args);
     const id = parseId(snapshot_id, snapshotIdPattern, '行情快照 ID');

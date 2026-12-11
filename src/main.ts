@@ -217,6 +217,7 @@ type BacktestSlot = 0 | 1 | 2 | 3;
 let backtestSlot: BacktestSlot = 0;
 const backtestStrategies = new Map<BacktestSlot, string>();
 const lastReportedStrategy = new Map<BacktestSlot, string>();
+let backtestSampleTimer: number | undefined;
 let backtestRefreshQueued = false;
 let focusedTrade: { scope: 'pine' | ResearchTradeFocusScope; view: typeof view } | undefined;
 let returnView: { range: { from: number; to: number } | null; reportSlot: BacktestSlot; reportId: string; dirty: boolean } | undefined;
@@ -749,6 +750,7 @@ const multiChart = createMultiChartWorkspace(find('workspace-charts'), document.
   applyIndicators: renderSharedIndicators,
   onScriptSettings: openSecondaryScriptSettings,
   onBacktestSourceChange: scheduleBacktestRefresh,
+  onBacktestRangeChange: scheduleBacktestSampleRange,
   onOpenBacktest: openBacktestForChart,
   periodCatalog: live.periodCatalog,
   isPrimaryDrawing: chartTools.isInteracting,
@@ -935,6 +937,7 @@ const researchViews = createResearchViews(
     leavePine: report.clearTradeSelection,
   },
 );
+view.chart.timeScale().subscribeVisibleTimeRangeChange(() => scheduleBacktestSampleRange(0));
 live.onPeriodChoicesChange(() => {
   researchViews.refresh();
 });
@@ -946,17 +949,23 @@ const independentBacktest = createIndependentBacktest({
     const { dataset: sample, selection, view: chartView } = backtestSource();
     const script = activePineStrategy();
     const result = script && (backtestSlot && chartView ? secondaryResults.get(chartView)?.get(script.id)?.result : cached.get(script.id));
-    const strategy = script && { id: `chart:${backtestSlot}:${script.id}`, ...researchRequest(script, sample), name: scriptSettingsName(script) };
-    const details = researchViews.workspaceConfiguration();
+    const preset = script?.presetId ? presets.get(script.presetId) : undefined;
+    const strategy = script && { id: `chart:${backtestSlot}:${script.id}`, ...researchRequest(script, sample),
+      builtin: preset?.name === script.name && preset?.source === script.source };
+    const owner = researchBacktestContext();
+    const details = researchViews.workspaceConfiguration(owner);
     return {
-      id: [backtestSlot, sample.name, sample.interval, script?.id, script?.source, storedRun?.id,
-        details.sample.period, details.sample.from, details.sample.through].join('|'),
+      id: JSON.stringify([backtestSlot, sample.name, sample.interval, selection?.tradeSessions, owner.csvDatasetId,
+        sample.priceBasisSnapshot, script?.id, script?.source, storedRun?.id, details.sample.period, details.followsRange,
+        ...(!details.followsRange ? [details.sample.from, details.sample.through] : [])]),
+      visibleRange: owner.visibleRange,
       label: `${backtestSlotName(backtestSlot)} · ${sample.name}`, dataset: sample, market: selection,
       csvId: !storedRun && !backtestSlot && sample.source === 'csv' ? currentCsvDatasetId : undefined,
       strategy, ...details,
       preview: storedRun ?? (script && result?.strategy ? {
-        id: `preview:${backtestSlot}:${script.id}`, name: scriptSettingsName(script), snapshot_id: '', created_at: '',
+        id: `preview:${backtestSlot}:${script.id}`, name: script.name, snapshot_id: '', created_at: '',
         engine: 'PineTS', dataset: sample, result: { ...result, strategy: result.strategy }, parameters: strategy?.parameters,
+        pine_source: strategy?.builtin ? strategy.source : undefined,
       } : undefined),
     };
   },
@@ -967,7 +976,7 @@ const backtestLauncher = find<HTMLButtonElement>('open-backtest-workspace');
 const maximizeBacktest = find<HTMLButtonElement>('maximize-backtest-workspace');
 backtestLauncher.hidden = maximizeBacktest.hidden = !desktop;
 backtestLauncher.onclick = () => independentBacktest.isOpen() ? independentBacktest.close() : independentBacktest.open(backtestLauncher);
-maximizeBacktest.onclick = () => independentBacktest.open(maximizeBacktest, true);
+maximizeBacktest.onclick = () => independentBacktest.openFunding(maximizeBacktest);
 installBacktestCsvGuide();
 
 let externalChartUpdate: { update: ExternalCsvUpdate; dataset: Dataset; datasetId: string } | undefined;
@@ -1870,7 +1879,10 @@ function researchBacktestContext() {
     id: String(slot), label: [backtestSlotName(slot), selection.symbol === 'DEMO' ? t('演示行情') : selection.symbol,
       t(marketPeriodLabel(selection.period))].join(' · '),
   }))];
-  return { dataset: source.dataset, market: source.selection, run: storedRun,
+  const chart = backtestSlot && !storedRun ? source.view : view;
+  const range = chart?.chart.timeScale().getVisibleRange();
+  const visibleRange = typeof range?.from === 'number' && typeof range.to === 'number' ? { from: range.from, to: range.to } : undefined;
+  return { dataset: source.dataset, market: source.selection, run: storedRun, visibleRange,
     csvDatasetId: !storedRun && !backtestSlot && source.dataset.source === 'csv' ? currentCsvDatasetId : undefined,
     pine: strategy && { id: strategy.id, name: strategy.name,
       revision: strategyRevision(strategy), prepare: (sample: Dataset) => researchRequest(strategy, sample) },
@@ -1909,6 +1921,14 @@ function refreshBacktestControls() {
   reportPicker.disabled = busy || Boolean(storedRun);
   research.update(busy || isResearchStudyLocked() || replay.isPicking(), storedRun, Boolean(researchScript()));
   researchViews.refresh();
+}
+
+function scheduleBacktestSampleRange(slot: BacktestSlot) {
+  if (slot !== backtestSlot || find('backtest-panel').hidden || storedRun) return;
+  window.clearTimeout(backtestSampleTimer);
+  backtestSampleTimer = window.setTimeout(() => {
+    if (slot === backtestSlot && !find('backtest-panel').hidden && !storedRun) researchViews.refreshSample();
+  }, 120);
 }
 
 function scheduleBacktestRefresh() {
@@ -2347,7 +2367,7 @@ async function showDataset(next: Dataset, fit = true) {
     return;
   }
   if (study) return;
-  await renderWorkingChart(fit);
+  await renderWorkingChart(fit, !fit);
   if (intervalPosition && sameMarketSelection(intervalPosition.selection, marketSelection)) {
     if (restoreChartIntervalPosition(view, next, intervalPosition.anchor)) intervalPosition.cached = next;
   }
@@ -2595,13 +2615,20 @@ async function loadEarlierCandles() {
   }
 }
 
-async function renderWorkingChart(fit: boolean) {
+async function renderWorkingChart(fit: boolean, preserveViewport = false) {
   cached.clear();
   failed.clear();
-  setWorkingChartData();
-  paint(true);
+  const render = () => {
+    setWorkingChartData();
+    paint(true);
+  };
+  if (preserveViewport) view.preserveTimeViewport(render);
+  else render();
+  if (fit) {
+    if (study) view.chart.timeScale().fitContent();
+    else view.showLatestBars(workbenchPreferences().chartVisibleBars);
+  }
   datasetInfo();
-  if (fit) view.chart.timeScale().fitContent();
   await recalculateVisible();
   paint();
   const error = failed.get(selected);
@@ -2732,12 +2759,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-range]'
   button.addEventListener('click', () => {
     cancelPrimaryIntervalPosition();
     cancelPrimaryRange();
-    const length = displayedPrices().candles.length;
-    const range = Number(button.dataset.range);
-    if (length) {
-      view.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, length - range), to: length + 1 });
-      multiChart.syncPrimaryRange();
-    }
+    view.showLatestBars(Number(button.dataset.range));
+    multiChart.syncPrimaryRange();
   });
 }
 for (const event of ['pointerdown', 'wheel']) {

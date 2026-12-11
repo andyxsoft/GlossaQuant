@@ -1,5 +1,6 @@
 .research-coverage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 7px;
   margin-top: 9px;
@@ -19,7 +20,7 @@
 }
 .research-coverage-header h3 { margin: 0; font-size: 12px; font-weight: 650; }
 .research-coverage-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.research-coverage-header .button { padding: 3px 7px; }
+.research-coverage-header .button { padding: 3px 7px; max-width: 100%; white-space: normal; }
 .research-coverage-header .button[aria-disabled='true'] { opacity: .62; cursor: default; }
 .research-coverage-grid {
   display: grid;
@@ -27,6 +28,7 @@
   gap: 5px 10px;
   margin: 0;
 }
+.research-coverage-grid > div { min-width: 0; }
 .research-coverage dt, .research-coverage-note, .research-coverage-status { font-size: 11px; color: var(--muted); }
 .research-coverage dd { margin: 2px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 .research-coverage-calendar, .research-coverage-history {

@@ -1,12 +1,65 @@
 import { type Dataset } from './data';
 import { t } from './i18n';
 import { loadMarketHistoryBefore, marketPeriodLabel, marketPeriodSeconds, marketPeriodTimeframe, marketSelection, type MarketSelection } from './market-feed';
-import type { ResearchCoverageQuery } from './research-coverage';
+import type { ResearchCoverageQuery, ResearchFreezeSample } from './research-coverage';
 
 export interface ResearchSample {
   period: string;
   from: string;
   through: string;
+  observed?: ObservedResearchRange | null;
+}
+
+export interface ChartObservation {
+  from: number;
+  to: number;
+}
+
+interface ObservedResearchRange {
+  start: number;
+  last: number;
+  end: number;
+}
+
+export function observedResearchRange(data: Dataset, viewport?: ChartObservation): ObservedResearchRange | null {
+  const candles = data.candles;
+  const boundary = (time: number, inclusive: boolean) => {
+    let start = 0;
+    let end = candles.length;
+    while (start < end) {
+      const mid = start + Math.floor((end - start) / 2);
+      const candidate = candles[mid].time;
+      if (candidate < time || (inclusive && candidate === time)) start = mid + 1;
+      else end = mid;
+    }
+    return start;
+  };
+  const firstIndex = viewport ? boundary(viewport.from, false) : 0;
+  const lastIndex = viewport ? boundary(viewport.to, true) - 1 : candles.length - 1;
+  if (firstIndex > lastIndex) return null;
+  const first = candles[firstIndex];
+  const last = candles[lastIndex];
+  return { start: first.time, last: last.time, end: Math.max(last.time + 1, last.periodEnd ?? last.time) };
+}
+
+export function observedResearchDates(range: ObservedResearchRange | null) {
+  return { from: range ? sampleDate(range.start) : '', through: range ? sampleDate(range.last) : '' };
+}
+
+export function chartResearchSample(dataset: Dataset, market: MarketSelection | undefined, csvDatasetId: string | undefined,
+  observed: ObservedResearchRange | null): ResearchFreezeSample {
+  const candles = observed ? dataset.candles.filter(({ time }) => time >= observed.start && time <= observed.last) : [];
+  if (!observed || candles.length < 2) throw new Error(t('样本至少需要两根已收盘 K 线。'));
+  if (market && (market.symbol !== dataset.name || marketPeriodSeconds(market.period) !== dataset.interval
+    || (market.tradeSessions ?? 'intraday') !== (dataset.marketTradeSessions ?? 'intraday'))) {
+    throw new Error(t('当前图表与所选行情不一致，请刷新后重试。'));
+  }
+  const iso = (time: number) => new Date(time * 1000).toISOString();
+  return {
+    dataset: { ...dataset, candles }, csvDatasetId, from: iso(observed.start), to: iso(observed.end),
+    market: market && { symbol: market.symbol, period: market.period, trade_sessions: market.tradeSessions },
+    origin: dataset.priceBasis === 'forward' ? 'forward' : undefined,
+  };
 }
 
 export function sampleDate(time: number) {
@@ -49,6 +102,12 @@ export function researchCoverageQuery(base: Dataset, market: MarketSelection | u
   const selection = researchSampleMarket(base, market, sample);
   if (!selection || !market) return;
   const query = { selection, from: sample.from || undefined, through: sample.through || undefined };
+  if (sample.observed !== undefined) {
+    const range = sample.observed;
+    return { ...query, observed: true, barTimes: range
+      ? base.candles.filter(({ time }) => time >= range.start && time <= range.last).map(({ time }) => time)
+      : [] };
+  }
   // Invalid input is reported by the view's request path. Keep its descriptor so it can render the error.
   if (needsHistory(base, market, sample) || (sample.from && sample.through && sample.from > sample.through)) return query;
   return { ...query, barTimes: filterSample(base, dateBounds(sample)).map(({ time }) => time) };

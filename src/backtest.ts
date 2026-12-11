@@ -91,7 +91,7 @@ export function createBacktestReport(
     });
     find('backtest-dataset').textContent = window
       ? `${translateLabel(['实际计分范围', 'Actual scoring window'])} · ${range}`
-      : range;
+      : chartScope === 'archive' ? range : `${translateLabel(['图表预览', 'Chart preview'])} · ${range}`;
   }
 
   function select(id: string, contextChanged = false) {

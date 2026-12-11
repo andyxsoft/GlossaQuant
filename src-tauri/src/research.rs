@@ -249,7 +249,15 @@ async fn run_research_task(app: &AppHandle, method: String, args: Value) -> Resu
     let busy = "已有研究任务正在运行。";
     let _permit = if matches!(
         method.as_str(),
-        "list_history_datasets" | "read_history_dataset" | "freeze_history_dataset"
+        "list_history_datasets"
+            | "read_history_dataset"
+            | "freeze_history_dataset"
+            | "list_csv_datasets"
+            | "list_drafts"
+            | "list_draft_revisions"
+            | "get_draft"
+            | "get_stored_run"
+            | "get_research_engines"
     ) {
         tokio::time::timeout(Duration::from_secs(5), TASKS.acquire())
             .await

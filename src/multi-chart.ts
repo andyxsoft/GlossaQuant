@@ -1,4 +1,5 @@
 import './multi-chart.css';
+import { workbenchPreferences } from './workbench-preferences';
 import { canFocusBacktestTrade, type BacktestTradeTarget } from './backtest-trade-focus';
 import { createWorkspaceChart, readChartStyle, type ChartStyle } from './chart';
 import { createChartContextMenu, type ChartContextAction } from './chart-context-menu';
@@ -123,6 +124,7 @@ export interface MultiChartOptions {
   onIndicators?: (slot: SlotNumber, opener?: HTMLElement) => boolean;
   onOpenBacktest?: (slot: SlotNumber, scriptId?: string) => void;
   onBacktestSourceChange?: () => void;
+  onBacktestRangeChange?: (slot: SlotNumber) => void;
   onCloseIndicator?: (slot: SlotNumber, scriptId: string) => void;
   onConfigureScript?: (slot: SlotNumber, scriptId: string, opener: HTMLElement, available: () => boolean) => boolean;
   priceAlertAction?: (symbol: string, price: number) => ChartContextAction | undefined;
@@ -1486,6 +1488,7 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
     const scale = view.chart.timeScale();
     let tableRangePending = false;
     const tableRangeChanged = () => {
+      options.onBacktestRangeChange?.(number);
       if (!table.isOpen() || tableRangePending) return;
       tableRangePending = true;
       queueMicrotask(() => {
@@ -1711,7 +1714,7 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
     slot.tools?.setDataset(slot.dataset);
     replaceFrame(slot, displayed(slot), desktop);
     if (slot.dataset?.candles.length) {
-      slot.view.chart.timeScale().fitContent();
+      slot.view.showLatestBars(workbenchPreferences().chartVisibleBars);
       updateIndicators(slot, slot.dataset);
     }
     updateStatus(slot);
@@ -1843,7 +1846,7 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
     if (!previousTail || !tail) {
       slot.view.setData(displayed(slot, data), { loadHistory: desktop });
       slot.view.setInstrumentLabel(options.labelFor?.(data.name));
-      if (tail) scale.fitContent();
+      if (tail) slot.view.showLatestBars(workbenchPreferences().chartVisibleBars);
       return;
     }
     if (!force && replacement?.time === tail.time) {
@@ -1925,7 +1928,6 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
     for (const time of slot.liveConfirmed.keys()) if (time < first) slot.liveConfirmed.delete(time);
     if (slot.provisional && slot.provisional.time <= data.candles.at(-1)!.time) slot.provisional = undefined;
     if (isDetached(slot)) return;
-    const timeScale = slot.view.chart.timeScale();
     const render = () => slot.view.setData(displayed(slot, data), { loadHistory: desktop && !data.demo });
     if (!previousTail) render();
     else preserveStreamViewport(slot, previousTail, render);
@@ -1935,7 +1937,7 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
     const aligned = request && activeIntervalPosition(slot, request)
       && restoreChartIntervalPosition(slot.view, data, request.position);
     if (request && aligned) request.covered = data;
-    else if (!previousTail) timeScale.fitContent();
+    else if (!previousTail) slot.view.showLatestBars(workbenchPreferences().chartVisibleBars);
     const intent = slot.viewportIntent;
     updateIndicators(slot, data, request && aligned ? () => {
       if (!request.controller.signal.aborted && slot.viewportIntent === intent && slot.dataset === data && !isDetached(slot)

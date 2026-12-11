@@ -89,6 +89,7 @@ interface MultiChartWorkspaceOptions {
   periodCatalog: PeriodCatalog;
   onChartsChange?: (peers: readonly MultiChartPeer[]) => void;
   onBacktestSourceChange?: () => void;
+  onBacktestRangeChange?: (slot: ChartSlot) => void;
   onOpenBacktest?: (slot: ChartSlot, scriptId?: string) => void;
   onInspect?: (slot: ChartSlot) => void;
   onSymbolProfile?: (symbol: string, opener?: HTMLElement) => void;
@@ -387,6 +388,7 @@ export function createMultiChartWorkspace(host: HTMLElement, settingsHost: HTMLE
     onIndicators: indicatorChooser.open,
     onOpenBacktest: options.onOpenBacktest,
     onBacktestSourceChange: notifyBacktestSourceChange,
+    onBacktestRangeChange: options.onBacktestRangeChange,
     onConfigureScript: options.onScriptSettings ? openScriptSettings : undefined,
     priceAlertAction: options.priceAlertAction,
     onInspect: options.onInspect,

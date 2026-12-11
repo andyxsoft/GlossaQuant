@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { createResearchService, nativePeriods } from './service.mjs';
 import { onlineBatchPattern, onlineHistorySources } from './history-library.mjs';
 import { independentEngines } from './independent-engines.mjs';
+import { pythonRiskFields, pythonRiskKeys } from '../src/python-backtest-execution.ts';
 import { getInstallation, setupAgent } from './agent-setup.mjs';
 import { callDesktop, DesktopError, desktopAvailability } from './agent-desktop.mjs';
 import { pineIsolationProfile, runResearchSandbox } from './execution-sandbox.mjs';
@@ -169,6 +170,12 @@ const tradeProperties = z.strictObject({
   commission_type: z.enum(pineCommissionTypes).optional(),
   commission_value: z.number().nonnegative().optional(),
   slippage: z.number().int().nonnegative().optional(),
+  margin_long: z.number().nonnegative().optional(),
+  margin_short: z.number().nonnegative().optional(),
+  stop_loss_pct: z.number().min(0).max(100).optional(),
+  take_profit_pct: z.number().nonnegative().optional(),
+  max_drawdown_pct: z.number().min(0).max(100).optional(),
+  margin_warning_pct: z.number().min(0).max(100).optional(),
 });
 const evaluationWindow = z.strictObject({score_from: z.string().max(40), score_to: dateBound,
   training_from: dateBound, training_to: dateBound, warmup_bars: z.number().int().min(0).max(30_000).optional()});
@@ -296,7 +303,7 @@ const tools = {
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
   run_backtest: {
-    description: '在冻结快照上运行 Pine v5/v6 strategy()。可覆盖当次模拟的仓位、资金、费用和滑点，返回 run_id。',
+    description: '在冻结快照上运行 Pine v5/v6 strategy()。可覆盖仓位、资金、费用、滑点、保证金与止盈止损，返回 run_id。',
     inputSchema: z.strictObject({
       snapshot_id: snapshotId,
       source: pineSource,
@@ -449,12 +456,14 @@ const tools = {
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
   run_python_backtest: {
-    description: '用 ML4T Backtest 在冻结行情上运行独立的 SMA 或 EMA 交叉模板，并归档模拟结果。手续费使用百分数。',
+    description: '在冻结行情上运行 ML4T 的 SMA 或 EMA 交叉模板，可设股数、金额或净值比例。收盘确认止盈、止损和账户回撤后，下一根开盘撮合。',
     inputSchema: z.strictObject({
       snapshot_id: z.string().max(96), template: z.enum(['sma-cross', 'ema-cross']),
       fast: z.number().int().min(2).max(499), slow: z.number().int().min(3).max(500),
-      quantity: z.number().int().min(1).max(100_000), initial_capital: z.number().positive().max(10_000_000_000),
+      quantity: z.number().min(0.01).max(10_000_000_000), quantity_type: z.enum(pineQuantityTypes).optional(),
+      initial_capital: z.number().positive().max(10_000_000_000),
       commission_percent: z.number().min(0).max(10), name: z.string().max(80).optional(), evaluation: evaluationWindow.optional(),
+      ...Object.fromEntries(pythonRiskKeys.map(key => [key, z.number().min(0).max(pythonRiskFields[key].max).optional()])),
     }),
     annotations: {openWorldHint: false, destructiveHint: false},
   },

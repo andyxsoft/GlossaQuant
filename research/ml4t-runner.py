@@ -2,6 +2,7 @@
 
 from collections import deque
 from contextlib import redirect_stdout
+from dataclasses import dataclass
 from datetime import UTC
 from importlib.metadata import PackageNotFoundError, version
 import json
@@ -17,6 +18,20 @@ PRICE_FIELDS = ("open", "high", "low", "close", "volume")
 
 class RunInputError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class RunSettings:
+    template: str
+    fast: int
+    slow: int
+    quantity: float
+    capital: float
+    commission: float
+    quantity_type: str
+    stop_loss: float
+    take_profit: float
+    max_drawdown: float
 
 
 def number(value, label):
@@ -47,7 +62,30 @@ def read_parameters(raw):
         raise RunInputError("每笔数量与初始资金需大于零。")
     if not 0 <= commission <= 100:
         raise RunInputError("手续费率需在 0% 至 100% 之间。")
-    return template, fast, slow, quantity, capital, commission
+    quantity_type = raw.get("quantity_type", "fixed")
+    if quantity_type == "fixed":
+        valid_quantity = quantity.is_integer() and 1 <= quantity <= 100_000
+    elif quantity_type == "cash":
+        valid_quantity = 0.01 <= quantity <= 10_000_000_000
+    elif quantity_type == "percent_of_equity":
+        valid_quantity = 0.01 <= quantity <= 100
+    else:
+        valid_quantity = False
+    if not valid_quantity:
+        raise RunInputError("请输入所选下单方式允许的股数、金额或净值百分比。")
+
+    def percentage(key, label, maximum):
+        value = number(raw.get(key, 0), label)
+        if not 0 <= value <= maximum:
+            raise RunInputError(f"{label}需在 0% 至 {maximum}% 之间。")
+        return value
+
+    return RunSettings(
+        template, fast, slow, quantity, capital, commission, quantity_type,
+        percentage("stop_loss_pct", "持仓止损", 100),
+        percentage("take_profit_pct", "持仓止盈", 10_000),
+        percentage("max_drawdown_pct", "账户回撤停机", 100),
+    )
 
 
 def read_bars(dataset):
@@ -106,7 +144,7 @@ def unix_seconds(timestamp):
     return int((timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=UTC)).timestamp())
 
 
-def summarize_run(result, times, capital, commission, currency, warnings, polars):
+def summarize_run(result, times, settings, currency, warnings, risk_events, polars):
     portfolio = result.to_portfolio_state_dataframe().filter(polars.col("observation_kind") == "bar")
     equity = [
         {"time": unix_seconds(timestamp), "value": float(equity)}
@@ -137,7 +175,7 @@ def summarize_run(result, times, capital, commission, currency, warnings, polars
                 profit=float(trade.net_pnl),
             ))
 
-    peak = capital
+    peak = settings.capital
     drawdown = drawdown_percent = 0.0
     for point in equity:
         peak = max(peak, point["value"])
@@ -145,7 +183,7 @@ def summarize_run(result, times, capital, commission, currency, warnings, polars
         drawdown = max(drawdown, depth)
         drawdown_percent = max(drawdown_percent, 100 * depth / peak)
     return {
-        "initialCapital": capital,
+        "initialCapital": settings.capital,
         "finalEquity": equity[-1]["value"],
         "netProfit": sum(trade["profit"] for trade in closed_trades),
         "openProfit": open_profit,
@@ -158,7 +196,10 @@ def summarize_run(result, times, capital, commission, currency, warnings, polars
         "calcOnOrderFills": False,
         "slippage": 0,
         "commissionType": "percent",
-        "commissionValue": commission,
+        "commissionValue": settings.commission,
+        "defaultQtyType": settings.quantity_type,
+        "defaultQtyValue": settings.quantity,
+        "riskEvents": risk_events,
         "equity": equity,
         "closedTrades": closed_trades,
         "openTrades": open_trades,
@@ -180,7 +221,7 @@ def run(request):
     if request.get("mode") == "probe":
         return {"engine": "ML4T Backtest", "version": ENGINE_VERSION}
 
-    template, fast, slow, quantity, capital, commission = read_parameters(request.get("parameters"))
+    settings = read_parameters(request.get("parameters"))
     times, columns, currency = read_bars(request.get("dataset"))
     warmup_bars = request.get("warmupBars", 0)
     if type(warmup_bars) is not int or not 0 <= warmup_bars <= len(times) - 2:
@@ -189,10 +230,27 @@ def run(request):
 
     class MovingAverageCross(Strategy):
         def __init__(self):
-            self.fast = MovingAverage(fast, template == "ema-cross")
-            self.slow = MovingAverage(slow, template == "ema-cross")
+            self.fast = MovingAverage(settings.fast, settings.template == "ema-cross")
+            self.slow = MovingAverage(settings.slow, settings.template == "ema-cross")
             self.previous = None
             self.last_order_time = None
+            self.peak = settings.capital
+            self.halted = False
+            self.risk_events = []
+
+        def risk_exit(self, close, equity, position):
+            self.peak = max(self.peak, equity)
+            if settings.max_drawdown and (1 - equity / self.peak) * 100 >= settings.max_drawdown - 1e-9:
+                self.halted = True
+                return "max_drawdown"
+            if position is None or position.quantity <= 0 or position.entry_price <= 0:
+                return None
+            change = (close / position.entry_price - 1) * 100
+            if settings.stop_loss and change <= -settings.stop_loss + 1e-9:
+                return "stop_loss"
+            if settings.take_profit and change >= settings.take_profit - 1e-9:
+                return "take_profit"
+            return None
 
         def on_data(self, timestamp, data, context, broker):
             close = data[ASSET]["close"]
@@ -202,18 +260,31 @@ def run(request):
                 return
             delta = fast_average - slow_average
             previous, self.previous = self.previous, delta
-            if previous is None or unix_seconds(timestamp) < score_start:
+            time = unix_seconds(timestamp)
+            if time < score_start or self.halted:
                 return
 
             position = broker.get_position(ASSET)
             held = position.quantity if position is not None else 0
+            reason = self.risk_exit(close, broker.get_account_value(), position)
             order = None
-            if previous <= 0 < delta and held == 0:
-                order = broker.submit_order(ASSET, quantity)
+            if reason:
+                self.risk_events.append({"time": time, "kind": reason})
+                if held > 0:
+                    order = broker.submit_order(ASSET, -held)
+            elif previous is None:
+                return
+            elif previous <= 0 < delta and held == 0:
+                if settings.quantity_type == "cash":
+                    order = broker.order_target_value(ASSET, settings.quantity)
+                elif settings.quantity_type == "percent_of_equity":
+                    order = broker.order_target_percent(ASSET, settings.quantity / 100)
+                else:
+                    order = broker.submit_order(ASSET, settings.quantity)
             elif previous >= 0 > delta and held > 0:
                 order = broker.submit_order(ASSET, -held)
             if order is not None:
-                self.last_order_time = unix_seconds(timestamp)
+                self.last_order_time = time
 
     prices = pl.DataFrame({"timestamp": times, **columns}).with_columns(
         pl.from_epoch("timestamp", time_unit="s"), pl.lit(ASSET).alias("asset"),
@@ -221,14 +292,14 @@ def run(request):
     strategy = MovingAverageCross()
     config = BacktestConfig(
         calendar=None,
-        initial_cash=capital,
+        initial_cash=settings.capital,
         allow_short_selling=False,
         allow_leverage=False,
         share_type=ShareType.FRACTIONAL,
         execution_mode=ExecutionMode.NEXT_BAR,
         execution_price=ExecutionPrice.OPEN,
         commission_type=CommissionType.PERCENTAGE,
-        commission_rate=commission / 100,
+        commission_rate=settings.commission / 100,
         slippage_type=SlippageType.NONE,
         reject_on_insufficient_cash=True,
     )
@@ -239,13 +310,13 @@ def run(request):
         contract_specs={ASSET: ContractSpec(ASSET, currency=currency)},
     )
     warnings = []
-    if len(times) < slow + 2:
-        warnings.append(f"当前快照少于 {slow + 2} 根 K 线，均线交叉无法在下一根开盘成交。")
+    if len(times) < settings.slow + 2:
+        warnings.append(f"当前快照少于 {settings.slow + 2} 根 K 线，均线交叉无法在下一根开盘成交。")
     if strategy.last_order_time == times[-1]:
         warnings.append("最后一根 K 线发出了订单，快照尚无下一根开盘价。")
     if result.rejected_orders:
         warnings.append(f"ML4T 拒绝了 {len(result.rejected_orders)} 笔订单。")
-    summary = summarize_run(result, times, capital, commission, currency, warnings, pl)
+    summary = summarize_run(result, times, settings, currency, warnings, strategy.risk_events, pl)
     return {"result": {"overlay": False, "plots": {}, "inputs": [], "strategy": summary}}
 
 

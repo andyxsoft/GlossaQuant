@@ -128,7 +128,7 @@ function sameScope(left: ResearchCoverageQuery | undefined, right: ResearchCover
 }
 
 function sameQuery(left: ResearchCoverageQuery | undefined, right: ResearchCoverageQuery) {
-  if (!sameScope(left, right)) return false;
+  if (!sameScope(left, right) || left?.observed !== right.observed) return false;
   const earlier = left?.barTimes;
   const next = right.barTimes;
   return earlier === next || (earlier !== undefined && next !== undefined
@@ -236,7 +236,7 @@ export function createResearchCoverageView(options: ResearchCoverageViewOptions 
   let failedPreparation: ResearchCoverageQuery | undefined;
 
   function renderHistory(busy: boolean) {
-    const enabled = Boolean(query && options.prepareHistory);
+    const enabled = Boolean(query && !query.observed && options.prepareHistory);
     const { from, through } = query ?? {};
     const hasDates = Boolean(from && through);
     const reversed = Boolean(from && through && from > through);

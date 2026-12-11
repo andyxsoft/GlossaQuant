@@ -28,7 +28,7 @@ function lastRegularSessionPreference(): boolean {
 
 export function createLiveWorkspace(
   readDataset: () => Dataset,
-  showDataset: (dataset: Dataset) => Promise<void>,
+  showDataset: (dataset: Dataset, fit?: boolean) => Promise<void>,
   applyUpdate: (update: MarketUpdate) => void,
   work: (work: () => Promise<void>) => Promise<void>,
   canLoad: () => boolean,
@@ -172,9 +172,10 @@ export function createLiveWorkspace(
       const current = readDataset();
       const matching = current.name === selection.symbol && current.interval === interval
         && current.marketTradeSessions === marketTradeSessions;
-      if (matching && !switching) candles = retainEarlierHistory(current.candles, candles);
+      if (matching) candles = retainEarlierHistory(current.candles, candles);
       if (force || !matching || !sameCandles(current.candles, candles)) {
-        await showDataset({ name: selection.symbol, candles, interval, hasVolume: true, pineTimeframe, cadenceLabel, marketTradeSessions });
+        await showDataset({ name: selection.symbol, candles, interval, hasVolume: true, pineTimeframe, cadenceLabel, marketTradeSessions },
+          force || !matching || !current.candles.length);
       }
     }
 
@@ -182,17 +183,21 @@ export function createLiveWorkspace(
       if (switching) await publish([], resetDisplay);
       else if (resetDisplay) await publish(readDataset().candles, true);
       if (active !== selection) return;
-      const saved = await cachedMarket(selection, Boolean(aggregate));
+      const saved = await cachedMarket(selection, Boolean(aggregate)).catch(() => undefined);
       if (active !== selection) return;
-      if (saved.source) aggregate?.seed(saved.source.candles, saved.source.current, saved.candles);
-      if (saved.candles.length) await publish(saved.candles);
-      if (active !== selection) return;
-      const localCount = saved.candles.length;
+      if (saved?.source) aggregate?.seed(saved.source.candles, saved.source.current, saved.candles);
+      const localCount = saved?.candles.length ?? 0;
       designate(localCount ? () => [
         t('本地 {count} 根', { count: localCount.toLocaleString(getLocale()) }), t('正在同步'),
       ].join(' · ') : '正在获取长桥行情');
-      const result = await syncMarket(selection);
+      const [sync, rendered] = await Promise.allSettled([
+        syncMarket(selection),
+        saved?.candles.length ? publish(saved.candles) : Promise.resolve(),
+      ]);
       if (active !== selection) return;
+      if (sync.status === 'rejected') throw sync.reason;
+      if (rendered.status === 'rejected') throw rendered.reason;
+      const result = sync.value;
       if (result.source) aggregate?.seed(result.source.candles, result.source.current, result.candles);
       current = result.current;
       await publish(result.candles);

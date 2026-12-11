@@ -15,6 +15,7 @@ interface RunSummary extends HistoryRun {
 export interface StoredRun extends RunSummary {
   dataset: Dataset;
   result: PineResult & { strategy: StrategyResult };
+  pine_source?: string;
   parameters?: Record<string, PineInputValue>;
   coverage?: ResearchCoverage;
   evaluation?: ResearchEvaluation;

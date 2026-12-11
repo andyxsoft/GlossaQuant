@@ -1,16 +1,34 @@
-#research-controls { display: grid; gap: 8px; margin: 0 0 10px; }
-.research-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding-bottom: 8px; border-bottom: 1px solid var(--edge); }
+#backtest-panel {
+  flex: 1 1 auto;
+  container: backtest-panel / size;
+  overflow: hidden;
+}
+.backtest-panel-layout { display: flex; flex-direction: column; block-size: 100%; overflow: auto; overscroll-behavior: contain; }
+.backtest-panel-body { padding: 10px; }
+@container backtest-panel (min-height: 220px) {
+  .backtest-panel-layout { overflow: hidden; }
+  .backtest-panel-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+}
+#research-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0 0 10px; }
+.research-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-bottom: 1px solid var(--edge); }
 .research-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+.research-toolbar .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#maximize-backtest-workspace { margin-inline-start: auto; }
 .research-chart-source { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px; }
 .research-chart-source select { min-width: 0; max-width: min(100%, 188px); }
 .research-tabs [aria-selected='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); font-weight: 650; }
 .research-config { padding: 7px 10px; border: 1px solid var(--edge); border-radius: 8px; }
 .research-config > summary { color: var(--text); font-size: 12px; cursor: pointer; }
-.research-config-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.research-config-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: end;
+  gap: 8px;
+  max-inline-size: 65rem;
+}
 .research-config[open] > .research-config-fields { margin: 8px 0 5px; }
-.research-config-fields label { display: grid; gap: 3px; color: var(--muted); font-size: 11px; max-width: 100%; }
-.research-config-fields input, .research-config-fields select { min-height: 31px; max-width: 100%; }
-.research-config-fields input[type='number'] { width: 104px; }
+.research-config-fields label { display: grid; gap: 3px; min-width: 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.research-config-fields > .button { white-space: normal; overflow-wrap: anywhere; }
 .research-pine-tools { justify-self: start; }
 .research-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .research-status { margin: 7px 0; overflow-wrap: anywhere; }
@@ -21,3 +39,7 @@
 .research-result-summary { display: grid; gap: 8px; }
 .research-result-summary .backtest-metrics { margin: 0; }
 .research-equity { min-width: 0; }
+.backtest-panel-body .backtest { padding-inline: 0; }
+.backtest-panel-body .backtest-header { flex-wrap: wrap; }
+.backtest-panel-body .backtest-actions select { max-width: min(100%, 18rem); }
+.backtest-panel-body .backtest-heading { flex-wrap: wrap; }

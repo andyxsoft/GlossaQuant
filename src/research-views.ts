@@ -1,17 +1,19 @@
 import { workspaceStorage } from './workspace-storage';
 import { backtestDefaults, bindPythonDefaultFields, onBacktestDefaultsChange } from './backtest-defaults';
+import { backtestSampleDates, fillBacktestRangeOptions, isBacktestSampleRange, visibleBacktestRange } from './backtest-sample-range';
 import { backtestBenchmarkMetrics, buildBacktestPerformance, type BacktestPerformance } from './backtest-performance';
 import { createBacktestPerformanceView } from './backtest-performance-view';
 import { canFocusBacktestTrade, type BacktestTradeTarget } from './backtest-trade-focus';
 import { createBacktestTradeTable } from './backtest-trade-table';
+import { pythonQuantityLabels, pythonRiskFields, pythonRiskKeys, isPythonQuantityType } from './python-backtest-execution';
 import { sameStockData, type Dataset } from './data';
-import { getLocale, onLocaleChange, t, translateChrome } from './i18n';
+import { getLocale, onLocaleChange, t, translateChrome, translateLabel } from './i18n';
 import { desktop, invokeResearch, marketPeriodLabel, marketPeriodSeconds, marketPeriods, sameMarketSelection, type MarketPeriod, type MarketSelection } from './market-feed';
 import type { PineInputValue, PineResult, StrategyResult } from './pine';
 import { createResearchCoverageView } from './research-coverage-view';
 import { freezeResearchSample, prepareResearchHistory, readPreparedResearchSample, readResearchCoverage, refreshResearchCalendar,
   researchMarketArgs, researchRangeKey, type ResearchCoverageQuery, type ResearchFreezeSample, type ResearchHistoryPreparation } from './research-coverage';
-import { loadResearchSample, researchCoverageQuery, researchSampleMarket, sampleBounds, sampleDate, type ResearchSample } from './research-sample';
+import { chartResearchSample, loadResearchSample, observedResearchDates, observedResearchRange, researchCoverageQuery, researchSampleMarket, sampleBounds, sampleDate, type ChartObservation, type ResearchSample } from './research-sample';
 import type { StoredRun } from './research-workspace';
 import { readStockHistory, stockPriceBasisLabel, stockSourceLabel } from './stock-history';
 import './research-views.css';
@@ -40,6 +42,7 @@ export interface ResearchChartSource {
 }
 
 export interface ResearchContext {
+  visibleRange?: ChartObservation;
   dataset: Dataset;
   csvDatasetId?: string;
   market?: MarketSelection;
@@ -203,21 +206,24 @@ export function createResearchViews(
 ) {
   const root = document.querySelector<HTMLElement>('#research-controls')!;
   const pinePanel = document.querySelector<HTMLElement>('#pine-results-view')!;
-  const parent = root.parentElement!;
-  root.innerHTML = `<div class="research-toolbar">
+  const body = root.parentElement!;
+  const parent = root.closest<HTMLElement>('#backtest-panel')!;
+  const toolbar = document.querySelector<HTMLElement>('#research-toolbar')!;
+  toolbar.insertAdjacentHTML('afterbegin', `
     <div class="research-tabs" role="tablist" aria-label="回测引擎">
       <button id="research-tab-pine" class="button" role="tab" aria-controls="pine-results-view" type="button">PineTS 回测</button>
       <button id="research-tab-verification" class="button" role="tab" aria-controls="verification-results-view" type="button">独立复验</button>
       <button id="research-tab-python" class="button" role="tab" aria-controls="python-results-view" type="button">Python 回测</button>
     </div>
-    <label class="research-chart-source" hidden>回测图表<select id="backtest-chart-select"></select></label>
-    </div><details class="research-config" id="research-sample"><summary>样本设置</summary>
-    <div class="research-config-fields">
-    <label>周期<select id="research-period"><option value="">随所选图表</option></select></label>
+    <label class="research-chart-source" hidden>回测图表<select id="backtest-chart-select"></select></label>`);
+  root.innerHTML = `<details class="research-config" id="research-sample"><summary>样本设置</summary>
+    <div class="research-config-fields backtest-form">
+    <label>周期<select id="research-period"><option value="" data-i18n-ignore>随所选图表</option></select></label>
+    <label>回测区间<select id="research-range" data-i18n-ignore></select></label>
     <label>起始日期<input type="date" id="research-from" /></label>
     <label>结束日期<input type="date" id="research-through" /></label>
     <label id="research-tick-label">模拟最小变动价位<input type="number" step="any" id="research-tick-size" placeholder="可留空" /></label>
-    <button id="research-use-visible" type="button" class="button subtle">使用当前数据范围</button>
+    <button id="research-use-visible" type="button" class="button subtle">跟随当前图表</button>
     </div><p class="meta" data-i18n>日期按 UTC 计算，结束日期包含当天。留空时使用所选周期最近的已收盘 K 线。</p></details>
     <div class="research-pine-tools" id="research-pine-tools"><button class="button subtle" id="open-research-pine-inputs" type="button">Pine 输入参数</button></div>
     <p id="research-context-status" class="meta" role="status"></p>
@@ -231,19 +237,21 @@ export function createResearchViews(
     <div class="research-result-summary" hidden></div>`;
   const pythonPanel = document.createElement('section');
   pythonPanel.id = 'python-results-view';
-  pythonPanel.innerHTML = `<form class="research-config-fields" id="python-settings">
+  pythonPanel.innerHTML = `<form class="research-config-fields backtest-form" id="python-settings">
     <label>策略模板<select name="template"><option value="sma-cross">SMA 双均线交叉</option><option value="ema-cross">EMA 双均线交叉</option></select></label>
     <label>快线周期<input name="fast" type="number" min="2" max="499" step="1" value="12" required /></label>
     <label>慢线周期<input name="slow" type="number" min="3" max="500" step="1" value="26" required /></label>
-    <label>每次下单数量<input name="quantity" type="number" required /></label>
+    <label>下单方式<select name="quantity_type"><option value="fixed">固定股数</option><option value="cash">固定金额</option><option value="percent_of_equity">权益百分比</option></select></label>
+    <label><span data-python-quantity-label data-i18n-ignore></span><input name="quantity" type="number" required /></label>
     <label>初始资金<input name="initial_capital" type="number" required /></label>
     <label>佣金 (%)<input name="commission_percent" type="number" required /></label>
+    ${pythonRiskKeys.map(name => `<label><span data-python-risk-label="${name}" data-i18n-ignore></span><input name="${name}" type="number" required /></label>`).join('')}
     <button class="button" type="submit">运行 Python 回测</button></form>
     <p class="meta research-status" role="status"></p><div class="research-result-summary" hidden></div>`;
   for (const panel of [verificationPanel, pythonPanel]) {
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-labelledby', panel.id.replace('-results-view', '').replace(/^/, 'research-tab-'));
-    parent.append(panel);
+    body.append(panel);
   }
   const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const panel = { pine: pinePanel, verification: verificationPanel, python: pythonPanel };
@@ -252,6 +260,8 @@ export function createResearchViews(
   const chartSelect = byId<HTMLSelectElement>('backtest-chart-select');
   const chartChoice = chartSelect.closest('label')!;
   const period = byId<HTMLSelectElement>('research-period');
+  const range = byId<HTMLSelectElement>('research-range');
+  fillBacktestRangeOptions(range, true, true);
   const from = byId<HTMLInputElement>('research-from');
   const through = byId<HTMLInputElement>('research-through');
   const tick = byId<HTMLInputElement>('research-tick-size');
@@ -282,11 +292,15 @@ export function createResearchViews(
   const verifySummary = createSummary(verificationPanel.querySelector('.research-result-summary')!, summaryFocus);
   const pythonSummary = createSummary(pythonPanel.querySelector('.research-result-summary')!, summaryFocus);
   const pythonForm = byId<HTMLFormElement>('python-settings');
-  const pythonInputs = bindPythonDefaultFields(pythonForm);
-  const editedPythonInputs = new Set<HTMLInputElement>();
-  for (const { input } of pythonInputs) input.addEventListener('input', () => { editedPythonInputs.add(input); });
+  const python = bindPythonDefaultFields(pythonForm);
+  const editedPythonInputs = new Set<HTMLElement>();
+  for (const input of [python.quantityType, ...python.inputs.map(({ input }) => input)]) {
+    input.addEventListener('input', () => { editedPythonInputs.add(input); });
+  }
   function applyPythonDefaults(values = backtestDefaults()) {
-    for (const { name, input } of pythonInputs) {
+    if (!editedPythonInputs.has(python.quantityType)) python.quantityType.value = values.python.quantity_type;
+    python.localize();
+    for (const { name, input } of python.inputs) {
       if (!editedPythonInputs.has(input)) input.value = String(values.python[name]);
     }
   }
@@ -299,9 +313,10 @@ export function createResearchViews(
   let verification: { id: string; verdict: Verification } | undefined;
   let verificationMessage = '';
   let pythonMessage = '';
-  const sampleDrafts = new Map<string, Omit<ResearchSample, 'period'> & { periodOverride?: string; tick: string }>();
+  const sampleDrafts = new Map<string, Omit<ResearchSample, 'period'> & { periodOverride?: string; rangeOverride?: string; tick: string }>();
   let activeSampleKey: string | undefined;
   let periodOverride: string | undefined;
+  let rangeOverride: string | undefined;
   let verificationDidOpen = false;
   let chartOptionsKey = '';
   let periodOptionsKey = '';
@@ -328,8 +343,8 @@ export function createResearchViews(
     const key = sampleScope(owner);
     if (key !== activeSampleKey) {
       if (activeSampleKey !== undefined) {
-        const current = { from: from.value, through: through.value, tick: tick.value, periodOverride };
-        if (periodOverride !== undefined || current.from || current.through || current.tick) sampleDrafts.set(activeSampleKey, current);
+        const current = { from: from.value, through: through.value, tick: tick.value, periodOverride, rangeOverride };
+        if (periodOverride !== undefined || rangeOverride !== undefined || current.tick) sampleDrafts.set(activeSampleKey, current);
         else sampleDrafts.delete(activeSampleKey);
         verificationMessage = '';
         pythonMessage = '';
@@ -337,17 +352,36 @@ export function createResearchViews(
       activeSampleKey = key;
       const saved = sampleDrafts.get(key);
       periodOverride = saved?.periodOverride;
+      rangeOverride = saved?.rangeOverride;
       from.value = saved?.from ?? '';
       through.value = saved?.through ?? '';
       tick.value = saved?.tick ?? '';
     }
-    const selected = owner.market && owner.dataset.priceBasis !== 'forward' ? periodOverride ?? backtestDefaults().samplePeriod : '';
+    const selectedRange = rangeOverride ?? visibleBacktestRange;
+    range.value = selectedRange;
+    if (selectedRange === visibleBacktestRange) {
+      const dates = observedResearchDates(observedResearchRange(owner.dataset, owner.visibleRange));
+      from.value = dates.from;
+      through.value = dates.through;
+    } else if (isBacktestSampleRange(selectedRange)) {
+      const { candles } = owner.dataset;
+      const first = candles[0];
+      const last = candles.at(-1);
+      const dates = backtestSampleDates(selectedRange, first && sampleDate(first.time), last && sampleDate(last.time));
+      from.value = dates.from;
+      through.value = dates.through;
+    }
+    const selected = owner.market && owner.dataset.priceBasis !== 'forward' ? periodOverride ?? '' : '';
     refreshPeriods(owner.market?.period, selected);
   }
 
   function sample(owner: ResearchContext): ResearchSample {
     const values = sampleControls();
-    return owner.dataset.priceBasis === 'forward' ? { ...values, period: '' } : values;
+    if (owner.dataset.priceBasis === 'forward') values.period = '';
+    if (range.value === visibleBacktestRange && (!values.period || values.period === owner.market?.period)) {
+      values.observed = observedResearchRange(owner.dataset, owner.visibleRange);
+    }
+    return values;
   }
 
   function refreshCoverage() {
@@ -355,7 +389,7 @@ export function createResearchViews(
     const { dataset, market, run } = owner;
     setSampleScope(owner);
     const query = desktop && configs.open && !parent.hidden && !run ? researchCoverageQuery(dataset, market, sample(owner)) : undefined;
-    preflight.update(query && preparedRanges.has(researchRangeKey(query)) ? { ...query, barTimes: undefined } : query);
+    preflight.update(query && !query.observed && preparedRanges.has(researchRangeKey(query)) ? { ...query, barTimes: undefined } : query);
   }
 
   function prepareHistory(query: ResearchCoverageQuery) {
@@ -385,6 +419,7 @@ export function createResearchViews(
       while (period.options.length > 1) period.remove(period.options.length - 1);
       period.append(...options);
     }
+    period.options[0].textContent = [t('随所选图表'), active && t(marketPeriodLabel(active))].filter(Boolean).join(' · ');
     period.value = selected;
   }
 
@@ -420,9 +455,11 @@ export function createResearchViews(
     const strategy = run.result.strategy;
     const stock = run.dataset.stockData;
     const py = run.parameters;
+    const qtyType = isPythonQuantityType(py?.quantity_type) ? py.quantity_type : 'fixed';
     const config = pythonRun(run) ? [
       [t('策略模板'), t(py?.template === 'ema-cross' ? 'EMA 双均线交叉' : 'SMA 双均线交叉')],
-      [t('快线周期'), py?.fast], [t('慢线周期'), py?.slow], [t('每次下单数量'), py?.quantity],
+      [t('快线周期'), py?.fast], [t('慢线周期'), py?.slow], [translateLabel(pythonQuantityLabels[qtyType]), py?.quantity],
+      ...pythonRiskKeys.map(name => [translateLabel(pythonRiskFields[name].label), py?.[name]]),
     ] : run.result.inputs.map((input) => [input.title, input.value]);
     archiveParams.querySelector('dl')!.replaceChildren(...[
       [t('初始资金'), `${strategy.initialCapital} ${strategy.currency}`.trim()],
@@ -474,7 +511,7 @@ export function createResearchViews(
     frozenCoverage.showSaved(savedCoverage);
     const configuring = !locked && !task;
     period.disabled = !market || dataset.priceBasis === 'forward' || !configuring;
-    from.disabled = through.disabled = current.disabled = !configuring;
+    from.disabled = through.disabled = range.disabled = current.disabled = !configuring;
     byId('research-tick-label').hidden = tab === 'python' || !pine;
     tick.disabled = !configuring;
     byId('research-pine-tools').hidden = tab !== 'pine' || !pine || Boolean(run);
@@ -515,7 +552,7 @@ export function createResearchViews(
       ...(verdict.notes ?? []).map((note) => t(note))].filter(Boolean).join(' · ') : verificationMessage || t(verifyHint);
     pyStatus.textContent = archivedPython ? run!.engine : !desktop ? desktopNote
       : run ? t('返回工作图可配置并运行 Python 回测。') : pythonMessage || t(availability?.ml4t?.reason ?? '')
-        || t('ML4T 回测使用收盘信号、下一根开盘成交与固定下单数量。');
+        || t('现金账户，只做多。金额和比例按信号收盘价换算股数，下一根开盘撮合。风控阈值设为 0 时关闭。');
     checkRows.replaceChildren(...(verdict?.comparisons ?? []).map((comparison) => {
       const difference = comparison.first_difference;
       const detail = difference && [difference.time ? `${new Date(difference.time * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : '',
@@ -580,6 +617,7 @@ export function createResearchViews(
   }
 
   async function loadSample({ dataset, market, csvDatasetId }: ResearchContext, inputs: ResearchSample): Promise<ResearchFreezeSample> {
+    if (inputs.observed !== undefined) return chartResearchSample(dataset, market, csvDatasetId, inputs.observed);
     if (csvDatasetId) {
       return (await readStockHistory({ source: 'csv', datasetId: csvDatasetId, ...inputs })).sample;
     }
@@ -673,7 +711,9 @@ export function createResearchViews(
       assertResearchScope(owner);
       const result = await invokeResearch<{ run_id: string }>('run_python_backtest', {
         snapshot_id: snapshot.snapshot_id, template: fields.get('template'), fast, slow, quantity: Number(fields.get('quantity')),
+        quantity_type: fields.get('quantity_type'),
         initial_capital: Number(fields.get('initial_capital')), commission_percent: Number(fields.get('commission_percent')),
+        ...Object.fromEntries(pythonRiskKeys.map(name => [name, Number(fields.get(name))])),
       });
       const saved = await loadRun(result.run_id);
       assertResearchScope(owner);
@@ -683,11 +723,9 @@ export function createResearchViews(
 
   current.onclick = () => {
     const owner = context();
-    const { dataset } = owner;
     setSampleScope(owner);
-    periodOverride = period.value = '';
-    from.value = dataset.candles[0] ? sampleDate(dataset.candles[0].time) : '';
-    through.value = dataset.candles.length ? sampleDate(dataset.candles.at(-1)!.time) : '';
+    periodOverride = undefined;
+    rangeOverride = undefined;
     refreshCoverage();
   };
   chartSelect.onchange = () => {
@@ -703,7 +741,14 @@ export function createResearchViews(
     periodOverride = period.value;
     refreshCoverage();
   });
-  for (const control of [from, through]) control.addEventListener('change', refreshCoverage);
+  range.addEventListener('change', () => {
+    rangeOverride = range.value;
+    refreshCoverage();
+  });
+  for (const control of [from, through]) control.addEventListener('input', () => {
+    rangeOverride = '';
+    refreshCoverage();
+  });
   new MutationObserver(refreshCoverage).observe(parent, { attributeFilter: ['hidden'] });
   inputs.onclick = editPine;
   for (const [index, id] of tabs.entries()) {
@@ -721,10 +766,16 @@ export function createResearchViews(
     applyPythonDefaults(values);
     refreshCoverage();
   });
-  onLocaleChange(refresh);
+  onLocaleChange(() => {
+    fillBacktestRangeOptions(range, true, true);
+    python.localize();
+    refresh();
+  });
   translateChrome(parent);
   select(tab);
-  return { refresh, makeSample, makePineRequest, workspaceConfiguration: () => ({
-    sample: sample(context()), tickSize: tick.value ? tick.valueAsNumber : undefined,
-  }) };
+  return { refresh, refreshSample: refreshCoverage, makeSample, makePineRequest, workspaceConfiguration(owner = context()) {
+    setSampleScope(owner);
+    return { sample: sample(owner), followsRange: range.value === visibleBacktestRange,
+      tickSize: tick.value ? tick.valueAsNumber : undefined };
+  } };
 }

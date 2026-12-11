@@ -35,7 +35,7 @@
   border-bottom: 1px solid var(--edge);
 }
 .side-backtest-header h2 { margin: 0; font-size: 13px; }
-.side-backtest > .dock-content { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; padding: 8px; }
+.side-backtest > .dock-content { min-width: 0; border-top: 0; }
 .workspace[data-backtest-placement='stacked'] .side-backtest { height: var(--workspace-layout-dock-height); }
 @media (min-width: 1000px) and (max-width: 1110px) {
   .side-backtest { max-height: calc(100dvh - 120px); }

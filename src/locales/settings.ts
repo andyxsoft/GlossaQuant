@@ -51,6 +51,7 @@ export const settingsMessages: readonly (readonly [string, string, string, strin
   ['红涨绿跌', 'Red up, green down', '上昇は赤・下落は緑', '상승 빨간색, 하락 녹색'],
   ['新图表默认值', 'New chart defaults', '新規チャートの既定値', '새 차트 기본값'],
   ['默认周期', 'Default interval', '既定の時間足', '기본 주기'],
+  ['默认显示 K 线根数', 'Default visible bars', '既定の表示本数', '기본 표시 봉 개수'],
   ['默认主图样式', 'Default chart style', '既定のチャート種類', '기본 차트 유형'],
   ['美股日内交易时段', 'US intraday sessions', '米国株の日中セッション', '미국 주식 장중 세션'],
   ['沿用当前设置', 'Use current setting', '現在の設定を使用', '현재 설정 사용'],

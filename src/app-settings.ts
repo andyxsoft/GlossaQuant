@@ -1,12 +1,13 @@
 import './app-settings.css';
 import { backtestDefaults, bindPythonDefaultFields, readBacktestDefaults, saveBacktestDefaults } from './backtest-defaults';
 import { readBacktestPresets, saveBacktestPresets } from './backtest-presets';
+import { fillBacktestRangeOptions } from './backtest-sample-range';
 import { chartStyleOptions } from './chart-styles';
 import { getLocalePreference, onLocaleChange, setLocale, t } from './i18n';
 import { desktop, desktopBridge, marketSelection } from './market-feed';
 import { marketPeriodLabel, marketPeriods, type NativeMarketPeriod } from './market-periods';
 import { createMarketRegionSettings, createSettingsDiagnostics, createSettingsNotifications, createSettingsStorage, type SettingsMarketState } from './settings-services';
-import { parseWorkbenchPreferences, updateWorkbenchPreferences, workbenchPreferences } from './workbench-preferences';
+import { chartVisibleBarOptions, parseWorkbenchPreferences, updateWorkbenchPreferences, workbenchPreferences } from './workbench-preferences';
 import type { BacktestPosition } from './workspace-layout';
 
 const pages = ['language', 'appearance', 'charts', 'data', 'backtest', 'notifications', 'storage', 'agents'] as const;
@@ -35,8 +36,9 @@ function bindBacktestSettings(layout: {
 }) {
   const form = find<HTMLFormElement>('backtest-defaults-form');
   const period = selectElement('default-backtest-period');
+  const range = selectElement('default-backtest-range');
   const positionChoices = document.querySelectorAll<HTMLInputElement>('[name="backtest-position"]');
-  const pythonInputs = bindPythonDefaultFields(form);
+  const python = bindPythonDefaultFields(form);
   const presets = selectElement('backtest-preset');
   const presetName = input('backtest-preset-name');
   const loadPreset = find<HTMLButtonElement>('load-backtest-preset');
@@ -45,12 +47,19 @@ function bindBacktestSettings(layout: {
   const status = (text: string) => markStatus('backtest-defaults-status', text);
   const readValues = () => readBacktestDefaults({
     samplePeriod: period.value,
-    python: Object.fromEntries(pythonInputs.map(({ name, input }) => [name, input.valueAsNumber])),
+    sampleRange: range.value,
+    python: {
+      quantity_type: python.quantityType.value,
+      ...Object.fromEntries(python.inputs.map(({ name, input }) => [name, input.valueAsNumber])),
+    },
   });
 
   function showDefaults(values = backtestDefaults()) {
     period.value = values.samplePeriod;
-    for (const { name, input } of pythonInputs) input.value = String(values.python[name]);
+    range.value = values.sampleRange;
+    python.quantityType.value = values.python.quantity_type;
+    python.localize();
+    for (const { name, input } of python.inputs) input.value = String(values.python[name]);
     status('');
   }
 
@@ -78,6 +87,8 @@ function bindBacktestSettings(layout: {
 
   function localize() {
     installOptions(period, [{ value: '', label: '随所选图表' }, ...intervals.map((value) => ({ value, label: marketPeriodLabel(value) }))]);
+    fillBacktestRangeOptions(range);
+    python.localize();
     showPresets();
   }
 
@@ -212,6 +223,7 @@ function bindAppearanceSettings() {
 function bindChartSettings() {
   const form = find<HTMLFormElement>('chart-default-settings');
   const period = selectElement('default-chart-period');
+  const visibleBars = selectElement('default-chart-visible-bars');
   const style = selectElement('default-chart-style');
   const session = selectElement('default-chart-session');
   const clock = selectElement('default-chart-clock');
@@ -221,11 +233,13 @@ function bindChartSettings() {
   function localize() {
     installOptions(period, [{ value: '', label: '沿用当前设置' }, ...intervals.map((value) => ({ value, label: marketPeriodLabel(value) }))]);
     installOptions(style, chartStyleOptions);
+    installOptions(visibleBars, chartVisibleBarOptions.map(count => ({ value: String(count), label: String(count) })));
   }
 
   function refresh() {
     const saved = workbenchPreferences();
     period.value = saved.chartPeriod;
+    visibleBars.value = String(saved.chartVisibleBars);
     style.value = saved.chartStyle;
     session.value = saved.chartSession;
     clock.value = saved.chartClock;

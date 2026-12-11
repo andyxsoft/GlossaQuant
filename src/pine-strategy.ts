@@ -1,6 +1,7 @@
 import type { Context, Indicator, PineTS } from 'pinets';
 import type { Candle } from './data';
-import type { ClosedStrategyTrade, StrategyResult, StrategyTrade } from './pine';
+import type { BacktestRiskEvent, ClosedStrategyTrade, StrategyResult, StrategyTrade } from './pine';
+import type { PineTradeProperties } from './pine-trade-properties';
 
 type BrokerState = NonNullable<Context['strategy']>;
 type BrokerTrade = BrokerState['closedtrades'][number];
@@ -54,8 +55,7 @@ function strategyWarnings(context: Context, state: BrokerState, syntax: string, 
   return [...warnings];
 }
 
-export function prepareStrategyWarmup(script: Indicator, warmupBars: number) {
-  if (!warmupBars) return;
+function prepareStrategyOrderGate(script: Indicator, warmupBars: number, halted: () => boolean) {
   const prepared = script.prepare();
   const { fn } = prepared;
   const initialized = new WeakSet<Context>();
@@ -69,7 +69,8 @@ export function prepareStrategyWarmup(script: Indicator, warmupBars: number) {
         const original = strategy[name];
         if (typeof original !== 'function') throw new Error('当前 Pine 引擎无法隔离预热阶段的模拟委托。');
         strategy[name] = (...args: unknown[]) => {
-          if (context.idx >= warmupBars) return original.apply(strategy, args);
+          const opensPosition = name === 'entry' || name === 'order';
+          if (context.idx >= warmupBars && !(opensPosition && halted())) return original.apply(strategy, args);
         };
       }
     }
@@ -77,10 +78,65 @@ export function prepareStrategyWarmup(script: Indicator, warmupBars: number) {
   }, fn);
 }
 
+const riskExitComments = {
+  stop_loss: 'Workbench stop loss',
+  take_profit: 'Workbench take profit',
+  max_drawdown: 'Workbench maximum drawdown',
+};
+
+function createRiskMonitor(settings: PineTradeProperties) {
+  const { stop_loss_pct: stop = 0, take_profit_pct: target = 0, max_drawdown_pct: drawdown = 0,
+    margin_warning_pct: marginWarning = 10 } = settings;
+  const events: BacktestRiskEvent[] = [];
+  let peak: number | undefined;
+  let lastCloseCount = 0;
+  let belowMarginWarning = false;
+  let insolvent = false;
+  let halted = false;
+
+  function afterBar(context: Context, state: BrokerState, time: number, close: number) {
+    const { position_size: size, position_avg_price: average, equity } = state;
+    const broker = context.pine.strategy;
+    if (state.closedtrades.slice(lastCloseCount).some((trade) => trade.exit_comment === 'Margin call')) {
+      events.push({ time, kind: 'margin_call' });
+    }
+    lastCloseCount = state.closedtrades.length;
+    if (equity <= 0 && !insolvent) events.push({ time, kind: 'insolvency' });
+    insolvent = equity <= 0;
+
+    const liquidationPrice = size && marginWarning ? Number(broker.margin_liquidation_price?.()) : NaN;
+    const distance = close > 0 && liquidationPrice > 0 ? Math.sign(size) * (close - liquidationPrice) / close * 100 : Infinity;
+    const nearMargin = Number.isFinite(distance) && distance <= marginWarning;
+    if (nearMargin && !belowMarginWarning) events.push({ time, kind: 'margin_warning', distancePercent: distance, liquidationPrice });
+    belowMarginWarning = nearMargin;
+
+    peak = Math.max(peak ?? state.initial_capital, equity);
+    if (halted) return;
+    const returnPercent = size && average > 0 ? Math.sign(size) * (close / average - 1) * 100 : undefined;
+    let reason: keyof typeof riskExitComments | undefined;
+    if (drawdown && peak > 0 && (1 - equity / peak) * 100 >= drawdown - 1e-9) {
+      halted = true;
+      reason = 'max_drawdown';
+    } else if (returnPercent !== undefined) {
+      if (stop && returnPercent <= -stop + 1e-9) reason = 'stop_loss';
+      else if (target && returnPercent >= target - 1e-9) reason = 'take_profit';
+    }
+    if (reason) {
+      events.push({ time, kind: reason });
+      broker.cancel_all();
+      if (size) broker.close_all(riskExitComments[reason]);
+    }
+  }
+
+  return { afterBar, events, halted: () => halted };
+}
+
 export async function runStrategy(engine: PineTS, script: Indicator, candles: readonly Candle[], syntax: string,
-  confirmedMarketRequests = false, csvRequiresTick = false, warmupBars = 0) {
+  confirmedMarketRequests = false, csvRequiresTick = false, warmupBars = 0, settings: PineTradeProperties = {}) {
   const equity: StrategyResult['equity'] = [];
   let context: Context | undefined;
+  const risk = createRiskMonitor(settings);
+  if (warmupBars || settings.max_drawdown_pct) prepareStrategyOrderGate(script, warmupBars, risk.halted);
 
   // The paginated PineTS API exposes broker state after each bar, including
   // fills processed after the script. A Pine plot of strategy.equity can miss those fills.
@@ -104,7 +160,9 @@ export async function runStrategy(engine: PineTS, script: Indicator, candles: re
     if (page.idx < warmupBars && (state.pending_orders.length || state.opentrades.length || state.closedtrades.length
       || state.equity !== state.initial_capital)) throw new Error('预热阶段产生了模拟委托或账户变化。');
     if (!Number.isFinite(state.equity)) throw new Error('策略返回了无效净值，请检查行情或策略参数');
-    equity.push({ time: timeOfBar(candles, page.idx), value: state.equity });
+    const time = timeOfBar(candles, page.idx);
+    equity.push({ time, value: state.equity });
+    if (page.idx >= warmupBars) risk.afterBar(context, state, time, candles[page.idx].close);
   }
 
   const state = context?.strategy;
@@ -123,6 +181,9 @@ export async function runStrategy(engine: PineTS, script: Indicator, candles: re
     currency: state.account_currency,
     defaultQtyType: state.config.default_qty_type,
     defaultQtyValue: state.config.default_qty_value,
+    marginLong: state.config.margin_long,
+    marginShort: state.config.margin_short,
+    riskEvents: risk.events,
     wins: closedTrades.filter((trade) => trade.profit > 0).length,
     positionSize: state.position_size,
     processOrdersOnClose: Boolean(state.config.process_orders_on_close),

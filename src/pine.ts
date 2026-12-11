@@ -41,6 +41,13 @@ export interface ScoringWindow {
   through: number;
 }
 
+export interface BacktestRiskEvent {
+  time: number;
+  kind: 'stop_loss' | 'take_profit' | 'max_drawdown' | 'margin_warning' | 'margin_call' | 'insolvency';
+  distancePercent?: number;
+  liquidationPrice?: number;
+}
+
 export interface StrategyResult {
   scoringWindow?: ScoringWindow;
   initialCapital: number;
@@ -52,6 +59,9 @@ export interface StrategyResult {
   currency: string;
   defaultQtyType?: string;
   defaultQtyValue?: number;
+  marginLong?: number;
+  marginShort?: number;
+  riskEvents?: BacktestRiskEvent[];
   wins: number;
   positionSize: number;
   processOrdersOnClose: boolean;

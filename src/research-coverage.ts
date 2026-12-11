@@ -8,6 +8,7 @@ export interface ResearchCoverageQuery {
   from?: string;
   through?: string;
   barTimes?: number[];
+  observed?: boolean;
 }
 
 export interface ResearchCoverage {

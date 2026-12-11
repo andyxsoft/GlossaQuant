@@ -3,6 +3,8 @@ import { marketPeriods, type NativeMarketPeriod } from './market-periods';
 import { readChartStyle, type ChartStyle } from './chart-styles';
 
 export const workbenchPreferencesKey = 'local-indicator-workbench.preferences.v1';
+export const chartVisibleBarOptions = [60, 120, 240, 480] as const;
+const defaultVisibleBars = 120;
 const lastDemoKey = 'local-indicator-workbench.last-demo.v1';
 
 export interface WorkbenchPreferences {
@@ -10,6 +12,7 @@ export interface WorkbenchPreferences {
   profileId: string;
   symbol: string;
   chartPeriod: NativeMarketPeriod | '';
+  chartVisibleBars: typeof chartVisibleBarOptions[number];
   chartSession: 'remember' | 'intraday' | 'all';
   chartClock: 'exchange' | 'beijing' | 'both';
   chartStyle: ChartStyle;
@@ -20,11 +23,14 @@ export interface WorkbenchPreferences {
 
 export function parseWorkbenchPreferences(value: unknown): WorkbenchPreferences {
   const saved = (value && typeof value === 'object' ? value : {}) as Partial<WorkbenchPreferences>;
+  const visibleBars = typeof saved.chartVisibleBars === 'string' || typeof saved.chartVisibleBars === 'number'
+    ? Number(saved.chartVisibleBars) : undefined;
   return {
     startup: saved.startup === 'layout' || saved.startup === 'symbol' ? saved.startup : 'last',
     profileId: typeof saved.profileId === 'string' ? saved.profileId.slice(0, 100) : '',
     symbol: typeof saved.symbol === 'string' && /^[A-Z0-9.\-]{1,22}\.(US|HK|SH|SZ|SG)$/.test(saved.symbol) ? saved.symbol : 'AAPL.US',
     chartPeriod: saved.chartPeriod && Object.hasOwn(marketPeriods, saved.chartPeriod) ? saved.chartPeriod : '',
+    chartVisibleBars: chartVisibleBarOptions.find(count => count === visibleBars) ?? defaultVisibleBars,
     chartSession: saved.chartSession === 'all' || saved.chartSession === 'intraday' ? saved.chartSession : 'remember',
     chartClock: saved.chartClock === 'beijing' || saved.chartClock === 'both' ? saved.chartClock : 'exchange',
     chartStyle: readChartStyle(saved.chartStyle),

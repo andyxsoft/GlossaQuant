@@ -1,10 +1,13 @@
 import { CandlestickSeries, createChart, type ISeriesApi } from 'lightweight-charts';
 import type { BacktestCsvProvenance } from './backtest-csv';
+import { supertrendBacktestLabels } from './backtest-preset-labels';
+import { createBacktestReportReplay, riskEventLabel } from './backtest-report-replay';
 import { backtestBenchmarkMetrics, buildBacktestPerformance, type BacktestPerformance } from './backtest-performance';
 import { createBacktestPerformanceView } from './backtest-performance-view';
 import { canFocusBacktestTrade, createBacktestTradeFocus, type BacktestTradeTarget } from './backtest-trade-focus';
 import { createBacktestTradeTable } from './backtest-trade-table';
 import type { Candle } from './data';
+import type { BacktestRiskEvent } from './pine';
 import { getLocale, onLocaleChange, t, translateLabel } from './i18n';
 import { stockPriceBasisLabel, stockSourceLabel } from './stock-history';
 import type { StoredRun } from './research-workspace';
@@ -18,6 +21,10 @@ type Archive = StoredRun & { csv?: BacktestCsvProvenance; source?: string; perio
 const copy = {
   report: ['回测报告', 'Backtest report'], empty: ['运行策略或从历史打开报告。', 'Run a strategy or open a saved backtest.'],
   performance: ['绩效', 'Performance'], trades: ['成交与价格', 'Trades and prices'], details: ['运行详情', 'Run details'],
+  replay: ['从头回放', 'Replay from start'], risks: ['风险事件', 'Risk events'],
+  marginLong: ['多头保证金', 'Long margin'], marginShort: ['空头保证金', 'Short margin'],
+  stopLoss: ['持仓止损', 'Position stop loss'], takeProfit: ['持仓止盈', 'Position take profit'],
+  haltDrawdown: ['账户回撤停机', 'Account drawdown halt'], marginWarning: ['距强平价预警', 'Liquidation distance warning'],
   frozen: ['冻结行情', 'Frozen price data'], fit: ['显示全部', 'Fit all'], time: ['时间', 'Time'],
   open: ['开盘', 'Open'], high: ['最高', 'High'], low: ['最低', 'Low'], close: ['收盘', 'Close'],
   entry: ['入场', 'Entry'], exit: ['出场', 'Exit'], range: ['交易区间', 'Trade range'],
@@ -39,6 +46,7 @@ const copy = {
   slippage: ['滑点', 'Slippage'], quantity: ['默认下单规模', 'Default order size'], order: ['单', 'order'],
   unit: ['单位', 'unit'], equityPortion: ['净值', 'equity'], overrides: ['本次覆盖', 'This run’s overrides'],
   booking: ['撮合', 'Execution'], parameters: ['策略参数', 'Strategy inputs'],
+  preview: ['图表预览', 'Chart preview'],
   imported: ['本地 CSV', 'Local CSV'], cache: ['长桥本地缓存', 'Longbridge cache'], current: ['图表样本', 'Chart sample'],
   simulated: ['演示行情', 'Demo data'], tradingDate: ['交易日期', 'Trading date'], openTime: ['开盘时间', 'Bar-open time'],
   closeTime: ['收盘时间', 'Bar-close time'], raw: ['未复权', 'Unadjusted'], forward: ['前复权', 'Forward adjusted'],
@@ -46,7 +54,7 @@ const copy = {
 } as const;
 
 const label = (key: keyof typeof copy) => translateLabel(copy[key]);
-type Panel = 'performance' | 'trades' | 'details';
+type Panel = 'performance' | 'trades' | 'replay' | 'details';
 type Metric = { title: string; value: string; tone?: number };
 type Line = [label: string, value?: string];
 
@@ -97,6 +105,7 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
       <nav class="backtest-workspace-report-nav" aria-label="Backtest report">
         <button class="button" type="button" data-bwr-tab="performance" data-bwr-label="performance"></button>
         <button class="button" type="button" data-bwr-tab="trades" data-bwr-label="trades"></button>
+        <button class="button" type="button" data-bwr-tab="replay" data-bwr-label="replay"></button>
         <button class="button" type="button" data-bwr-tab="details" data-bwr-label="details"></button>
       </nav>
       <section data-bwr-panel="performance"><div data-bwr-equity></div></section>
@@ -108,10 +117,12 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
         <p class="meta" data-bwr-price-values></p>
         <div class="backtest-workspace-trade-list" data-bwr-trades></div>
       </section>
+      <section data-bwr-panel="replay" hidden></section>
       <section data-bwr-panel="details" hidden>
         <dl class="backtest-workspace-report-details" data-bwr-data></dl>
         <h3 data-bwr-label="settings"></h3>
         <dl class="backtest-workspace-report-details" data-bwr-settings></dl>
+        <section data-bwr-risk-section hidden><h3 data-bwr-label="risks"></h3><dl class="backtest-workspace-report-details" data-bwr-risks></dl></section>
         <section data-bwr-input-section hidden><h3 data-bwr-label="parameters"></h3><dl class="backtest-workspace-report-details" data-bwr-inputs></dl></section>
         <aside class="backtest-workspace-report-notes" data-bwr-notes hidden><h3 data-bwr-label="warnings"></h3><ul></ul></aside>
       </section>
@@ -125,6 +136,7 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
   const selected = find<HTMLElement>('[data-bwr-selected]');
   const warnings = find<HTMLElement>('[data-bwr-notes]');
   const equity = createBacktestPerformanceView(find('[data-bwr-equity]'), { showDrawdown: true });
+  const replay = createBacktestReportReplay(find('[data-bwr-panel="replay"]'));
   let tab: Panel = 'performance';
   let active: Archive | undefined;
   let performance: BacktestPerformance | undefined;
@@ -186,6 +198,8 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
     tab = next;
     for (const node of panes) node.hidden = node.dataset.bwrPanel !== tab;
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.bwrTab === tab));
+    find('[data-bwr-metrics]').hidden = next === 'replay';
+    replay.show(tab === 'replay');
     paintPrice();
   }
 
@@ -219,14 +233,15 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
     const m = (value: number) => [amount.format(value), strategy.currency].filter(Boolean).join(' ');
     const pct = (value: number) => percent.format(value / 100);
     const stock = dataset.stockData;
-    const source = stock ? stockSourceLabel(stock.source)
+    const source = run.id.startsWith('preview:') ? label('preview') : stock ? stockSourceLabel(stock.source)
       : label(csv ? 'imported' : run.source === 'cache' ? 'cache' : dataset.demo ? 'simulated' : 'current');
     const range = dataset.candles.length ? `${time(dataset.candles[0].time, dataset.interval)} – ${time(dataset.candles.at(-1)!.time, dataset.interval)} UTC` : '—';
     const { scoring, warmup, requested } = run.evaluation ?? {};
     const window = (scope: { from: number; through: number; bars: number }) =>
       `${time(scope.from, dataset.interval)} – ${time(scope.through, dataset.interval)} UTC · ${label('bars')} ${amount.format(scope.bars)}`;
     const scored = scoring && window(scoring);
-    find('[data-bwr-title]').textContent = run.name;
+    const preset = run.draft_id ? undefined : supertrendBacktestLabels(run.name, run.pine_source);
+    find('[data-bwr-title]').textContent = preset?.name ?? (run.id.startsWith('preview:') && run.pine_source ? t(run.name) : run.name);
     find('[data-bwr-subtitle]').textContent = [dataset.name, run.period ?? (dataset.cadenceLabel && t(dataset.cadenceLabel)), source,
       scored ? `${label('scored')} · ${scored}` : range].filter(Boolean).join(' · ');
     const metrics: Metric[] = [
@@ -259,14 +274,19 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
 
     const unit = strategy.commissionType === 'percent' ? '%' : ` ${strategy.currency}/${label(strategy.commissionType === 'cash_per_order' ? 'order' : 'unit')}`;
     const storedProperties = run.trade_properties;
+    const python = run.strategy_kind === 'python' || /ML4T/i.test(run.engine);
+    const risk = python ? run.parameters : storedProperties;
     const size = strategy.defaultQtyValue ?? storedProperties?.default_qty_value
-      ?? (run.strategy_kind === 'python' ? run.parameters?.quantity : undefined);
-    const sizeType = strategy.defaultQtyType ?? storedProperties?.default_qty_type;
+      ?? (python ? run.parameters?.quantity : undefined);
+    const sizeType = strategy.defaultQtyType ?? storedProperties?.default_qty_type ?? (python ? run.parameters?.quantity_type : undefined);
     const sizeUnit = sizeType === 'percent_of_equity' ? `% ${label('equityPortion')}` : ` ${sizeType === 'cash' ? strategy.currency : label('unit')}`;
     const overrideLabels: Record<string, keyof typeof copy> = {
       initial_capital: 'initial', default_qty_type: 'quantity', default_qty_value: 'quantity',
       commission_type: 'commission', commission_value: 'commission', slippage: 'slippage',
+      margin_long: 'marginLong', margin_short: 'marginShort', stop_loss_pct: 'stopLoss',
+      take_profit_pct: 'takeProfit', max_drawdown_pct: 'haltDrawdown', margin_warning_pct: 'marginWarning',
     };
+    const savedPercent = (value: unknown) => typeof value === 'number' ? pct(value) : undefined;
     rowList(find('[data-bwr-settings]'), [
       [label('initial'), m(strategy.initialCapital)], [label('quantity'), typeof size === 'number' ? `${number.format(size)}${sizeUnit}` : undefined],
       [label('commission'), `${number.format(strategy.commissionValue)}${unit}`], [label('slippage'), `${strategy.slippage} tick`],
@@ -274,9 +294,28 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
       [label('booking'), [label(strategy.processOrdersOnClose ? 'onClose' : 'nextBar'), strategy.calcOnOrderFills ? label('recalculate') : ''].filter(Boolean).join(' · ')],
       [label('overrides'), storedProperties && [...new Set(Object.keys(storedProperties).map((key) => overrideLabels[key] ? label(overrideLabels[key]) : key))].join(' · ')],
       [label('positions'), amount.format(strategy.openTrades.length)], [label('closed'), amount.format(strategy.closedTrades.length)],
+      [label('marginLong'), savedPercent(strategy.marginLong)], [label('marginShort'), savedPercent(strategy.marginShort)],
+      [label('stopLoss'), savedPercent(risk?.stop_loss_pct)], [label('takeProfit'), savedPercent(risk?.take_profit_pct)],
+      [label('haltDrawdown'), savedPercent(risk?.max_drawdown_pct)],
+      [label('marginWarning'), savedPercent(storedProperties?.margin_warning_pct ?? (!python && strategy.riskEvents ? 10 : undefined))],
     ]);
 
-    const params: Line[] = run.result.inputs?.length ? run.result.inputs.map(({ title, value }) => [title, String(value)])
+    const riskGroups = new Map<BacktestRiskEvent['kind'], { count: number; first: number }>();
+    for (const event of strategy.riskEvents ?? []) {
+      const group = riskGroups.get(event.kind);
+      if (group) group.count++;
+      else riskGroups.set(event.kind, { count: 1, first: event.time });
+    }
+    find('[data-bwr-risk-section]').hidden = !riskGroups.size;
+    rowList(find('[data-bwr-risks]'), [...riskGroups].map(([kind, { count, first }]) => [
+      riskEventLabel(kind), `${amount.format(count)} · ${time(first, dataset.interval)} UTC`,
+    ]));
+
+    const params: Line[] = python ? [
+      [t('策略模板'), t(run.parameters?.template === 'ema-cross' ? 'EMA 双均线交叉' : 'SMA 双均线交叉')],
+      [t('快线周期'), typeof run.parameters?.fast === 'number' ? number.format(run.parameters.fast) : undefined],
+      [t('慢线周期'), typeof run.parameters?.slow === 'number' ? number.format(run.parameters.slow) : undefined],
+    ] : run.result.inputs?.length ? run.result.inputs.map(({ title, value }) => [preset?.input(title) ?? title, String(value)])
       : Object.entries(run.parameters ?? {}).map(([key, value]) => [key, String(value)]);
     find('[data-bwr-input-section]').hidden = !params.length;
     rowList(find('[data-bwr-inputs]'), params);
@@ -306,7 +345,7 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
   localize();
   choosePane(tab);
 
-  return { set(run?: StoredRun) {
+  return { pause: replay.pause, set(run?: StoredRun) {
     if (run === active) return;
     const changed = run?.id !== active?.id;
     active = run;
@@ -314,6 +353,7 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
     find('[data-bwr-run]').hidden = !run;
     if (changed) { mountedRun = undefined; clearTrade(); }
     if (!run) {
+      replay.set();
       frozenBars = new Set();
       candlesByTime = new Map();
       trades.set();
@@ -325,6 +365,7 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
     frozenBars = new Set(candlesByTime.keys());
     performance = buildBacktestPerformance(run.dataset, run.result.strategy);
     equity.set(performance, { interval: run.dataset.interval, currency: run.result.strategy.currency, dataset: run.dataset });
+    replay.set(run.dataset, run.result.strategy);
     trades.set({ result: run.result.strategy, interval: run.dataset.interval, identity: run.id });
     if (changed) choosePane('performance');
     paintText();

@@ -3,7 +3,8 @@ import { preparePineAlerts } from './pine-alerts';
 import { prepareConfirmedMarketRequests } from './pine-confirmed-request';
 import { candleData, LocalPineMarket, localTicker, localTimeframe } from './pine-market';
 import { readPineMarketRequests, readPineSource } from './pine-runtime-source';
-import { prepareStrategyWarmup, runStrategy } from './pine-strategy';
+import { runStrategy } from './pine-strategy';
+import { pineRiskFields } from './pine-trade-properties';
 import { validateStrategyMarketRequests } from './pine-strategy-requests';
 import { readPineTradeProperties } from './pine-trade-properties';
 import { pineCandleSources, type PineInput, type PineInputValue, type PineRequest, type PineResult, type PineStrategyInspection } from './pine';
@@ -87,10 +88,11 @@ export async function executePine(data: PineRequest): Promise<PineResult> {
     data.confirmedBars === true, data.realtimeAlert === true);
   if (requests.length && market?.longbridge) prepareConfirmedMarketRequests(script, market, protectedRun);
   if (declaration === 'strategy') {
-    prepareStrategyWarmup(script, data.warmupBars ?? 0);
-    for (const [name, value] of Object.entries(tradeProperties ?? {})) script.prop[name] = value;
+    for (const [name, value] of Object.entries(tradeProperties ?? {})) {
+      if (!pineRiskFields.some((field) => field === name)) script.prop[name] = value;
+    }
     const { context, strategy } = await runStrategy(engine, script, dataset.candles, syntax, usesMarketRequests,
-      csv && tickSize === undefined, data.warmupBars);
+      csv && tickSize === undefined, data.warmupBars, tradeProperties);
     if (tickSize !== undefined) strategy.tickSize = tickSize;
     if (market?.warnings.size) strategy.warnings = [...market.warnings, ...strategy.warnings];
     return { overlay: Boolean(context.strategy?.config.overlay), plots: context.plots, inputs, strategy,

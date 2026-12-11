@@ -253,33 +253,39 @@
           </details>
         </section>
         <section id="backtest-panel" class="dock-content" aria-label="策略报告" hidden>
-          <div class="backtest-maximize-bar"><button id="maximize-backtest-workspace" class="button subtle" type="button" aria-controls="independent-backtest" hidden>⤢ 最大化回测</button></div>
-          <div id="research-controls"></div>
-          <div id="pine-results-view" role="tabpanel" aria-labelledby="research-tab-pine">
-          <div id="backtest-empty" class="empty-report">在右侧勾选一份策略，即可查看回测结果。</div>
-          <section id="backtest" class="backtest" aria-labelledby="backtest-title" hidden>
-        <header class="backtest-header">
-          <div><h2 id="backtest-title">策略回测</h2><p id="backtest-dataset" class="meta"></p></div>
-          <div class="backtest-actions">
-            <label class="sr-only" for="backtest-select">查看策略</label>
-            <select id="backtest-select"></select>
-            <button id="save-research-run" class="button" type="button" title="按当前已收盘 K 线与所选策略参数运行，并保存到本机历史回测" hidden>冻结并运行</button>
-          </div>
-        </header>
-        <p id="research-save-status" class="meta backtest-settings" role="status" hidden></p>
-        <dl id="backtest-metrics" class="backtest-metrics"></dl>
-        <p id="backtest-settings" class="meta backtest-settings"></p>
-        <p id="backtest-warning" class="backtest-warning" hidden></p>
-        <div class="backtest-heading">
-          <h3>账户净值</h3>
-          <span class="fill-legend"><i></i>箭头入场 <i></i>圆点退出</span>
-        </div>
-        <div id="equity-chart" class="equity-chart"></div>
-        <details class="backtest-trades" open>
-          <summary id="trade-summary">模拟成交</summary>
-          <div id="backtest-trade-table"></div>
-        </details>
-          </section>
+          <div class="backtest-panel-layout">
+            <div class="research-toolbar" id="research-toolbar">
+              <button id="maximize-backtest-workspace" class="button subtle" type="button" aria-controls="independent-backtest" hidden>配置资金与仓位</button>
+            </div>
+            <div class="backtest-panel-body">
+              <div id="research-controls"></div>
+              <div id="pine-results-view" role="tabpanel" aria-labelledby="research-tab-pine">
+                <div id="backtest-empty" class="empty-report">在右侧勾选一份策略，即可查看回测结果。</div>
+                <section id="backtest" class="backtest" aria-labelledby="backtest-title" hidden>
+                    <header class="backtest-header">
+                      <div><h2 id="backtest-title">策略回测</h2><p id="backtest-dataset" class="meta"></p></div>
+                      <div class="backtest-actions">
+                        <label class="sr-only" for="backtest-select">查看策略</label>
+                        <select id="backtest-select"></select>
+                        <button id="save-research-run" class="button" type="button" title="按样本设置与所选策略参数运行，并保存到本机历史回测" hidden>冻结并运行</button>
+                      </div>
+                    </header>
+                    <p id="research-save-status" class="meta backtest-settings" role="status" hidden></p>
+                    <dl id="backtest-metrics" class="backtest-metrics"></dl>
+                    <p id="backtest-settings" class="meta backtest-settings"></p>
+                    <p id="backtest-warning" class="backtest-warning" hidden></p>
+                    <div class="backtest-heading">
+                      <h3>账户净值</h3>
+                      <span class="fill-legend"><i></i>箭头入场 <i></i>圆点退出</span>
+                    </div>
+                    <div id="equity-chart" class="equity-chart"></div>
+                    <details class="backtest-trades" open>
+                      <summary id="trade-summary">模拟成交</summary>
+                      <div id="backtest-trade-table"></div>
+                    </details>
+                </section>
+              </div>
+            </div>
           </div>
         </section>
       </section>
@@ -421,6 +427,7 @@
               <h3>新图表默认值</h3>
               <div class="settings-rows">
                 <div class="settings-field"><label for="default-chart-period">默认周期</label><select id="default-chart-period" name="chartPeriod"></select></div>
+                <div class="settings-field"><label for="default-chart-visible-bars">默认显示 K 线根数</label><select id="default-chart-visible-bars" name="chartVisibleBars"></select></div>
                 <div class="settings-field"><label for="default-chart-style">默认主图样式</label><select id="default-chart-style" name="chartStyle"></select></div>
                 <div class="settings-field"><label for="default-chart-session">美股日内交易时段</label>
                   <select id="default-chart-session" name="chartSession">
@@ -514,12 +521,20 @@
                 <label for="default-backtest-period">长桥样本周期</label>
                 <select id="default-backtest-period"><option value="">随所选图表</option></select>
               </div>
+              <div class="settings-field">
+                <label for="default-backtest-range">默认回测区间</label>
+                <select id="default-backtest-range" data-i18n-ignore></select>
+              </div>
               <fieldset class="settings-fieldset">
                 <legend>Python 回测</legend>
                 <div class="settings-number-fields">
                   <label>初始资金<input name="initial_capital" type="number" required /></label>
-                  <label>每次下单数量<input name="quantity" type="number" required /></label>
+                  <label>下单方式<select name="quantity_type"><option value="fixed">固定股数</option><option value="cash">固定金额</option><option value="percent_of_equity">权益百分比</option></select></label>
+                  <label><span data-python-quantity-label data-i18n-ignore></span><input name="quantity" type="number" required /></label>
                   <label>佣金 (%)<input name="commission_percent" type="number" required /></label>
+                  <label><span data-python-risk-label="stop_loss_pct" data-i18n-ignore></span><input name="stop_loss_pct" type="number" required /></label>
+                  <label><span data-python-risk-label="take_profit_pct" data-i18n-ignore></span><input name="take_profit_pct" type="number" required /></label>
+                  <label><span data-python-risk-label="max_drawdown_pct" data-i18n-ignore></span><input name="max_drawdown_pct" type="number" required /></label>
                 </div>
               </fieldset>
               <p class="settings-description">默认值可在运行前调整，历史回测保留当次参数。</p>

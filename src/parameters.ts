@@ -4,7 +4,7 @@ import { getLocale, onLocaleChange } from './i18n';
 const colorPattern = /^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/;
 let colorFieldId = 0;
 
-export function createParameterField(input: PineInput, useNumericStep = false) {
+export function createParameterField(input: PineInput, useNumericStep = false, displayTitle = (title: string) => title) {
   const label = document.createElement('label');
   const title = document.createElement('span');
   const choices: readonly PineInputValue[] | undefined = input.options?.length ? input.options
@@ -50,8 +50,9 @@ export function createParameterField(input: PineInput, useNumericStep = false) {
 
   function localize() {
     const utcLabel = getLocale() === 'en' ? ' (UTC)' : '（UTC）';
-    title.textContent = input.type === 'time' ? `${input.title}${utcLabel}` : input.title;
-    swatch?.setAttribute('aria-label', `${getLocale() === 'en' ? 'Pick color' : '选择颜色'} · ${input.title}`);
+    const name = displayTitle(input.title);
+    title.textContent = input.type === 'time' ? `${name}${utcLabel}` : name;
+    swatch?.setAttribute('aria-label', `${getLocale() === 'en' ? 'Pick color' : '选择颜色'} · ${name}`);
   }
 
   function updateSwatch() {
