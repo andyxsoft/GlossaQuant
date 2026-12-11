@@ -7,7 +7,7 @@
 <p align="center"><strong>TradingView Pine Script 전략을 검증하는 무료 로컬 백테스트 작업대</strong></p>
 
 <p align="center">
-  <a href="../README.md">简体中文</a> · <a href="README.en.md">English</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <strong aria-current="page">한국어</strong>
+  <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <strong aria-current="page">한국어</strong>
 </p>
 
 ## 기능 비교
