@@ -27,7 +27,7 @@ flowchart TB
 
 - The browser workbench is the main interface on all three platforms. The macOS app uses the same TypeScript UI. Lightweight Charts renders charts, CodeMirror edits Pine, and a PineTS Web Worker computes indicators and chart backtests. The standalone Vite frontend supports built-in or imported CSV data. [Frontend host](../src/workbench-host.ts) · [Pine worker](../src/pine.worker.ts)
 - The local service shares equivalent Longbridge subscriptions, history requests, and quote snapshots across browser windows. Each screen restores its own symbols, intervals, indicators, and layout. The service keeps shared preferences, scripts, and alert rules in local SQLite databases. [Browser service](../src-tauri/src/browser_service.rs) · [Market data adapters](../src-tauri/src/market.rs)
-- Live charts show locally cached confirmed bars while the service refreshes market data and the worker calculates indicators. A new chart opens on the latest 120 bars by default. The Charts & layout settings control how many are visible. [Live chart loading](../src/live-workspace.ts)
+- Live charts show locally cached confirmed bars while the service refreshes market data and the worker calculates indicators. New chart selections can read their cache while an earlier synchronization is still pending. Recent unchanged chart snapshots can reuse Pine results. A new chart opens on the latest 120 bars by default. The Charts & layout settings control how many are visible. [Live chart loading](../src/live-workspace.ts)
 - The installed workbench can use saved market history or imported CSV for research. Longbridge supplies both historical and live data where the account has access. Tencent Quotes and Yahoo Finance supply completed daily bars. [Data source capabilities](../src/market-data-gateway.ts)
 - STDIO MCP can open research archives and run experiments with the GUI closed. Chart and script-library operations require user authorization in the target workbench view. [Agent setup](agent.md) · [MCP entry](../research/entry.mjs)
 
@@ -52,7 +52,7 @@ flowchart TB
     python --> review
 ```
 
-Chart-based backtests use the selected chart’s interval and visible confirmed bars by default. You can select dates and intervals manually. The chart’s capital and position sizing button opens the execution settings in the independent backtest. [Sample selection](../src/research-sample.ts)
+Chart-based backtests use the selected chart’s interval and visible confirmed bars by default. You can select dates and intervals manually. Maximizing the chart’s backtest opens its report with the corresponding Pine source or Python template. The capital and position sizing button opens the execution settings. [Sample selection](../src/research-sample.ts)
 
 Saved runs retain the data snapshot, strategy revision, effective inputs, costs, and scoring range. Use the same data and currency when comparing saved runs. OpenPineScript checks its supported subset of Pine strategies. ML4T runs separate Python templates with their own supported settings. [MCP research guide](../skills/quant-workbench/references/mcp.md) · [Research service](../research/service.mjs)
 

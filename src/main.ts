@@ -1,3 +1,4 @@
+import { chartPineCacheKey, createChartPineCache } from './chart-pine-cache';
 import { browserScreen } from './browser-screen';
 import { exactSymbol } from './symbols';
 import { marketDataSourceState, onMarketDataSourceChange, requireMarketData, selectMarketDataSource, supportsMarketData, type MarketDataSource } from './market-data-gateway';
@@ -186,6 +187,7 @@ const presets = new Map(examples.map((preset) => [preset.id, preset]));
 const presetLibrary = new Map(presetEntries.map((entry) => [entry.id, entry]));
 const presetChecks = new Map<string, HTMLInputElement>();
 const cached = new Map<string, PineResult>();
+const livePineCache = createChartPineCache();
 const failed = new Map<string, string>();
 interface SecondaryScriptResult { dataset: Dataset; script: Script; result: PineResult }
 const secondaryResults = new WeakMap<typeof view, Map<string, SecondaryScriptResult>>();
@@ -210,6 +212,7 @@ let pickReplayDate: ((source: Dataset, barTime: number) => boolean) | undefined;
 let provisional: Candle | undefined;
 let provisionalFromStream = false;
 let marketTimer: number | undefined;
+let marketCalculation: AbortController | undefined;
 let candlesByTime = new Map<number, Candle>();
 let archivedCandles = new Map<number, Candle>();
 let storedRun: StoredRun | undefined;
@@ -423,6 +426,7 @@ const replay = createReplayPanel(find('replay-controls'), {
       chartObjects.close();
       dataWindow.hide();
     }
+    if (mode !== 'picking' && !busy) workspaceEvents.dispatchEvent(new Event('idle'));
     refreshParameters();
   },
   openDatePicker: (onSelect) => {
@@ -431,7 +435,7 @@ const replay = createReplayPanel(find('replay-controls'), {
   },
 });
 const live = createLiveWorkspace(
-  () => dataset, showDataset, applyMarketUpdate, doWork,
+  () => dataset, showDataset, applyMarketUpdate, applyLiveMarketFrame,
   () => !busy && !storedRun && study?.mode !== 'replay' && !replay.isActive() && !replay.isPicking(),
   (selection, preserveIntervalPosition, provider) => {
     if (selection && provider) {
@@ -461,14 +465,17 @@ const live = createLiveWorkspace(
     multiChart.update();
     return wasHistorical;
   },
-  async (selectionChanged) => {
+  async (selectionChanged, signal) => {
     refreshPrimaryBarClose();
     void watchlist.refreshQuotes();
     void comparison.refresh();
     if (!selectionChanged) multiChart.refresh();
-    await completePrimaryIntervalPosition();
+    await completePrimaryIntervalPosition(signal);
   },
   () => {
+    marketCalculation?.abort();
+    window.clearTimeout(marketTimer);
+    marketTimer = undefined;
     view.setBarCloseCountdownBar();
     cancelPrimaryIntervalPosition();
     cancelPrimaryRange();
@@ -947,16 +954,21 @@ const independentBacktest = createIndependentBacktest({
   compare: run => researchComparison.open(run),
   capture() {
     const { dataset: sample, selection, view: chartView } = backtestSource();
-    const script = activePineStrategy();
-    const result = script && (backtestSlot && chartView ? secondaryResults.get(chartView)?.get(script.id)?.result : cached.get(script.id));
-    const preset = script?.presetId ? presets.get(script.presetId) : undefined;
-    const strategy = script && { id: `chart:${backtestSlot}:${script.id}`, ...researchRequest(script, sample),
-      builtin: preset?.name === script.name && preset?.source === script.source };
     const owner = researchBacktestContext();
     const details = researchViews.workspaceConfiguration(owner);
+    const script = storedRun || details.python ? undefined : activePineStrategy() ?? selectedBacktestScript();
+    const result = script && (backtestSlot && chartView ? secondaryResults.get(chartView)?.get(script.id)?.result : cached.get(script.id));
+    const preset = script?.presetId ? presets.get(script.presetId) : undefined;
+    const strategy = script ? {
+      id: `chart:${backtestSlot}:${script.id}`, name: script.name, source: script.source,
+      parameters: result?.strategy ? prepareScript(script, sample).inputs : script.inputs ?? {},
+      builtin: preset?.name === script.name && preset?.source === script.source,
+    } : storedRun?.pine_source ? {
+      id: `archive:${storedRun.id}`, name: storedRun.name, source: storedRun.pine_source, parameters: storedRun.parameters,
+    } : undefined;
     return {
       id: JSON.stringify([backtestSlot, sample.name, sample.interval, selection?.tradeSessions, owner.csvDatasetId,
-        sample.priceBasisSnapshot, script?.id, script?.source, storedRun?.id, details.sample.period, details.followsRange,
+        sample.priceBasisSnapshot, script?.id, script && strategyRevision(script), storedRun?.id, details.sample.period, details.followsRange, details.python,
         ...(!details.followsRange ? [details.sample.from, details.sample.through] : [])]),
       visibleRange: owner.visibleRange,
       label: `${backtestSlotName(backtestSlot)} · ${sample.name}`, dataset: sample, market: selection,
@@ -974,9 +986,11 @@ const independentBacktest = createIndependentBacktest({
 });
 const backtestLauncher = find<HTMLButtonElement>('open-backtest-workspace');
 const maximizeBacktest = find<HTMLButtonElement>('maximize-backtest-workspace');
-backtestLauncher.hidden = maximizeBacktest.hidden = !desktop;
-backtestLauncher.onclick = () => independentBacktest.isOpen() ? independentBacktest.close() : independentBacktest.open(backtestLauncher);
-maximizeBacktest.onclick = () => independentBacktest.openFunding(maximizeBacktest);
+const backtestFunding = find<HTMLButtonElement>('open-backtest-funding');
+backtestLauncher.hidden = maximizeBacktest.hidden = backtestFunding.hidden = !desktop;
+backtestLauncher.onclick = () => independentBacktest.open(backtestLauncher);
+maximizeBacktest.onclick = () => independentBacktest.maximize(maximizeBacktest);
+backtestFunding.onclick = () => independentBacktest.openFunding(backtestFunding);
 installBacktestCsvGuide();
 
 let externalChartUpdate: { update: ExternalCsvUpdate; dataset: Dataset; datasetId: string } | undefined;
@@ -1547,11 +1561,14 @@ function renderList() {
   }
 }
 
-async function calculate(script: Script) {
+async function calculate(script: Script, signal?: AbortSignal) {
   try {
-    cached.set(script.id, await executeScript(script));
+    const result = await executeScript(script, workingDataset(), signal, signal !== undefined);
+    if (signal?.aborted) return;
+    cached.set(script.id, result);
     failed.delete(script.id);
   } catch (error) {
+    if (signal?.aborted) return;
     cached.delete(script.id);
     failed.set(script.id, (error as Error).message);
   }
@@ -1590,13 +1607,17 @@ function prepareScript(script: Script, dataset = workingDataset()) {
   return { inputs, warnings };
 }
 
-async function executeScript(script: Script, dataset = workingDataset(), signal?: AbortSignal) {
+async function executeScript(script: Script, dataset = workingDataset(), signal?: AbortSignal, livePreview = false) {
   const { inputs, warnings } = prepareScript(script, dataset);
-  const result = await runPine(dataset, script.source, inputs, signal);
+  const key = livePreview ? chartPineCacheKey(dataset, script.source, inputs, warnings) : undefined;
+  const previous = key !== undefined ? livePineCache.read(key, dataset) : undefined;
+  if (previous) return previous;
+  const result = await runPine(dataset, script.source, inputs, signal, { reuseWorker: livePreview });
   if (warnings.length) {
     result.warnings = [...warnings, ...(result.warnings ?? [])];
     if (result.strategy) result.strategy.warnings = [...warnings, ...result.strategy.warnings];
   }
+  if (key !== undefined && !signal?.aborted) livePineCache.remember(key, dataset, result);
   return result;
 }
 
@@ -1837,20 +1858,23 @@ function strategyRevision(script: Script) {
   return JSON.stringify([chartScriptSourceIdentity(script.source), script.inputs]);
 }
 
-function backtestStrategyIdentity() {
+function selectedBacktestScript() {
   const id = reportPicker.value || lastReportedStrategy.get(backtestSlot);
   if (!id) return;
   if (!backtestSlot) {
     const script = scripts.find((item) => item.visible && item.id === id);
-    if (script && scriptSettingsKind(script) === 'strategy') return { id, revision: strategyRevision(script) };
-    return;
+    return script && scriptSettingsKind(script) === 'strategy' ? script : undefined;
   }
   const config = multiChart.readBacktestScriptConfig(backtestSlot, id);
   if (!config) return;
   const base = secondaryScript(id);
   if (!base || scriptSettingsKind(base) !== 'strategy') return;
-  const script = effectiveSecondaryScript(base, resolveChartScriptOverride(config.override, base.source));
-  return { id, revision: strategyRevision(script) };
+  return effectiveSecondaryScript(base, resolveChartScriptOverride(config.override, base.source));
+}
+
+function backtestStrategyIdentity() {
+  const script = selectedBacktestScript();
+  return script && { id: script.id, revision: strategyRevision(script) };
 }
 
 function backtestView() {
@@ -2344,7 +2368,8 @@ function datasetInfo() {
   showPrices(candles.at(-1));
 }
 
-async function showDataset(next: Dataset, fit = true) {
+async function showDataset(next: Dataset, fit = true, signal?: AbortSignal) {
+  if (signal?.aborted) return;
   pickingAnchor = false;
   provisional = undefined;
   provisionalFromStream = false;
@@ -2367,8 +2392,8 @@ async function showDataset(next: Dataset, fit = true) {
     return;
   }
   if (study) return;
-  await renderWorkingChart(fit, !fit);
-  if (intervalPosition && sameMarketSelection(intervalPosition.selection, marketSelection)) {
+  await renderWorkingChart(fit, !fit, signal);
+  if (!signal?.aborted && intervalPosition && sameMarketSelection(intervalPosition.selection, marketSelection)) {
     if (restoreChartIntervalPosition(view, next, intervalPosition.anchor)) intervalPosition.cached = next;
   }
 }
@@ -2401,11 +2426,11 @@ function beginPrimaryIntervalPosition(selection?: MarketSelection, enabled = fal
   if (anchor) intervalPosition = { selection, anchor, abort: new AbortController() };
 }
 
-async function completePrimaryIntervalPosition() {
+async function completePrimaryIntervalPosition(chartSignal: AbortSignal) {
   const request = intervalPosition;
   if (!request) return;
   const { abort: { signal }, selection, anchor } = request;
-  const current = () => intervalPosition === request && !signal.aborted && !storedRun
+  const current = () => intervalPosition === request && !signal.aborted && !chartSignal.aborted && !storedRun
     && sameMarketSelection(historyMarket(dataset), selection);
   const status = find('chart-navigation-status');
   try {
@@ -2416,11 +2441,11 @@ async function completePrimaryIntervalPosition() {
     if (!current()) return;
     if (result.dataset) {
       changeStudy({ mode: 'history', dataset: result.dataset });
-      await renderWorkingChart(false);
+      await renderWorkingChart(false, false, chartSignal);
       if (!current()) return;
       if (!restoreChartIntervalPosition(view, workingDataset(), anchor)) {
         changeStudy();
-        await renderWorkingChart(true);
+        await renderWorkingChart(true, false, chartSignal);
         if (!current()) return;
         status.textContent = t('切换周期后未找到原历史位置。');
         return;
@@ -2528,6 +2553,11 @@ function setWorkingChartData() {
   refreshPrimaryBarClose();
 }
 
+async function applyLiveMarketFrame(signal: AbortSignal, work: () => Promise<void>) {
+  while ((busy || replay.isPicking()) && !signal.aborted) await waitForWorkspaceIdle(signal);
+  if (!signal.aborted) await exclusively(work);
+}
+
 function waitForWorkspaceIdle(signal: AbortSignal) {
   return new Promise<void>((resolve) => {
     const done = () => {
@@ -2615,7 +2645,7 @@ async function loadEarlierCandles() {
   }
 }
 
-async function renderWorkingChart(fit: boolean, preserveViewport = false) {
+async function renderWorkingChart(fit: boolean, preserveViewport = false, signal?: AbortSignal) {
   cached.clear();
   failed.clear();
   const render = () => {
@@ -2629,17 +2659,19 @@ async function renderWorkingChart(fit: boolean, preserveViewport = false) {
     else view.showLatestBars(workbenchPreferences().chartVisibleBars);
   }
   datasetInfo();
-  await recalculateVisible();
+  await recalculateVisible(signal);
+  if (signal?.aborted) return;
   paint();
   const error = failed.get(selected);
   message(error ?? notes.get(selected)?.join('\n') ?? '', error ? 'error' : '');
 }
 
-async function recalculateVisible() {
+async function recalculateVisible(signal?: AbortSignal) {
   if (workingDataset().candles.length < 2) return;
   // Limit simultaneous workers on datasets with many saved scripts.
   for (const script of scripts) {
-    if (script.visible) await calculate(script);
+    if (signal?.aborted) return;
+    if (script.visible) await calculate(script, signal);
   }
 }
 
@@ -2648,8 +2680,20 @@ function scheduleMarketCalculation() {
   marketTimer = window.setTimeout(() => {
     marketTimer = undefined;
     if (study) return;
-    if (busy) scheduleMarketCalculation();
-    else void doWork(async () => { await recalculateVisible(); paint(); });
+    if (busy) {
+      scheduleMarketCalculation();
+      return;
+    }
+    const calculation = new AbortController();
+    marketCalculation = calculation;
+    void doWork(async () => {
+      try {
+        await recalculateVisible(calculation.signal);
+        if (!calculation.signal.aborted) paint();
+      } finally {
+        if (marketCalculation === calculation) marketCalculation = undefined;
+      }
+    });
   }, 350);
 }
 

@@ -8,7 +8,7 @@ use longbridge::quote::{PushCandlestick, SubFlags};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use time::OffsetDateTime;
-use tokio::time::timeout;
+use tokio::{sync::oneshot, time::timeout};
 
 use super::{
     market_error, market_session, Candle, ChartTradeSessions, MarketKey, MarketPeriod,
@@ -24,6 +24,8 @@ const RETRY_DELAY: Duration = Duration::from_secs(3);
 #[derive(Default)]
 struct ChartView {
     primary: Option<MarketKey>,
+    primary_revision: Option<u64>,
+    primary_cancel: Option<oneshot::Sender<()>>,
     secondaries: Vec<MarketKey>,
 }
 
@@ -41,13 +43,37 @@ impl ChartRequests {
         };
         let view = self.browsers.entry(owner.to_owned()).or_default();
         update(view);
-        if view.primary.is_none() && view.secondaries.is_empty() {
+        if view.primary.is_none() && view.primary_revision.is_none() && view.secondaries.is_empty()
+        {
             self.browsers.remove(owner);
         }
     }
 
-    pub(super) fn set_primary(&mut self, owner: Option<&str>, key: Option<MarketKey>) {
-        self.change(owner, |view| view.primary = key);
+    pub(super) fn begin_primary(
+        &mut self,
+        owner: Option<&str>,
+        key: Option<MarketKey>,
+        revision: Option<u64>,
+    ) -> Option<oneshot::Receiver<()>> {
+        let mut cancel = None;
+        self.change(owner, |view| {
+            if matches!((revision, view.primary_revision), (Some(next), Some(current)) if next <= current) {
+                return;
+            }
+            let (sender, receiver) = oneshot::channel();
+            view.primary = key;
+            if revision.is_some() {
+                view.primary_revision = revision;
+            }
+            view.primary_cancel = Some(sender);
+            cancel = Some(receiver);
+        });
+        cancel
+    }
+
+    #[cfg(test)]
+    fn set_primary(&mut self, owner: Option<&str>, key: Option<MarketKey>) {
+        let _ = self.begin_primary(owner, key, None);
     }
 
     pub(super) fn remove_browser(&mut self, owner: &str) {
@@ -553,6 +579,45 @@ mod tests {
     }
 
     #[test]
+    fn later_primary_intent_cancels_pending_sync_and_rejects_late_requests() {
+        let first = key("AAPL.US", "5m", ChartTradeSessions::Intraday);
+        let newest = key("NVDA.US", "1D", ChartTradeSessions::Intraday);
+        let mut requests = ChartRequests::default();
+        let mut prior = requests
+            .begin_primary(Some("main"), Some(first.clone()), Some(10))
+            .unwrap();
+        let mut separate = requests
+            .begin_primary(Some("other"), Some(first.clone()), Some(5))
+            .unwrap();
+        let mut current = requests
+            .begin_primary(Some("main"), Some(newest.clone()), Some(12))
+            .unwrap();
+        let feeds = CandleFeeds::default();
+
+        assert_eq!(prior.try_recv(), Err(oneshot::error::TryRecvError::Closed));
+        assert!(requests
+            .begin_primary(Some("main"), Some(first.clone()), Some(11))
+            .is_none());
+        assert!(requests.sources(&feeds) == vec![newest, first.clone()]);
+        assert_eq!(
+            separate.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        );
+
+        assert!(requests
+            .begin_primary(Some("main"), None, Some(13))
+            .is_some());
+        assert_eq!(
+            current.try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        );
+        assert!(requests
+            .begin_primary(Some("main"), Some(first.clone()), Some(12))
+            .is_none());
+        assert!(requests.sources(&feeds) == vec![first]);
+    }
+
+    #[test]
     fn script_alert_scope_survives_closing_the_last_chart() {
         let market = key("AAPL.US", "5m", ChartTradeSessions::Intraday);
         let mut requests = ChartRequests::default();
@@ -607,6 +672,7 @@ mod tests {
                     other.clone(),
                     key("700.HK", "5m", ChartTradeSessions::Intraday),
                 ],
+                ..ChartView::default()
             },
             ..ChartRequests::default()
         };

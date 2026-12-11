@@ -64,7 +64,8 @@ export function createSavedHistoryPicker(root: HTMLElement, onRange: (first: str
 
   async function refresh() {
     const token = ++request;
-    records.disabled = prev.disabled = next.disabled = true;
+    records.closest('label')!.hidden = true;
+    prev.disabled = next.disabled = true;
     records.replaceChildren();
     datasets = [];
     status.textContent = t('正在读取…');
@@ -81,7 +82,7 @@ export function createSavedHistoryPicker(root: HTMLElement, onRange: (first: str
         [item.symbol, item.period, item.trade_sessions === 'all' ? t('全时段') : '',
           `${item.first_bar.slice(0, 10)} — ${item.last_bar.slice(0, 10)}`, item.declared_source, item.file_name]
           .filter(Boolean).join(' · '), String(index))));
-      records.disabled = !datasets.length;
+      records.closest('label')!.hidden = !datasets.length;
       prev.disabled = page === 0;
       next.disabled = (page + 1) * pageSize >= result.total;
       if (datasets.length) showSelection();

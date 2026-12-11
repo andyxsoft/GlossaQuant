@@ -81,6 +81,7 @@ export interface WorkspaceChartContext {
   followsRange?: boolean;
   visibleRange?: ChartObservation;
   tickSize?: number;
+  python?: Record<string, string>;
 }
 
 interface DraftSummary { draft_id: string; revision: number; name: string }
@@ -133,7 +134,8 @@ export function createIndependentBacktest(options: {
           <div class="independent-backtest-fields" data-btw="market-fields" hidden>
             <label>行情来源<select data-btw="provider" aria-describedby="backtest-stock-source-coverage"></select></label>
             <label>证券代码<input data-btw="symbol" maxlength="32" spellcheck="false"></label>
-            <label>行情周期<select data-btw="period"></select></label>
+            <label data-btw="period-field">行情周期<select data-btw="period"></select></label>
+            <p class="meta" data-btw="fixed-period" data-i18n-ignore hidden></p>
             <div id="backtest-stock-source-coverage" data-btw="provider-coverage" class="stock-source-coverage meta" aria-live="polite" data-i18n-ignore></div>
             <p data-btw="provider-notice" class="stock-source-notice meta" role="status" data-i18n-ignore hidden></p>
           </div>
@@ -175,21 +177,25 @@ export function createIndependentBacktest(options: {
             <p class="meta">${evaluationCopy('note')}</p>
           </details>
           <hr>
-          <label>策略<select data-btw="strategy"></select></label>
+          <label data-btw="strategy-picker-field">策略<select data-btw="strategy"></select></label>
+          <p class="meta" data-btw="loading-inputs" role="status" hidden>正在读取策略参数…</p>
           <label data-btw="revision-field" hidden>草稿修订<select data-btw="revision"></select></label>
           <div class="independent-backtest-actions"><button type="button" class="button" data-btw="new-strategy">新建 Pine…</button><button type="button" class="button subtle" data-btw="edit-strategy">复制并编辑</button></div>
-          <details open><summary>策略参数</summary><div class="independent-backtest-fields" data-btw="inputs"></div><p class="meta" data-btw="input-status" role="status"></p></details>
+          <details open data-btw="parameter-section"><summary>策略参数</summary><div class="independent-backtest-fields" data-btw="inputs"></div><p class="meta" data-btw="input-status" role="status"></p></details>
           <details open data-btw="funding"><summary tabindex="-1">资金与仓位</summary>
-            <label data-btw="mode-field">取值方式<select data-btw="mode"><option value="script">跟随脚本</option><option value="draft" hidden data-i18n-ignore></option><option value="override">覆盖本次回测</option></select></label>
-            <div class="independent-backtest-fields" data-btw="trade-controls">
-              <label>初始资金<input name="capital" type="number" min="0.01" max="10000000000" step="any"></label>
-              <label>数量类型<select name="quantity-type"><option value="fixed">固定数量</option><option value="cash">固定金额</option><option value="percent_of_equity">权益百分比</option></select></label>
-              <label><span data-btw="quantity-label" data-i18n-ignore></span><input name="quantity" type="number" min="0.00000001" max="10000000000" step="any"></label>
-              <label>手续费类型<select name="commission-type"><option value="percent">成交金额百分比</option><option value="cash_per_order">每单固定</option><option value="cash_per_contract">每单位固定</option></select></label>
-              <label><span data-btw="fee-label">手续费 (%)</span><input name="commission" type="number" min="0" step="any"></label>
-              <label>滑点 (tick)<input name="slippage" type="number" min="0" step="1"></label>
-              <label>模拟最小变动价位<input name="tick" type="number" min="0.000000000001" step="any"></label>
-            </div><p class="meta" data-btw="trade-note"></p>
+            <p class="meta" data-btw="funding-loading" role="status" hidden>正在读取策略参数…</p>
+            <div class="independent-backtest-funding-fields" data-btw="funding-fields">
+              <label data-btw="mode-field">取值方式<select data-btw="mode"><option value="script">跟随脚本</option><option value="draft" hidden data-i18n-ignore></option><option value="override">覆盖本次回测</option></select></label>
+              <div class="independent-backtest-fields" data-btw="trade-controls">
+                <label>初始资金<input name="capital" type="number" min="0.01" max="10000000000" step="any"></label>
+                <label>数量类型<select name="quantity-type"><option value="fixed">固定数量</option><option value="cash">固定金额</option><option value="percent_of_equity">权益百分比</option></select></label>
+                <label><span data-btw="quantity-label" data-i18n-ignore></span><input name="quantity" type="number" min="0.00000001" max="10000000000" step="any"></label>
+                <label>手续费类型<select name="commission-type"><option value="percent">成交金额百分比</option><option value="cash_per_order">每单固定</option><option value="cash_per_contract">每单位固定</option></select></label>
+                <label><span data-btw="fee-label">手续费 (%)</span><input name="commission" type="number" min="0" step="any"></label>
+                <label>滑点 (tick)<input name="slippage" type="number" min="0" step="1"></label>
+                <label>模拟最小变动价位<input name="tick" type="number" min="0.000000000001" step="any"></label>
+              </div><p class="meta" data-btw="trade-note"></p>
+            </div>
           </details>
           <details open data-btw="risk-fields"><summary>风险控制</summary>
             <div class="independent-backtest-fields">
@@ -200,7 +206,7 @@ export function createIndependentBacktest(options: {
         </fieldset>
       </form>
       <section class="independent-backtest-content" aria-label="回测详情">
-        <div class="independent-backtest-actions"><button type="button" class="button" data-btw="expand" hidden>展开配置</button><button type="button" class="button" data-btw="rerun" hidden>按原设置复跑</button><button type="button" class="button" data-btw="continue" hidden>用原快照继续研究</button><button type="button" class="button" data-btw="compare" hidden>对照回测</button><button type="button" class="button" data-btw="experiment" hidden>从此报告建立实验</button><button type="button" class="button subtle" data-btw="browser" hidden>在浏览器打开报告</button></div>
+        <div class="independent-backtest-actions"><button type="button" class="button" data-btw="expand" hidden>展开配置</button><button type="button" class="button subtle" data-btw="source-toggle" aria-expanded="false" aria-controls="backtest-source-pane">显示脚本</button><button type="button" class="button" data-btw="rerun" hidden>按原设置复跑</button><button type="button" class="button" data-btw="continue" hidden>用原快照继续研究</button><button type="button" class="button" data-btw="compare" hidden>对照回测</button><button type="button" class="button" data-btw="experiment" hidden>从此报告建立实验</button><button type="button" class="button subtle" data-btw="browser" hidden>在浏览器打开报告</button></div>
         <section class="independent-backtest-editor" data-btw="editor" aria-label="策略编辑器" hidden>
           <header><h2 data-i18n>策略编辑器</h2><button type="button" class="button subtle" data-btw="close-editor">返回报告</button></header>
           <label>策略名称<input data-btw="draft-name" maxlength="80"></label>
@@ -209,7 +215,14 @@ export function createIndependentBacktest(options: {
           <p class="meta" id="independent-pine-status" role="status"></p>
           <div class="independent-backtest-actions"><button type="button" class="button" data-btw="save-draft">保存草稿</button><button type="button" class="button primary" data-btw="run-draft">保存并回测</button></div>
         </section>
-        <div data-btw="report"></div>
+        <div class="independent-backtest-results" data-btw="results">
+          <div data-btw="report"></div>
+          <section class="independent-backtest-source" id="backtest-source-pane" data-btw="source-pane" aria-labelledby="backtest-source-title" hidden>
+            <header><h2 id="backtest-source-title" data-btw="source-title"></h2><span class="meta" data-btw="source-name" data-i18n-ignore></span></header>
+            <pre data-btw="source-code" tabindex="0" aria-labelledby="backtest-source-title" hidden></pre>
+            <p class="meta" data-btw="source-note" data-i18n-ignore hidden></p>
+          </section>
+        </div>
       </section>
     </div>
     <dialog data-btw="history-dialog" aria-labelledby="independent-history-title">
@@ -264,6 +277,8 @@ export function createIndependentBacktest(options: {
   let changed = false;
   let initialized = false;
   let opener: HTMLElement | undefined;
+  let chartScroll: { left: number; top: number } | undefined;
+  let restoreSetupOnClose: boolean | undefined;
   let editor: ReturnType<typeof createPineEditor> | undefined;
   let loadedSource = '';
   let inspectPending: Promise<void> = Promise.resolve();
@@ -311,7 +326,11 @@ export function createIndependentBacktest(options: {
   }
 
   function updateAvailability() {
-    find<HTMLFieldSetElement>('settings').disabled = busy || selecting;
+    find<HTMLFieldSetElement>('settings').disabled = busy;
+    find('loading-inputs').hidden = !selecting;
+    find('strategy-picker-field').hidden = selecting && !picker.options.length;
+    find('funding-loading').hidden = !selecting;
+    for (const section of ['parameter-section', 'funding-fields', 'risk-fields']) find(section).hidden = selecting;
     button('run').disabled = !desktopBridge || busy || selecting || !picker.value;
     button('history').disabled = !desktopBridge || busy;
     button('experiments').disabled = button('history').disabled;
@@ -323,6 +342,7 @@ export function createIndependentBacktest(options: {
     button('open-pine').disabled = busy;
     field('draft-name').disabled = busy;
     editor?.setReadOnly(busy);
+    button('source-toggle').hidden = editing();
     button('rerun').hidden = !run || !reportOrigin(run) || !find('editor').hidden;
     button('rerun').disabled = busy || !desktopBridge;
     button('browser').hidden = button('rerun').hidden;
@@ -344,11 +364,50 @@ export function createIndependentBacktest(options: {
     finally { busy = false; updateAvailability(); }
   }
 
+  function renderStrategySource() {
+    if (!context) return;
+    const configured = activeDraft ?? knownStrategies.get(picker.value) ?? context.strategy;
+    const previewScript = context.preview?.id === run?.id ? context.strategy : undefined;
+    const code = run ? run.pine_source ?? previewScript?.source : isPython() ? undefined : configured?.source;
+    const template = run?.strategy_kind === 'python' ? run.parameters?.template
+      : !run ? (picker.value ? isPython() ? picker.value : undefined : context.python?.template) : undefined;
+    const python = pythonStrategies.find(item => item.id === template);
+    const displayName = run?.name ?? configured?.name;
+    const builtin = previewScript?.builtin || (!run && configured && 'builtin' in configured && configured.builtin);
+    const localizedName = builtin && code && displayName ? supertrendBacktestLabels(displayName, code)?.name ?? t(displayName) : displayName;
+    find('source-title').textContent = t(run ? '报告脚本' : '配置脚本');
+    find('source-name').textContent = (python && t(python.name)) ?? localizedName ?? '';
+    const pre = find('source-code');
+    if (pre.textContent !== (code ?? '')) {
+      pre.textContent = code ?? '';
+      pre.scrollTop = pre.scrollLeft = 0;
+    }
+    pre.hidden = !code;
+    const note = find('source-note');
+    note.hidden = Boolean(code);
+    note.textContent = t(python ? '此回测使用 Python 模板。' : run ? '此报告未保存 Pine 源码。' : '选择一份 Pine 策略查看源码。');
+  }
+
+  function setSourcePane(open: boolean, focus = false) {
+    const pane = find('source-pane');
+    renderStrategySource();
+    pane.hidden = !open;
+    const toggle = button('source-toggle');
+    toggle.textContent = t(open ? '收起脚本' : '显示脚本');
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open && focus) {
+      const code = find('source-code');
+      pane.scrollIntoView({ block: 'nearest' });
+      if (!code.hidden) code.focus({ preventScroll: true });
+    }
+  }
+
   function setRun(record?: StoredRun) {
     run = record;
     changed = false;
     find('stale').hidden = true;
     report.set(record);
+    renderStrategySource();
     updateAvailability();
   }
 
@@ -380,8 +439,11 @@ export function createIndependentBacktest(options: {
     showStockSourceCoverage(provider.value, 'backtest', find('provider-coverage'), field('symbol'));
     const period = select('period');
     const fixedPeriod = isOnlineStockSource(provider.value) ? stockSourceCapabilities(provider.value).fixedPeriod : undefined;
-    period.disabled = source.value === 'market' && Boolean(fixedPeriod);
-    if (period.disabled && fixedPeriod) period.value = fixedPeriod;
+    find('period-field').hidden = Boolean(fixedPeriod);
+    const summary = find('fixed-period');
+    summary.hidden = !fixedPeriod;
+    summary.textContent = fixedPeriod ? [t('行情周期'), t(marketPeriodLabel(fixedPeriod))].join(' · ') : '';
+    if (fixedPeriod) period.value = fixedPeriod;
   }
 
   function setRange(first?: string, last?: string) {
@@ -519,10 +581,10 @@ export function createIndependentBacktest(options: {
     draftMode.textContent = translateLabel(['沿用草稿设置', 'Use saved draft settings']);
     const props = mode.value === 'script' ? inspection?.tradeProperties
       : { ...inspection?.tradeProperties, ...activeDraft?.execution?.trade_properties };
-    const locked = !python && mode.value !== 'override';
     find('mode-field').hidden = python;
-    for (const name of ['capital', 'quantity', 'quantity-type', 'commission-type', 'commission', 'slippage']) {
-      control(name).disabled = locked || (python && ['commission-type', 'slippage'].includes(name));
+    for (const name of ['commission-type', 'slippage', 'tick']) {
+      const input = control(name);
+      input.closest('label')!.hidden = input.disabled = python;
     }
     const defaults = backtestDefaults().python;
     for (const setting of riskFields) {
@@ -530,7 +592,7 @@ export function createIndependentBacktest(options: {
       const templateRisk = pythonRiskKeys.find(name => name === setting.name);
       const marginOnly = python && !templateRisk;
       root.querySelector<HTMLElement>(`[data-risk-setting="${setting.name}"]`)!.hidden = marginOnly;
-      input.disabled = marginOnly || locked;
+      input.disabled = marginOnly;
       input.max = (python && templateRisk) ? String(pythonRiskFields[templateRisk].max) : 'max' in setting ? String(setting.max) : '';
       if (reset) input.value = String(python && templateRisk ? defaults[templateRisk]
         : props?.[setting.name] ?? (setting.name === 'margin_warning_pct' ? 10 : ''));
@@ -544,13 +606,12 @@ export function createIndependentBacktest(options: {
       '风控按收盘确认，下一根开盘撮合。回撤以账户净值峰值计算，触发后停止新开仓。风控阈值设为 0 时关闭。',
       'Risk checks at close and exits at the next open. Drawdown uses peak equity and halts new entries. Set a threshold to 0 to disable it.',
     ] : [
-      '选择「覆盖本次回测」可编辑。风险阈值按收盘确认，下一根 K 线撮合。回撤以账户净值峰值为基准，触发后停止新开仓。0 关闭对应阈值。',
-      'Choose Override for this run to edit. Thresholds are checked at close and exit on the next bar. Drawdown uses peak equity and halts new entries. A value of 0 disables the threshold.',
+      '风险阈值按收盘确认，下一根 K 线撮合。回撤以账户净值峰值为基准，触发后停止新开仓。0 关闭对应阈值。',
+      'Thresholds are checked at close and exit on the next bar. Drawdown uses peak equity and halts new entries. A value of 0 disables the threshold.',
     ]);
     for (const setting of riskFields) {
       root.querySelector<HTMLElement>(`[data-risk-label="${setting.name}"]`)!.textContent = translateLabel(setting.label);
     }
-    control('tick').disabled = python;
     if (reset) {
       control('capital').value = String(python ? defaults.initial_capital : props?.initial_capital ?? '');
       control('quantity').value = String(python ? defaults.quantity : props?.default_qty_value ?? '');
@@ -570,6 +631,7 @@ export function createIndependentBacktest(options: {
     const feeLabel = { percent: '手续费 (%)', cash_per_order: '手续费（每单）', cash_per_contract: '手续费（每单位）' };
     find('fee-label').textContent = t(feeLabel[control('commission-type').value as keyof typeof feeLabel] ?? '手续费');
     find('trade-note').textContent = python ? t('现金账户，只做多。金额和比例按信号收盘价换算股数，下一根开盘撮合。') : [
+      mode.value === 'override' ? undefined : t('直接修改任一交易或风控参数，即可覆盖本次回测。'),
       inspection?.currency, inspection?.processOrdersOnClose === undefined ? undefined : t(inspection.processOrdersOnClose ? '收盘撮合' : '下一根开盘撮合'),
       activeDraft?.execution?.trade_properties && mode.value === 'override'
         ? translateLabel(['留空的交易属性沿用草稿设置。脚本指定的委托数量优先。', 'Blank fields inherit the draft settings. Explicit order sizes in the script take priority.'])
@@ -641,7 +703,11 @@ export function createIndependentBacktest(options: {
     } catch (error) {
       if (token === draftToken) { inputError = error; showMessage(reason(error), true); }
     } finally {
-      if (token === draftToken) { selecting = false; updateAvailability(); }
+      if (token === draftToken) {
+        selecting = false;
+        renderStrategySource();
+        updateAvailability();
+      }
     }
   }
 
@@ -700,10 +766,15 @@ export function createIndependentBacktest(options: {
       const inherited = activeDraft?.execution?.trade_properties?.[name] ?? inspection?.tradeProperties[name];
       return value === undefined || value === inherited ? [] : [[name, value]];
     }));
+    const inherited = { ...inspection?.tradeProperties, ...activeDraft?.execution?.trade_properties };
+    const quantityType = control('quantity-type').value;
+    const commissionType = control('commission-type').value;
     return parsePineTradeProperties({
       ...(initialCapital !== undefined ? { initial_capital: initialCapital } : {}),
-      ...(qty !== undefined ? { default_qty_value: qty, default_qty_type: control('quantity-type').value } : {}),
-      ...(fee !== undefined ? { commission_value: fee, commission_type: control('commission-type').value } : {}),
+      ...(qty !== undefined ? { default_qty_value: qty } : {}),
+      ...(qty !== undefined || quantityType !== (inherited.default_qty_type ?? 'fixed') ? { default_qty_type: quantityType } : {}),
+      ...(fee !== undefined ? { commission_value: fee } : {}),
+      ...(fee !== undefined || commissionType !== (inherited.commission_type ?? 'percent') ? { commission_type: commissionType } : {}),
       ...(slippage !== undefined ? { slippage } : {}),
       ...risk,
     });
@@ -784,7 +855,7 @@ export function createIndependentBacktest(options: {
 
   function closeEditor() {
     find('editor').hidden = true;
-    find('report').hidden = false;
+    find('results').hidden = false;
     find('stale').hidden = !changed || !run;
     updateAvailability();
   }
@@ -802,7 +873,7 @@ export function createIndependentBacktest(options: {
     editor.load(loadedSource);
     field('draft-name').value = selected ? `${selected.name}${editorDraft ? '' : t('（副本）')}`.slice(0, 80) : t('我的策略');
     find('editor').hidden = false;
-    find('report').hidden = true;
+    find('results').hidden = true;
     find('stale').hidden = true;
     editorStatus.textContent = editorDraft ? `${t('草稿修订')} · r${editorDraft.revision}` : t('新策略草稿');
     updateAvailability();
@@ -832,14 +903,18 @@ export function createIndependentBacktest(options: {
     await runSelected();
   }
 
-  function reset(next: WorkspaceChartContext) {
+  function reset(next: WorkspaceChartContext, showCapturedReport = true) {
     context = next;
     initialized = true;
-    frozenRun = undefined;
-    source.querySelector<HTMLOptionElement>('[value="archive"]')!.hidden = true;
+    draftToken++;
+    inspectToken++;
+    activeDraft = undefined;
+    picker.replaceChildren();
+    frozenRun = next.preview && reportOrigin(next.preview) ? next.preview : undefined;
+    source.querySelector<HTMLOptionElement>('[value="archive"]')!.hidden = !frozenRun;
     provider.value = next.dataset.stockData?.source ?? 'longbridge';
     sampleRange.value = visibleBacktestRange;
-    setSource('chart');
+    setSource(frozenRun ? 'archive' : 'chart');
     fillPeriods();
     field('symbol').value = next.market?.symbol ?? (next.dataset.stockData ? next.dataset.name : '');
     select('period').value = next.market?.period || backtestDefaults().samplePeriod || '1D';
@@ -849,24 +924,35 @@ export function createIndependentBacktest(options: {
     if (next.sample?.period && Array.from(select('period').options).some(option => option.value === next.sample?.period)) {
       select('period').value = next.sample.period;
     }
-    if (next.market && next.sample?.period && next.sample.period !== next.market.period) setSource('market');
+    if (!frozenRun && next.market && next.sample?.period && next.sample.period !== next.market.period) setSource('market');
     setSourceRange();
     if ((!next.followsRange || source.value !== 'chart') && (next.sample?.from || next.sample?.through)) {
       sampleRange.value = '';
       setRange(next.sample.from, next.sample.through);
     }
     closeEditor();
-    setRun(next.preview);
-    loadStrategyChoices(next.strategy?.id);
+    setRun(showCapturedReport ? next.preview : undefined);
+    const python = frozenRun?.strategy_kind === 'python'
+      ? pythonStrategies.find(item => item.id === frozenRun?.parameters?.template) : undefined;
+    loadStrategyChoices(next.python?.template ?? python?.id ?? next.strategy?.id, next.python);
   }
 
-  function loadStrategyChoices(preferred?: string) {
+  function loadStrategyChoices(preferred?: string, python?: Record<string, string>) {
     selecting = true;
     updateAvailability();
     const request = refreshStrategies(preferred);
     const token = draftListToken;
-    void request.then(() => {
-      if (token === draftListToken) return chooseStrategy();
+    void request.then(async () => {
+      if (token !== draftListToken) return;
+      await chooseStrategy();
+      if (token !== draftListToken || python?.template !== picker.value || !isPython()) return;
+      const fields = { fast: 'fast', slow: 'slow', quantity: 'quantity', capital: 'initial_capital',
+        'quantity-type': 'quantity_type', commission: 'commission_percent',
+        ...Object.fromEntries(pythonRiskKeys.map(name => [name, name])) };
+      for (const [controlName, inputName] of Object.entries(fields)) {
+        if (python[inputName] !== undefined) control(controlName).value = python[inputName];
+      }
+      showTrading(false);
     }).catch(error => {
       if (token !== draftListToken) return;
       selecting = false;
@@ -875,39 +961,63 @@ export function createIndependentBacktest(options: {
     });
   }
 
+  function setSetupCollapsed(collapsed: boolean) {
+    setup.toggleAttribute('data-collapsed', collapsed);
+    button('expand').hidden = !collapsed;
+  }
+
   function close() {
     if (root.hidden) return;
     report.pause();
     root.hidden = true;
+    if (restoreSetupOnClose !== undefined) {
+      setSetupCollapsed(restoreSetupOnClose);
+      restoreSetupOnClose = undefined;
+    }
     options.chart.hidden = false;
     delete document.body.dataset.backtestOpen;
+    if (chartScroll) window.scrollTo({ ...chartScroll, behavior: 'instant' });
     opener?.focus({ preventScroll: true });
   }
 
-  function open(origin?: HTMLElement, fromChart = false) {
+  function open(origin?: HTMLElement, entry: 'workspace' | 'chart' | 'funding' = 'workspace') {
     if (!root.hidden) return;
+    const fromChart = entry !== 'workspace';
     const next = options.capture();
+    chartScroll = { left: window.scrollX, top: window.scrollY };
     opener = origin;
     root.hidden = false;
     options.chart.hidden = true;
     document.body.dataset.backtestOpen = 'true';
-    if (!initialized || (!busy && context.id !== next.id && (fromChart || sampleRange.value === visibleBacktestRange))) reset(next);
+    const changedContext = initialized && context.id !== next.id;
+    const preferred = next.python?.template ?? next.strategy?.id;
+    const changedStrategy = fromChart && preferred && picker.value && picker.value !== preferred;
+    if (!initialized || (!busy && ((changedContext && (fromChart || sampleRange.value === visibleBacktestRange)) || changedStrategy))) reset(next);
     else {
-      if (!busy && context.id === next.id) {
+      if (!busy && !changedContext) {
         context = next;
         if (source.value === 'chart' && sampleRange.value === visibleBacktestRange) applyRange();
+        if (entry === 'chart' && !editing() && next.preview) setRun(next.preview);
       }
       if (!picker.options.length && !busy) loadStrategyChoices(context.strategy?.id);
     }
     if (fromChart && next.csvId && csvPicker.value !== next.csvId) field('csv-filter').value = '';
     void refreshCsv(fromChart ? next.csvId : (!csvPicker.value ? context?.csvId : undefined)).catch(error => showMessage(reason(error), true));
-    button('return').focus();
+    if (entry === 'chart') {
+      closeEditor();
+      restoreSetupOnClose = setup.hasAttribute('data-collapsed');
+      setSetupCollapsed(true);
+    }
+    setSourcePane(entry === 'chart');
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    button('return').focus({ preventScroll: true });
   }
 
+  const maximize = (origin: HTMLElement) => open(origin, 'chart');
+
   function openFunding(origin: HTMLElement) {
-    open(origin, true);
-    delete setup.dataset.collapsed;
-    button('expand').hidden = true;
+    open(origin, 'funding');
+    setSetupCollapsed(false);
     const funding = find<HTMLDetailsElement>('funding');
     funding.open = true;
     funding.querySelector('summary')?.focus({ preventScroll: true });
@@ -974,13 +1084,30 @@ export function createIndependentBacktest(options: {
   field('csv-filter').addEventListener('input', () => showCsvChoices(csvPicker.value));
   picker.addEventListener('change', () => { mode.value = 'script'; closeEditor(); void chooseStrategy(); });
   draftRevision.addEventListener('change', () => { closeEditor(); void chooseStrategy(Number(draftRevision.value)); });
+  function enableTradeOverrides(event: Event) {
+    if (isPython() || mode.value === 'override' || !(event.target instanceof HTMLElement)) return;
+    if (!event.target.matches('input[name]:not([name="tick"]), select[name]')) return;
+    mode.value = 'override';
+    showTrading(false);
+  }
+
+  for (const section of ['trade-controls', 'risk-fields']) {
+    find(section).addEventListener('input', enableTradeOverrides);
+    find(section).addEventListener('change', enableTradeOverrides);
+  }
   mode.addEventListener('change', () => showTrading(true));
   control('commission-type').addEventListener('change', () => showTrading(false));
   control('quantity-type').addEventListener('change', () => showTrading(false));
   button('return').addEventListener('click', close);
-  button('new').addEventListener('click', () => { showMessage(''); reset(options.capture()); setRun(); });
-  button('collapse').addEventListener('click', () => { setup.hidden = false; setup.dataset.collapsed = 'true'; button('expand').hidden = false; button('expand').focus(); });
-  button('expand').addEventListener('click', () => { delete setup.dataset.collapsed; button('expand').hidden = true; source.focus(); });
+  button('source-toggle').addEventListener('click', () => setSourcePane(find('source-pane').hidden, true));
+  button('new').addEventListener('click', () => {
+    showMessage('');
+    reset(context, false);
+    setSetupCollapsed(false);
+    source.focus();
+  });
+  button('collapse').addEventListener('click', () => { setSetupCollapsed(true); button('expand').focus(); });
+  button('expand').addEventListener('click', () => { setSetupCollapsed(false); source.focus(); });
   button('import').addEventListener('click', () => importer.open());
   button('guide').addEventListener('click', () => window.dispatchEvent(new Event('workbench-csv-guide')));
   button('new-strategy').addEventListener('click', () => editStrategy(false));
@@ -999,7 +1126,10 @@ export function createIndependentBacktest(options: {
   });
   button('save-draft').addEventListener('click', () => { void work(saveDraft); });
   button('run-draft').addEventListener('click', () => { void work(saveAndRun); });
-  button('run').addEventListener('click', () => { void work(editing() ? saveAndRun : runSelected); });
+  button('run').addEventListener('click', () => {
+    if (editing()) void work(saveAndRun);
+    else if (isPython() || mode.value === 'override' ? setup.reportValidity() : control('tick').reportValidity()) void work(runSelected);
+  });
   button('history').addEventListener('click', () => {
     if (!historyDialog.open && !document.querySelector('dialog[open]')) { historyDialog.showModal(); historyOffset = 0; void listHistory(); }
   });
@@ -1018,8 +1148,7 @@ export function createIndependentBacktest(options: {
     frozenRun = baseline;
     source.querySelector<HTMLOptionElement>('[value="archive"]')!.hidden = false;
     setSource('archive');
-    delete setup.dataset.collapsed;
-    button('expand').hidden = true;
+    setSetupCollapsed(false);
     markChanged();
     showMessage(t('已从报告派生草稿，回测将使用原冻结快照。'));
     picker.focus();
@@ -1057,7 +1186,8 @@ export function createIndependentBacktest(options: {
     localizeStrategyOptions();
     inputControls.forEach(input => input.localize());
     showTrading(false);
+    setSourcePane(!find('source-pane').hidden);
   });
   updateAvailability();
-  return { open, openFunding, close, openImport, refreshCsv, isOpen: () => !root.hidden };
+  return { open, maximize, openFunding, openImport, refreshCsv, isOpen: () => !root.hidden };
 }

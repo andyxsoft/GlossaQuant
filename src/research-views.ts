@@ -218,7 +218,8 @@ export function createResearchViews(
     <label class="research-chart-source" hidden>回测图表<select id="backtest-chart-select"></select></label>`);
   root.innerHTML = `<details class="research-config" id="research-sample"><summary>样本设置</summary>
     <div class="research-config-fields backtest-form">
-    <label>周期<select id="research-period"><option value="" data-i18n-ignore>随所选图表</option></select></label>
+    <label id="research-period-field">周期<select id="research-period"><option value="" data-i18n-ignore>随所选图表</option></select></label>
+    <p id="research-fixed-period" class="meta" data-i18n-ignore hidden></p>
     <label>回测区间<select id="research-range" data-i18n-ignore></select></label>
     <label>起始日期<input type="date" id="research-from" /></label>
     <label>结束日期<input type="date" id="research-through" /></label>
@@ -510,7 +511,12 @@ export function createResearchViews(
     archiveCoverage.hidden = !savedCoverage;
     frozenCoverage.showSaved(savedCoverage);
     const configuring = !locked && !task;
-    period.disabled = !market || dataset.priceBasis === 'forward' || !configuring;
+    const fixed = !market || dataset.priceBasis === 'forward';
+    byId('research-period-field').hidden = fixed;
+    const fixedPeriod = byId('research-fixed-period');
+    fixedPeriod.hidden = !fixed;
+    fixedPeriod.textContent = fixed ? [t('周期'), t(dataset.cadenceLabel ?? dataset.pineTimeframe ?? '随所选图表')].join(' · ') : '';
+    period.disabled = !configuring;
     from.disabled = through.disabled = range.disabled = current.disabled = !configuring;
     byId('research-tick-label').hidden = tab === 'python' || !pine;
     tick.disabled = !configuring;
@@ -527,9 +533,9 @@ export function createResearchViews(
       hasBars ? `${sampleDate(first)} → ${sampleDate(last)} UTC` : t('当前图表暂无已收盘 K 线。'),
       dataset.priceBasis === 'forward' ? t('长桥前复权') : undefined].filter(Boolean).join(' · ');
     verifyButton.disabled = !desktop || Boolean(task) || archivedPython || (!run && (locked || !pine));
-    pythonForm.hidden = Boolean(run) && archivedPython;
-    for (const control of pythonForm.querySelectorAll('input, select, button')) {
-      (control as HTMLInputElement).disabled = !desktop || Boolean(task) || locked || Boolean(run) || dataset.candles.length < 2;
+    pythonForm.hidden = Boolean(run);
+    for (const control of pythonForm.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button')) {
+      control.disabled = !desktop || Boolean(task) || locked || (control instanceof HTMLButtonElement && dataset.candles.length < 2);
     }
     const loadedVerdict = verification?.id === run?.id ? verification?.verdict : undefined;
     const verdict = loadedVerdict && (loadedVerdict.run_id === undefined || loadedVerdict.run_id === run?.id)
@@ -775,7 +781,11 @@ export function createResearchViews(
   select(tab);
   return { refresh, refreshSample: refreshCoverage, makeSample, makePineRequest, workspaceConfiguration(owner = context()) {
     setSampleScope(owner);
+    const python = tab === 'python' && !owner.run ? Object.fromEntries(
+      Array.from(pythonForm.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[name], select[name]'),
+        ({ name, value }) => [name, value]),
+    ) : undefined;
     return { sample: sample(owner), followsRange: range.value === visibleBacktestRange,
-      tickSize: tick.value ? tick.valueAsNumber : undefined };
+      tickSize: tick.value ? tick.valueAsNumber : undefined, python };
   } };
 }

@@ -143,27 +143,49 @@ export type PineWorkerRequest = { kind: 'run'; request: PineRequest } | { kind: 
 export const maxScriptSize = 160_000;
 
 export function runPine(dataset: Dataset, source: string, inputs?: Record<string, PineInputValue>, signal?: AbortSignal,
-  options?: Pick<PineRequest, 'confirmedBars'>): Promise<PineResult> {
-  return requestPineWorker({ kind: 'run', request: { dataset, source, inputs, confirmedBars: options?.confirmedBars } }, signal);
+  options?: Pick<PineRequest, 'confirmedBars'> & { reuseWorker?: boolean }): Promise<PineResult> {
+  return requestPineWorker({ kind: 'run', request: { dataset, source, inputs, confirmedBars: options?.confirmedBars } }, signal, options?.reuseWorker);
 }
 
 export function inspectPineStrategy(source: string, signal?: AbortSignal): Promise<PineStrategyInspection> {
   return requestPineWorker({ kind: 'inspect', source }, signal);
 }
 
-function requestPineWorker<Result>(request: PineWorkerRequest, signal?: AbortSignal): Promise<Result> {
+let idleChartWorker: { worker: Worker; timer: number } | undefined;
+
+function takeChartWorker() {
+  const idle = idleChartWorker;
+  if (!idle) return;
+  idleChartWorker = undefined;
+  window.clearTimeout(idle.timer);
+  return idle.worker;
+}
+
+function keepChartWorker(worker: Worker) {
+  takeChartWorker()?.terminate();
+  const timer = window.setTimeout(() => {
+    idleChartWorker = undefined;
+    worker.terminate();
+  }, 30_000);
+  idleChartWorker = { worker, timer };
+}
+
+function requestPineWorker<Result>(request: PineWorkerRequest, signal?: AbortSignal, reusable = false): Promise<Result> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
-    const worker = new Worker(new URL('./pine.worker.ts', import.meta.url), { type: 'module' });
+    const worker = (reusable ? takeChartWorker() : undefined)
+      ?? new Worker(new URL('./pine.worker.ts', import.meta.url), { type: 'module' });
     const timer = window.setTimeout(() => {
       finish();
       reject(new Error('脚本运行超时，请缩短数据范围或简化脚本'));
     }, 8_000);
 
-    function finish() {
+    function finish(reuse = false) {
       window.clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
-      worker.terminate();
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
+      if (reusable && reuse) keepChartWorker(worker);
+      else worker.terminate();
     }
 
     function abort() {
@@ -174,9 +196,13 @@ function requestPineWorker<Result>(request: PineWorkerRequest, signal?: AbortSig
     signal?.addEventListener('abort', abort, { once: true });
 
     worker.onmessage = ({ data }: MessageEvent<{ result: Result } | { error: string }>) => {
-      finish();
-      if ('error' in data) reject(new Error(data.error));
-      else resolve(data.result);
+      if ('error' in data) {
+        finish();
+        reject(new Error(data.error));
+      } else {
+        finish(true);
+        resolve(data.result);
+      }
     };
     worker.onerror = () => {
       finish();
@@ -186,6 +212,10 @@ function requestPineWorker<Result>(request: PineWorkerRequest, signal?: AbortSig
       finish();
       reject(new Error('本地 Pine 运行器无法返回结果'));
     };
-    worker.postMessage(request);
+    try { worker.postMessage(request); }
+    catch (error) {
+      finish();
+      reject(error);
+    }
   });
 }

@@ -27,7 +27,7 @@ export interface MarketSourceSnapshot {
   current?: Candle;
 }
 
-interface MarketSnapshot {
+export interface MarketSnapshot {
   candles: Candle[];
   current?: Candle;
   cached: number;
@@ -174,10 +174,18 @@ function sourceLimit(selection: MarketSelection, count: number, ceiling: number)
 }
 
 const snapshotRequests = new Map<string, Promise<MarketSnapshot>>();
+let selectionRevision = 0;
+
+function nextSelectionRevision() {
+  selectionRevision = Math.max(selectionRevision + 1, Math.floor((performance.timeOrigin + performance.now()) * 1000));
+  return selectionRevision;
+}
 
 function requestMarketSnapshot(command: string, selection: MarketSelection, limit: number) {
   const args = { ...selection, limit };
-  if (command === 'sync_market') return native!.core.invoke<MarketSnapshot>(command, args);
+  if (command === 'sync_market') {
+    return native!.core.invoke<MarketSnapshot>(command, { ...args, selectionRevision: nextSelectionRevision() });
+  }
   const key = [marketDataSourceState().source, command, selection.symbol, selection.period, selection.tradeSessions ?? 'intraday', limit].join(':');
   const pending = snapshotRequests.get(key);
   if (pending) return pending;
@@ -314,7 +322,7 @@ export function listenMarketCache(onError: (message: string) => void) {
 }
 
 export function stopMarket() {
-  return native!.core.invoke<void>('stop_market', {});
+  return native!.core.invoke<void>('stop_market', { selectionRevision: nextSelectionRevision() });
 }
 
 export function marketError(error: unknown): string {

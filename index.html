@@ -25,7 +25,7 @@
         <button id="open-alerts" class="button" type="button" aria-haspopup="dialog" hidden>价格提醒</button>
         <button id="open-watchlist-alerts" class="button" type="button" aria-haspopup="dialog" hidden>自选提醒</button>
         <button id="open-script-alerts" class="button" type="button" aria-haspopup="dialog" hidden>脚本提醒</button>
-        <button id="open-backtest-workspace" class="button" type="button" aria-controls="independent-backtest" hidden>回测</button>
+        <button id="open-backtest-workspace" class="button" type="button" aria-controls="independent-backtest" hidden>回测工作区</button>
         <button id="open-research-runs" class="button" type="button" hidden>历史回测</button>
         <button id="open-research-drafts" class="button" type="button" aria-haspopup="dialog" aria-controls="research-drafts-dialog" hidden>策略草稿</button>
         <button id="toggle-watchlist" class="button" aria-controls="watchlist-panel" aria-expanded="true" type="button">自选</button>
@@ -255,7 +255,10 @@
         <section id="backtest-panel" class="dock-content" aria-label="策略报告" hidden>
           <div class="backtest-panel-layout">
             <div class="research-toolbar" id="research-toolbar">
-              <button id="maximize-backtest-workspace" class="button subtle" type="button" aria-controls="independent-backtest" hidden>配置资金与仓位</button>
+              <div class="research-workspace-actions">
+                <button id="open-backtest-funding" class="button subtle" type="button" aria-controls="independent-backtest" hidden>配置资金与仓位</button>
+                <button id="maximize-backtest-workspace" class="button" type="button" aria-controls="independent-backtest" hidden>最大化回测</button>
+              </div>
             </div>
             <div class="backtest-panel-body">
               <div id="research-controls"></div>

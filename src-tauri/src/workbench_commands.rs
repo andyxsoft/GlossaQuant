@@ -56,7 +56,7 @@ macro_rules! commands {
             async market::screener => screen_market_stocks(app, state, "request");
             sync market::screener => cancel_market_screen_request("requestId");
             async market::pine_screener => read_pine_screener_sample(app, state, "symbol", "period", "refresh");
-            async market => sync_market(app, state, "symbol", "period", "limit", "tradeSessions", view);
+            async market => sync_market(app, state, "symbol", "period", "limit", "tradeSessions", "selectionRevision", view);
             async market => sync_comparison_market(app, state, "symbol", "period", "limit", "tradeSessions");
             async market::secondary => set_secondary_chart_subscriptions(app, state, "selections", view);
             async market::historical => load_market_history_before(app, state, "symbol", "period", "anchor", "limit", "tradeSessions");
@@ -66,7 +66,7 @@ macro_rules! commands {
             async market => authorize_market(app, state, "clientId", "reuseSaved");
             async market_region => get_market_region(app, state);
             async market_region => set_market_region(app, state, "region");
-            async market => stop_market(state, view);
+            async market => stop_market(state, "selectionRevision", view);
             async stock_data => read_stock_daily_history(app, "request");
             async external_csv => get_external_csv_settings(app);
             async external_csv => set_external_csv_settings(app, "settings");

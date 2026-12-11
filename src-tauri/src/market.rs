@@ -947,6 +947,8 @@ pub async fn sync_comparison_market(
     comparison_snapshot(cache.read(&key, limit)?, &original, synchronization)
 }
 
+const CHART_SELECTION_CHANGED: &str = "主图标的或周期已切换。";
+
 #[tauri::command]
 pub async fn sync_market(
     app: AppHandle,
@@ -955,6 +957,7 @@ pub async fn sync_market(
     period: String,
     limit: usize,
     trade_sessions: Option<ChartTradeSessions>,
+    selection_revision: Option<u64>,
     view: Option<String>,
 ) -> Result<MarketSnapshot, String> {
     let key = MarketKey::parse_chart(&symbol, &period, trade_sessions.unwrap_or_default())?;
@@ -963,30 +966,41 @@ pub async fn sync_market(
     let mut cache = Cache::open(&path)?;
     let original = cache.read(&key, limit)?;
     let cached = original.len();
-    let history = {
+    let (history, mut cancelled) = {
         let mut requests = state.chart_requests.lock().await;
-        requests.set_primary(view.as_deref(), Some(key.clone()));
+        let cancelled = requests
+            .begin_primary(view.as_deref(), Some(key.clone()), selection_revision)
+            .ok_or(CHART_SELECTION_CHANGED)?;
         match market_session(&app, &state).await {
-            Ok(guard) => {
-                let session = guard.as_ref().expect("market session initialized");
-                let scope = requests.sources(&session.candle_feeds);
-                secondary::prune_feeds(session, &scope).await;
-                session.chart_history.clone()
-            }
+            Ok(guard) => (
+                guard
+                    .as_ref()
+                    .expect("market session initialized")
+                    .chart_history
+                    .clone(),
+                cancelled,
+            ),
             Err(error) if cached > 0 => {
                 return Ok(snapshot(original, cached, 0, false, None, Some(error)));
             }
             Err(error) => return Err(error),
         }
     };
-    let (fetched, current, mut warning) =
-        match fill_missing(&history, &mut cache, &key, limit).await {
-            Ok(result) => result,
-            Err(error) if !cache.read(&key, limit)?.is_empty() => (0, None, Some(error)),
-            Err(error) => return Err(error),
-        };
+    let filled = tokio::select! {
+        biased;
+        _ = &mut cancelled => return Err(CHART_SELECTION_CHANGED.into()),
+        result = fill_missing(&history, &mut cache, &key, limit) => result,
+    };
+    let (fetched, current, mut warning) = match filled {
+        Ok(result) => result,
+        Err(error) if !cache.read(&key, limit)?.is_empty() => (0, None, Some(error)),
+        Err(error) => return Err(error),
+    };
     let requested = {
         let requests = state.chart_requests.lock().await;
+        if cancelled.try_recv() != Err(tokio::sync::oneshot::error::TryRecvError::Empty) {
+            return Err(CHART_SELECTION_CHANGED.into());
+        }
         let session = state.session().await;
         if let Some(session) = session.as_ref() {
             secondary::apply_scope(session, &requests)
@@ -1023,11 +1037,16 @@ pub async fn sync_market(
 #[tauri::command]
 pub async fn stop_market(
     state: State<'_, MarketState>,
+    selection_revision: Option<u64>,
     view: Option<String>,
 ) -> Result<(), String> {
     let mut requests = state.chart_requests.lock().await;
-    requests.set_primary(view.as_deref(), None);
-    secondary::reconcile_existing(&state, &requests).await;
+    if requests
+        .begin_primary(view.as_deref(), None, selection_revision)
+        .is_some()
+    {
+        secondary::reconcile_existing(&state, &requests).await;
+    }
     Ok(())
 }
 

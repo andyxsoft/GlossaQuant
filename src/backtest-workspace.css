@@ -1,6 +1,5 @@
 body[data-backtest-open='true'] .topbar #market-form,
-body[data-backtest-open='true'] .top-actions > :not(#open-backtest-workspace) { display: none; }
-body[data-backtest-open='true'] #open-backtest-workspace { color: var(--accent); background: var(--accent-soft); }
+body[data-backtest-open='true'] .topbar .top-actions { display: none; }
 .backtest-form {
   --backtest-control-height: max(35px, calc(var(--control-font-size) * var(--control-line-height) + 2 * var(--control-padding-block) + 4px));
 }
@@ -48,6 +47,7 @@ body[data-backtest-open='true'] #open-backtest-workspace { color: var(--accent);
 .independent-backtest-fields:empty { display: none; }
 .independent-backtest details { padding-top: 8px; border-top: 1px solid var(--edge); }
 .independent-backtest details > :not(summary) { margin-top: 8px; }
+.independent-backtest-funding-fields { display: grid; gap: 8px; }
 .independent-backtest summary { cursor: pointer; font-weight: 600; }
 .independent-backtest [data-error='true'] { color: var(--danger); }
 .independent-backtest-editor { display: grid; gap: 9px; }
@@ -82,3 +82,43 @@ body[data-backtest-open='true'] #open-backtest-workspace { color: var(--accent);
 
 .saved-history-picker:not([hidden]) { display: grid; gap: 7px; }
 .saved-history-picker p { margin: 0; }
+
+.independent-backtest-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+.independent-backtest-results > * { min-width: 0; }
+.independent-backtest .independent-backtest-source {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.independent-backtest-source header { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.independent-backtest-source pre {
+  margin: 0;
+  padding: 10px;
+  max-block-size: clamp(160px, 28dvh, 300px);
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 12px/1.5 var(--font-mono, ui-monospace, monospace);
+  background: var(--surface-raised);
+  border-radius: 5px;
+}
+.independent-backtest-source:focus-within { border-color: var(--accent-border); }
+@media (min-width: 1280px) {
+  .independent-backtest-results:has(.independent-backtest-source:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 27%);
+  }
+  .independent-backtest-source pre { max-block-size: clamp(310px, 62dvh, 800px); }
+}
+@media (max-width: 1279px) {
+  .independent-backtest-source { grid-row: 1; }
+}

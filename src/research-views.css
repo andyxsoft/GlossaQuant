@@ -13,7 +13,7 @@
 .research-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-bottom: 1px solid var(--edge); }
 .research-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
 .research-toolbar .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-#maximize-backtest-workspace { margin-inline-start: auto; }
+.research-workspace-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 .research-chart-source { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px; }
 .research-chart-source select { min-width: 0; max-width: min(100%, 188px); }
 .research-tabs [aria-selected='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); font-weight: 650; }

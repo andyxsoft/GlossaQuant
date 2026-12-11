@@ -9,7 +9,7 @@ import {
   authorizeMarket, cachedMarket, demoPeriodGroups, desktop, isCustomMarketPeriod, lastMarketSelection, listenMarket, listenMarketCache, listenMarketReconnect, marketError,
   marketPeriodGroups, marketPeriodLabel, marketPeriodSeconds, marketPeriodTimeframe, marketSelection, normalizeMarketPeriod,
   rememberMarket, sameMarketSelection, sourceMarketSelection, stopMarket, supportsFullMarketSession, syncMarket,
-  type MarketPeriod, type MarketSelection, type MarketUpdate,
+  type MarketPeriod, type MarketSelection, type MarketSnapshot, type MarketUpdate,
 } from './market-feed';
 import { createPeriodCatalog, createPeriodSelector } from './period-selector';
 import { workbenchPreferences } from './workbench-preferences';
@@ -28,12 +28,12 @@ function lastRegularSessionPreference(): boolean {
 
 export function createLiveWorkspace(
   readDataset: () => Dataset,
-  showDataset: (dataset: Dataset, fit?: boolean) => Promise<void>,
+  showDataset: (dataset: Dataset, fit: boolean, signal: AbortSignal) => Promise<void>,
   applyUpdate: (update: MarketUpdate) => void,
-  work: (work: () => Promise<void>) => Promise<void>,
+  applyFrame: (signal: AbortSignal, work: () => Promise<void>) => Promise<void>,
   canLoad: () => boolean,
   onSelection: (selection?: MarketSelection, preserveIntervalPosition?: boolean, provider?: MarketDataSource) => boolean,
-  onSync: (selectionChanged: boolean) => void | Promise<void>,
+  onSync: (selectionChanged: boolean, signal: AbortSignal) => void | Promise<void>,
   onIntent: () => void,
   onDemoPeriod: (period: MarketPeriod) => void,
 ) {
@@ -77,6 +77,39 @@ export function createLiveWorkspace(
   try { setupSeen = workspaceStorage.getItem(marketSetupKey) === 'true'; }
   catch { /* Track the welcome prompt for the current session. */ }
   const updates = new Map<number, MarketUpdate>();
+  let chartLoad: AbortController | undefined;
+  let prewarmTimer: number | undefined;
+  const hotSnapshots = new Map<string, { snapshot: MarketSnapshot; expires: number }>();
+  const snapshotKey = (selection: MarketSelection, provider: MarketDataSource) =>
+    [provider, selection.symbol, selection.period, selection.tradeSessions ?? 'intraday'].join(':');
+  const snapshotLifetime = 20_000;
+
+  function rememberSnapshot(key: string, snapshot: MarketSnapshot) {
+    if (!snapshot.candles.length) return;
+    hotSnapshots.delete(key);
+    hotSnapshots.set(key, { snapshot, expires: performance.now() + snapshotLifetime });
+    if (hotSnapshots.size > 6) hotSnapshots.delete(hotSnapshots.keys().next().value!);
+  }
+
+  function hotSnapshot(key: string) {
+    const entry = hotSnapshots.get(key);
+    if (!entry) return;
+    if (entry.expires >= performance.now()) return entry.snapshot;
+    hotSnapshots.delete(key);
+  }
+
+  function prewarm(selection: MarketSelection, provider: MarketDataSource) {
+    window.clearTimeout(prewarmTimer);
+    prewarmTimer = window.setTimeout(() => {
+      if (document.hidden || active !== selection || pending || synchronizing || !canLoad()) return;
+      const adjacent = selectionForPeriod(selection.symbol, selection.period === '1D' ? '5m' : '1D');
+      const key = snapshotKey(adjacent, provider);
+      if (hotSnapshot(key)) return;
+      void cachedMarket(adjacent, true).then(snapshot => {
+        if (active === selection && !pending && !synchronizing) rememberSnapshot(key, snapshot);
+      }, () => { /* The chart will retry when this period is opened. */ });
+    }, 750);
+  }
   const periodCatalog = createPeriodCatalog(marketPeriodGroups, normalizeMarketPeriod);
   const demoPeriod = () => !pending && !active && readDataset().demo;
   const periods = createPeriodSelector(find('market-period'), {
@@ -140,12 +173,21 @@ export function createLiveWorkspace(
     if (synchronizing) {
       const prior = updates.get(update.candle.time);
       if (!prior?.confirmed || update.confirmed) updates.set(update.candle.time, update);
-    } else if (aggregation) {
+      return;
+    }
+    if (update.confirmed) hotSnapshots.delete(snapshotKey(active, marketDataSourceState().source));
+    if (aggregation) {
       for (const bar of aggregation.ingest(update.candle, update.confirmed)) applyUpdate({ ...active, ...bar, sequence: update.sequence });
     } else applyUpdate(update);
   }
 
-  async function load(selection: MarketSelection, preserveIntervalPosition = false, provider: MarketDataSource = 'longbridge') {
+  async function load(selection: MarketSelection, preserveIntervalPosition: boolean, provider: MarketDataSource, restoring = false) {
+    const controller = new AbortController();
+    chartLoad?.abort();
+    chartLoad = restoring ? undefined : controller;
+    const { signal } = controller;
+    const isCurrent = () => active === selection && !signal.aborted;
+    const apply = (frame: () => Promise<void>, frameSignal = signal) => restoring ? frame() : applyFrame(frameSignal, frame);
     const switching = !sameMarketSelection(selection, active);
     if (switching) lastSync = undefined;
     active = requested = selection;
@@ -167,41 +209,55 @@ export function createLiveWorkspace(
     const marketTradeSessions = selection.tradeSessions;
     let current: Candle | undefined;
 
-    async function publish(candles: Candle[], force = false) {
-      if (active !== selection) return;
-      const current = readDataset();
-      const matching = current.name === selection.symbol && current.interval === interval
-        && current.marketTradeSessions === marketTradeSessions;
-      if (matching) candles = retainEarlierHistory(current.candles, candles);
-      if (force || !matching || !sameCandles(current.candles, candles)) {
-        await showDataset({ name: selection.symbol, candles, interval, hasVolume: true, pineTimeframe, cadenceLabel, marketTradeSessions },
-          force || !matching || !current.candles.length);
-      }
+    function publish(candles: Candle[], force = false, frameSignal = signal, recalculate = false) {
+      return apply(async () => {
+        if (!isCurrent() || frameSignal.aborted) return;
+        const current = readDataset();
+        const matching = current.name === selection.symbol && current.interval === interval && current.pineTimeframe === pineTimeframe
+          && current.marketTradeSessions === marketTradeSessions && !current.demo && !current.source && !current.stockData && !current.priceBasis;
+        if (matching) candles = retainEarlierHistory(current.candles, candles);
+        if (force || recalculate || !matching || !sameCandles(current.candles, candles)) {
+          await showDataset({ name: selection.symbol, candles, interval, hasVolume: true, pineTimeframe, cadenceLabel, marketTradeSessions },
+            force || !matching || !current.candles.length, frameSignal);
+        }
+      }, frameSignal);
     }
 
+    const cachedFrame = new AbortController();
     try {
-      if (switching) await publish([], resetDisplay);
-      else if (resetDisplay) await publish(readDataset().candles, true);
-      if (active !== selection) return;
-      const saved = await cachedMarket(selection, Boolean(aggregate)).catch(() => undefined);
-      if (active !== selection) return;
+      const key = snapshotKey(selection, provider);
+      const memory = hotSnapshot(key);
+      const localRead = memory ? undefined : cachedMarket(selection, Boolean(aggregate)).catch(() => undefined);
+      if (!memory && switching) await publish([], resetDisplay);
+      else if (!memory && resetDisplay) await publish(readDataset().candles, true);
+      if (!isCurrent()) return;
+      const saved = memory ?? await localRead;
+      if (!isCurrent()) return;
+      if (saved && !memory) rememberSnapshot(key, saved);
       if (saved?.source) aggregate?.seed(saved.source.candles, saved.source.current, saved.candles);
       const localCount = saved?.candles.length ?? 0;
       designate(localCount ? () => [
         t('本地 {count} 根', { count: localCount.toLocaleString(getLocale()) }), t('正在同步'),
       ].join(' · ') : '正在获取长桥行情');
-      const [sync, rendered] = await Promise.allSettled([
-        syncMarket(selection),
-        saved?.candles.length ? publish(saved.candles) : Promise.resolve(),
-      ]);
-      if (active !== selection) return;
-      if (sync.status === 'rejected') throw sync.reason;
-      if (rendered.status === 'rejected') throw rendered.reason;
-      const result = sync.value;
+
+      const localSignal = AbortSignal.any([signal, cachedFrame.signal]);
+      let localFinished = false;
+      const renderLocal = (saved?.candles.length ? publish(saved.candles, resetDisplay && Boolean(memory), localSignal) : Promise.resolve())
+        .finally(() => { localFinished = true; });
+      const sync = syncMarket(selection).then(result => {
+        if (isCurrent() && !localFinished && saved && !sameCandles(saved.candles, result.candles)) cachedFrame.abort();
+        return result;
+      });
+      const [remote, rendered] = await Promise.allSettled([sync, renderLocal]);
+      if (!isCurrent()) return;
+      if (remote.status === 'rejected') throw remote.reason;
+      if (rendered.status === 'rejected' && !localSignal.aborted) throw rendered.reason;
+      const result = remote.value;
       if (result.source) aggregate?.seed(result.source.candles, result.source.current, result.candles);
       current = result.current;
-      await publish(result.candles);
-      if (active !== selection) return;
+      rememberSnapshot(key, result);
+      await publish(result.candles, false, signal, cachedFrame.signal.aborted);
+      if (!isCurrent()) return;
       const { cached, fetched, warning } = result;
       subscribed = result.subscribed;
       if (!warning) lastSync = Date.now();
@@ -213,18 +269,21 @@ export function createLiveWorkspace(
         .filter(Boolean).join(' · '), subscribed ? 'streaming' : warning ? 'stale' : '');
       showConnectionStatus(warning, subscribed || !warning);
     } catch (failure) {
-      if (active === selection) {
+      if (isCurrent()) {
         designate(readDataset().candles.length ? '本地缓存 · 等待连接' : '长桥行情未连接', 'stale');
         showConnectionStatus(marketError(failure));
       }
     } finally {
-      if (active === selection) {
+      await apply(async () => {
+        if (!isCurrent()) return;
         synchronizing = false;
         if (current) applyUpdate({ ...selection, candle: current, confirmed: false });
         for (const update of [...updates.values()].sort((first, second) => first.candle.time - second.candle.time)) receive(update);
         updates.clear();
-        await onSync(switching);
-      }
+        await onSync(switching, signal);
+      });
+      if (isCurrent()) prewarm(selection, provider);
+      if (chartLoad === controller) chartLoad = undefined;
     }
   }
 
@@ -233,12 +292,15 @@ export function createLiveWorkspace(
     const next = pending;
     const provider = pendingSource;
     pending = undefined;
-    void work(() => load(next, true, provider));
+    void load(next, true, provider).catch(failure => {
+      if (active === next && !pending) error(marketError(failure));
+    });
   }
 
   function openSelection(selection: MarketSelection, provider = marketDataSourceState().source) {
     try { requireMarketData('sync_market', provider); }
     catch (failure) { error(marketError(failure)); return; }
+    chartLoad?.abort();
     pending = selection;
     pendingSource = provider;
     refreshPeriodSelector();
@@ -387,7 +449,7 @@ export function createLiveWorkspace(
         try { workspaceStorage.setItem(regularSessionKey, String(regularOnly)); }
         catch { /* The restored session applies to the current chart. */ }
       }
-      await load(selection);
+      await load(selection, false, 'longbridge', true);
     },
     diagnostics() {
       return { selection: active, lastSync, subscribed, synchronizing };
@@ -412,6 +474,8 @@ export function createLiveWorkspace(
     },
     pause() {
       const wasLive = active !== undefined;
+      chartLoad?.abort();
+      window.clearTimeout(prewarmTimer);
       pending = undefined;
       active = undefined;
       lastSync = undefined;
