@@ -61,3 +61,11 @@ Independent backtests offer relative date ranges alongside custom dates. Pine ru
 The Python templates use a long-only cash account. They accept fixed share counts, cash targets, and equity percentages. Cash and equity targets convert to shares at the signal close, with fills and cash checks at the next open. The templates also support closing-price stops, profit targets, and account drawdown halts. Reports replay the archived risk events at the trigger bar. [ML4T runner](../research/ml4t-runner.py)
 
 The watchlists, chart layouts and Pine screener support day-to-day monitoring. Bar replay supports simulated orders. A saved Longbridge draft can enter forward observation once the user confirms it in the workbench. [Chart entry point](../src/main.ts) · [Script alerts and observation](../src-tauri/src/script_alerts.rs)
+
+## 软件版本与升级
+
+工作台用 SemVer 管理软件版本。使用 `npm run version:set -- X.Y.Z` 同步 npm、Cargo 和 Tauri 的版本字段。构建时检查各字段是否一致。发布前在公开快照运行 `npm run version:check -- vX.Y.Z`，核对标签和版本记录。
+
+已安装工作台启动时检查 GitHub 标签。连续运行时，本机服务每 24 小时查询一次。同一工作区的各个浏览器窗口和原生窗口共用检查结果。发现新版后，顶部显示对应的升级入口，当前版本也可在「设置 → 常规 → 版本与更新」里查看。
+
+点击「立即升级」后，程序下载该标签对应的固定提交，并在后台复用当前操作系统的源码安装器。准备完毕后，工作台会退出，安装器完成替换后重开原使用方式。升级使用原安装位置和本机工作区目录。升级失败时，可在同一设置位置查看本机日志并重试。

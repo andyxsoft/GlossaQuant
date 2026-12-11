@@ -2,13 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { cp, copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { awaitWorkbenchUpdate } from './await-workbench-update.mjs';
 
 const windows = process.platform === 'win32';
 if (!windows && process.platform !== 'linux') throw new Error('Mac 请用 sh scripts/setup.sh 安装桌面 App。');
 const localData = windows ? process.env.LOCALAPPDATA : join(homedir(), '.local', 'opt');
 const settingsRoot = windows ? process.env.APPDATA : (process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'));
 if (!localData || !settingsRoot) throw new Error('无法定位当前用户的应用和数据目录。');
-const { identifier: appId, productName } = JSON.parse(await readFile(
+const { identifier: appId, productName, version } = JSON.parse(await readFile(
   new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
 const target = resolve('src-tauri/target');
 const destination = process.env.WORKBENCH_INSTALL_DIR || await defaultInstallDirectory();
@@ -80,6 +81,7 @@ async function installProgram() {
     await cp('docs/indicators', join(docs, 'indicators'), { recursive: true });
     await copyFile('src-tauri/icons/icon.png', join(stage, 'icon.png'));
     await writeFile(join(stage, 'workbench-id'), `${appId}\n`);
+    await writeFile(join(stage, 'workbench-version'), `${version}\n`);
 
     const current = await lstat(installDir).catch(error => {
       if (error.code === 'ENOENT') return undefined;
@@ -89,8 +91,13 @@ async function installProgram() {
     if (current) {
       const id = current.isDirectory() && await readInstallMarker(installDir);
       if (id !== appId) throw new Error(`安装路径已由其他文件使用 ${installDir}`);
-      await rename(installDir, previous);
     }
+    const expected = process.env.WORKBENCH_UPDATE_FROM_VERSION;
+    if (expected && (await readFile(join(installDir, 'workbench-version'), 'utf8')).trim() !== expected) {
+      throw new Error('已安装版本发生变化，请重新检查升级。');
+    }
+    await awaitWorkbenchUpdate();
+    if (current) await rename(installDir, previous);
     try {
       await rename(stage, installDir);
     } catch (error) {

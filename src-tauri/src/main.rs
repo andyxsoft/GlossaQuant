@@ -12,6 +12,7 @@ mod browser_service;
 mod chart_export;
 mod workbench_storage;
 mod workbench_commands;
+mod software_update;
 mod workspace_preferences;
 mod external_csv;
 mod market;
@@ -452,6 +453,16 @@ fn main() {
         Some("--agent-setup") => research::launch_agent_setup(args),
         #[cfg(windows)]
         Some("--research-isolate") => research_isolation_windows::launch(args.next().as_deref()),
+        Some("--apply-software-update") => {
+            let result = args.next().map(std::path::PathBuf::from)
+                .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput).into())
+                .and_then(|stage| software_update::run_worker(&stage));
+            if let Err(error) = result {
+                eprintln!("GlossaQuant: {error}");
+                std::process::exit(1);
+            }
+            return;
+        }
         Some("--browser") => Startup::Browser,
         Some("--browser-service") => Startup::Service,
         Some("--stop-browser") => Startup::Stop,
@@ -468,14 +479,19 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(market::MarketState::new(market_region))
         .manage(agent_control::AgentControl::default())
+        .manage(software_update::SoftwareUpdate::default())
         .invoke_handler(workbench_commands::commands!(desktop_commands))
         .setup(move |app| {
             match browser_service::start_or_connect(app.handle(), startup) {
                 Ok(false) => { app.manage(ExitAfterStartup(0)); }
-                Ok(true) if startup == Startup::Desktop => show_workbench_window(app.handle())?,
                 Ok(true) => {
-                    #[cfg(target_os = "macos")]
-                    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                    software_update::start(app.handle());
+                    if startup == Startup::Desktop {
+                        show_workbench_window(app.handle())?;
+                    } else {
+                        #[cfg(target_os = "macos")]
+                        app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                    }
                 }
                 Err(error) => {
                     eprintln!("无法启动本机工作台：{error}");

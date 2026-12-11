@@ -83,6 +83,9 @@ macro_rules! commands {
             async script_library => fetch_tradingview_script("publicationId");
             async chart_export => save_chart_export(app, "name", "bytes");
             async chart_export => save_watchlist_export(app, "text");
+            async software_update => software_update_status(app);
+            async software_update => install_software_update(app, "tag", view);
+            async software_update => open_software_update_log(app);
             async workbench_storage => read_workbench_storage(app);
             async workbench_storage => open_workbench_data(app);
             async workbench_storage => save_workbench_preferences_backup(app, "contents");

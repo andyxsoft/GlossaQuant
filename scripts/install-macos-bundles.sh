@@ -147,6 +147,12 @@ app_name_literal=$(node -p 'JSON.stringify(process.argv[1])' -- "$app_name")
   codesign --force --sign - "$stage/$browser_name" &&
   codesign --verify --deep --strict "$stage/$browser_name" || fail '网页启动器签名校验失败。'
 
+if [ -n "${WORKBENCH_UPDATE_FROM_VERSION:-}" ]; then
+  installed_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$destination/Contents/Info.plist")
+  [ "$installed_version" = "$WORKBENCH_UPDATE_FROM_VERSION" ] || fail '已安装版本发生变化，请重新检查升级。'
+fi
+node "$(dirname "$0")/await-workbench-update.mjs" || fail '工作台未能退出，已有安装已保留。'
+
 if [ "$stage" != "$menu_stage" ]; then
   ln -s "$destination" "$menu_stage/new-app"
   ln -s "$browser_destination" "$menu_stage/new-browser"

@@ -7,6 +7,7 @@ import { getLocalePreference, onLocaleChange, setLocale, t } from './i18n';
 import { desktop, desktopBridge, marketSelection } from './market-feed';
 import { marketPeriodLabel, marketPeriods, type NativeMarketPeriod } from './market-periods';
 import { createMarketRegionSettings, createSettingsDiagnostics, createSettingsNotifications, createSettingsStorage, type SettingsMarketState } from './settings-services';
+import { bindSoftwareUpdates } from './software-update';
 import { chartVisibleBarOptions, parseWorkbenchPreferences, updateWorkbenchPreferences, workbenchPreferences } from './workbench-preferences';
 import type { BacktestPosition } from './workspace-layout';
 
@@ -394,6 +395,11 @@ export function createAppSettings(layout: Parameters<typeof bindBacktestSettings
     select(page);
   }
 
+  bindSoftwareUpdates(() => {
+    open('language');
+    find('software-update-heading').scrollIntoView({ block: 'nearest' });
+    find('install-software-update').focus();
+  });
   find('open-app-settings').addEventListener('click', () => open());
   find('close-app-settings').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', storage.clearPreview);

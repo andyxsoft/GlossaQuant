@@ -11,6 +11,7 @@
       <div class="topbar-start">
         <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>GlossaQuant</div>
         <button id="open-app-settings" class="button subtle" type="button" aria-haspopup="dialog" aria-controls="app-settings-dialog"><span class="settings-gear" aria-hidden="true">⚙</span><span>设置</span></button>
+        <button id="show-software-update" class="button primary" type="button" aria-haspopup="dialog" aria-controls="app-settings-dialog" data-i18n-ignore hidden></button>
       </div>
       <div id="market-form" class="market-toolbar" aria-label="标的与周期">
         <button id="open-symbol-search" class="button symbol-picker" type="button" aria-label="搜索标的" aria-haspopup="dialog" aria-keyshortcuts="Meta+Shift+K Control+Shift+K"><span class="symbol-search-icon" aria-hidden="true"></span><span id="current-market-symbol">搜索标的</span></button>
@@ -402,6 +403,15 @@
               </div>
               <div class="settings-save-row"><p id="startup-settings-status" class="meta" role="status"></p><button type="submit" class="button primary">保存启动设置</button></div>
             </form>
+            <section class="settings-section" aria-labelledby="software-update-heading">
+              <h3 id="software-update-heading">版本与更新</h3>
+              <p id="software-update-version" class="meta" data-i18n-ignore></p>
+              <p id="software-update-status" class="meta" role="status" data-i18n-ignore></p>
+              <div class="settings-save-row">
+                <button id="install-software-update" class="button primary" type="button" hidden>立即升级</button>
+                <button id="open-software-update-log" class="button" type="button" hidden>查看升级日志</button>
+              </div>
+            </section>
           </section>
           <section id="settings-appearance" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden>
             <fieldset class="settings-fieldset">

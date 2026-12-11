@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "GlossaQuant",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "identifier": "local.trading.workbench",
   "build": {
     "beforeDevCommand": "npm run research:build && TRADING_DESKTOP_DEV=1 vite --host 127.0.0.1 --port 5174 --strictPort",

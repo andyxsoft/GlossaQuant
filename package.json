@@ -1,11 +1,13 @@
 {
   "name": "local-indicator-workbench",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
-    "build": "tsc --noEmit && vite build",
+    "build": "node scripts/workbench-version.mjs check && tsc --noEmit && vite build",
+    "version:check": "node scripts/workbench-version.mjs check",
+    "version:set": "node scripts/workbench-version.mjs set",
     "preview": "vite preview --host 127.0.0.1 --port 5173 --strictPort",
     "research:build": "node scripts/prepare-research-node.mjs && node scripts/build-research.mjs",
     "workbench:install": "node scripts/install-browser-workbench.mjs",
