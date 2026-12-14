@@ -4,15 +4,33 @@
 
 <h1 align="center">GlossaQuant-Agent</h1>
 
-<p align="center"><strong>A TradingView alternative for AI agents</strong></p>
+<p align="center"><strong>Test a trading idea in Codex. Inspect every simulated trade in GlossaQuant.</strong></p>
 
-<p align="center">Connect Codex over local MCP to run Pine backtests on frozen market data. Reproduce a run, trace each trade and cross-check supported strategies with a second engine.</p>
+<p align="center"><strong>9 Skills</strong> guide Codex through research design, data checks and review. With <strong>96 local MCP tools</strong>, Codex can write Pine strategies, test factors, run batches of backtests and pick up a saved project in a new chat.</p>
 
 <p align="center">
   <strong aria-current="page">English</strong> · <a href="readme/README.zh-CN.md">简体中文</a> · <a href="readme/README.zh-TW.md">繁體中文</a> · <a href="readme/README.ja.md">日本語</a> · <a href="readme/README.ko.md">한국어</a>
 </p>
 
-[Install](#run-glossaquant-in-your-browser) · [Research projects](docs/projects.md) · [Agent setup](docs/agent.md) · [Documentation](docs/README.md)
+**[Connect Codex](#connect-your-agent)** · [Skills and MCP](#how-codex-uses-skills-and-mcp-together) · [Install](#run-glossaquant-in-your-browser) · [Research projects](docs/projects.md) · [Documentation](docs/README.md)
+
+## Try this in Codex
+
+> I think stocks move more around Fed rate decisions. Could that help time entries? Test Supertrend on SPY.US daily bars, long only, short only and in both directions. Use the 18-case preset to compare after-fee results against unrestricted entries. Keep the evidence and reports in one project.
+
+There are two questions here. Are price moves larger after FOMC statements? Does filtering entries on those dates improve the strategy after costs?
+
+| What Codex runs locally | What you can inspect in GlossaQuant |
+| --- | --- |
+| **Check the inputs.** Pin the SPY bars and Pine revision. Align statements to trading sessions by publication time. | Price source, original statement links, dates inside and outside the window, and gaps in coverage. |
+| **Test the factor.** Match each event with a control on the same weekday, then test a delayed signal. | Signed returns and absolute moves side by side, sample counts and reasons for exclusions. |
+| **Run 18 backtests.** 3 directions × 3 entry rules (unrestricted, inside the window, outside it) × 2 commission rates (0.1%, 0.2%). | Net returns, maximum drawdown, trade counts and individual fills for each case, including cases with no trades. |
+
+**You can also name a Skill in Codex**
+
+> `$quant-backtest-audit` For short-only runs with 0.1% commission, compare unrestricted entries with entries inside the event window. Find the first skipped trade, if any. Check the signal and statement times in the saved evidence without rerunning the backtest.
+
+Use continuous US regular-session daily bars and a project with write access. The bundled FOMC calendar supplies publication times. Bring your own price data. The example checks signals at the close and simulates fills at the next open. [Follow the full study](docs/projects.md) · [Connect Codex](#connect-your-agent)
 
 ## Feature comparison
 
@@ -23,7 +41,7 @@
 | **Backtest & tune** | Freeze bars, compare drafts and resume parameter or cost experiments | Strategy Report and plan-based Deep Backtesting | Event-driven backtests and optimization | Backtests and Hyperopt |
 | **Review & archive** | Equity, drawdown and fills<br>Independent checks and offline HTML | Strategy metrics, trades and exports | Analyzers and custom reports | Saved results and trade exports |
 | **Alerts & trading** | Price, watchlist and Pine alerts<br>Simulated orders in Bar Replay | Alerts, paper trading and broker execution | Broker adapters | Dry runs and live crypto bots |
-| **Agent & API** | Local MCP for saved data, drafts, backtests and reports | Official MCP with plan limits | Python API | REST API and FreqUI |
+| **Agent & API** | Codex, Claude Code and Qoder · 9 Skills and 96 MCP tools for factor studies, batch backtests and trade review | Official MCP with plan limits | Python API | REST API and FreqUI |
 
 <details>
 <summary>Official comparison sources</summary>
@@ -249,9 +267,12 @@ Use **Price alerts** for threshold conditions on an individual symbol, **Watchli
 
 ## Research projects
 
-Keep Pine revisions, frozen data, factors, event sources and reports together. Open a project in the installed workbench to inspect its evidence or resume the same task after a disconnect.
+Pin multiple script revisions, symbols and data snapshots in one project. In a new Codex chat, use the project and task IDs to recover the original evidence. Try these follow-ups.
 
-> Study FOMC statements on SPY.US daily bars. Compare long-only and short-only Supertrend on the same sample with entries unrestricted, inside and outside the event window. Show missing dates and link the saved reports.
+- **Resume a study** Open the FOMC project. List completed and failed cases, then resume only interrupted work. Keep the original reports.
+- **Add a factor** Calculate 20-day momentum on the same snapshot. Compare it with the event window on common dates. Reserve the last year for an out-of-sample test.
+- **Review a conclusion** How much of the drawdown change can fewer trades explain? Save the evidence, uncertainties and run IDs in the project notes.
+- **Export the comparison** Generate an offline HTML comparison of the baseline and the filtered run on the same data. Give me the local file link.
 
 [Research projects and recovery](docs/projects.md)
 
@@ -299,13 +320,29 @@ Use MCP to select saved market data from Longbridge, Tencent, Yahoo Finance, or 
 
 For manual MCP setup, use the **installed workbench executable** as the command and `--research-mcp` as its first argument. Add `--data-dir` and the absolute workspace path when using a separate workspace. Chart control requires permission in the current workbench view. Your agent provider may charge for model usage.
 
+**Start with a read-only check in a new Codex chat**
+
+> Call `get_workbench_capabilities` on `quant_workbench`. Tell me which workspace and research tools are available, then check existing projects and FOMC coverage. No downloads, writes or backtests yet.
+
 Try asking your agent
 
 > Write a Pine EMA crossover strategy. Save 5/13 and 8/21 as separate drafts, run both on the same frozen data, and compare return, drawdown, trade count, and fees.
 
-[Workbench Skill](skills/quant-workbench/SKILL.md) · [Pine authoring Skill](skills/pine-script-authoring/SKILL.md) · [Backtest Skill](skills/quant-backtest-run/SKILL.md) · [Backtest audit Skill](skills/quant-backtest-audit/SKILL.md)
+### How Codex uses Skills and MCP together
 
-[Project](skills/quant-project/SKILL.md) · [Data](skills/quant-data/SKILL.md) · [Factor research](skills/quant-factor-research/SKILL.md) · [Task planning](skills/quant-research-planning/SKILL.md) · [Research report](skills/quant-research-report/SKILL.md)
+Describe the goal in your own words. Skills guide the research steps and checks. MCP lets Codex execute them in the workbench. Version 6 of the MCP contract exposes **1 capability query, 66 research tools and 29 workbench tools**. Here are a few combinations.
+
+| Ask Codex | Skills | Example MCP calls |
+| --- | --- | --- |
+| Switch the right chart to SPY daily bars. | [Workbench](skills/quant-workbench/SKILL.md) | `get_workbench_views`<br>`set_chart_market` |
+| Scan my watchlist and show the matching symbols. | [Workbench](skills/quant-workbench/SKILL.md) | `start_screener`<br>`get_screener_scan` |
+| Find my last project and check coverage. | [Project](skills/quant-project/SKILL.md)<br>[Data](skills/quant-data/SKILL.md) | `get_project_overview`<br>`get_source_coverage` |
+| Write a new Pine revision, keep the baseline and test on the same snapshot. | [Pine authoring](skills/pine-script-authoring/SKILL.md)<br>[Backtest](skills/quant-backtest-run/SKILL.md) | `fork_draft`<br>`run_draft_backtest` |
+| Test the event window, then compare momentum and volatility. | [Factor research](skills/quant-factor-research/SKILL.md) | `run_event_study`<br>`compare_factors` |
+| Validate the plan and resume the interrupted batch. | [Task planning](skills/quant-research-planning/SKILL.md) | `validate_research_task`<br>`resume_research_task` |
+| Find the first differing fill and save the evidence in the project. | [Backtest audit](skills/quant-backtest-audit/SKILL.md)<br>[Research report](skills/quant-research-report/SKILL.md) | `compare_project_results`<br>`append_project_note` |
+
+Project creation, writes to a specific project and control of the current window each require a separate grant. Saved research remains accessible with the window closed. The client advances batches in steps and can resume by task ID after a disconnect. All strategy orders are simulated.
 
 ## How the local workbench fits together
 

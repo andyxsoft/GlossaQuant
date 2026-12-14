@@ -4,15 +4,33 @@
 
 <h1 align="center">GlossaQuant-Agent</h1>
 
-<p align="center"><strong>AI 에이전트를 위한 TradingView 대안</strong></p>
+<p align="center"><strong>Codex에서 매매 아이디어를 검증하고 GlossaQuant에서 모의 체결을 한 건씩 확인하세요</strong></p>
 
-<p align="center">로컬 MCP로 Codex를 연결하고 시세와 매개변수를 고정해 Pine 백테스트를 재현하세요. 개별 체결 내역을 추적하고 지원되는 전략은 독립 엔진으로 교차 검증할 수 있습니다.</p>
+<p align="center"><strong>스킬 9개</strong>가 실험 설계, 데이터 점검, 결과 검토를 안내합니다. Codex는 <strong>로컬 MCP 도구 96개</strong>로 Pine 전략을 작성하고 팩터 검증과 일괄 백테스트를 수행합니다. 새 대화에서도 기존 프로젝트를 이어갈 수 있습니다.</p>
 
 <p align="center">
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <strong aria-current="page">한국어</strong>
 </p>
 
-[설치](#브라우저에서-glossaquant-실행) · [연구 프로젝트](../docs/projects.md) · [에이전트 연결](../docs/agent.md) · [문서](../docs/README.md)
+**[Codex 연결](#에이전트-연결하기)** · [스킬과 MCP](#codex가-스킬과-mcp를-함께-사용하는-방법) · [설치](#브라우저에서-glossaquant-실행) · [연구 프로젝트](../docs/projects.md) · [문서](../docs/README.md)
+
+## Codex에 이렇게 요청해 보세요
+
+> 연준이 금리를 발표할 때 주가가 더 크게 움직이는 것 같아요. 이걸 진입 조건으로 쓸 수 있을까요? SPY.US 일봉에서 슈퍼트렌드의 18가지 설정을 롱 전용, 숏 전용, 양방향으로 나눠 테스트해 주세요. 수수료를 뺀 성과를 진입 제한이 없는 경우와 비교하고 근거와 보고서를 한 프로젝트에 남겨 주세요.
+
+먼저 FOMC 성명 발표 후 주가 변동 폭이 더 커지는지 확인합니다. 다음으로 해당 기간을 진입 조건으로 사용하면 비용 차감 후 성과가 개선되는지 검증합니다.
+
+| Codex가 로컬에서 실행하는 작업 | 워크벤치에서 확인할 수 있는 내용 |
+| --- | --- |
+| **데이터 확인**　SPY 일봉과 Pine 버전을 고정하고 성명 발표 시각을 거래일에 맞춥니다. | 시세 출처, 성명 원문 링크, 이벤트 기간 안팎의 날짜와 누락 구간. |
+| **팩터 검증**　같은 요일의 다른 거래일과 비교하고 신호를 늦춘 경우도 검증합니다. | 수익률과 그 절댓값, 표본 수, 제외 사유. |
+| **18가지 조건으로 백테스트**　방향 3개 × 진입 조건 3개(제한 없음, 기간 안, 기간 밖) × 수수료율 2개(0.1%, 0.2%). | 조합별 순수익률, 최대 낙폭, 거래 횟수와 체결 내역. 거래가 없는 조합도 남습니다. |
+
+**Codex에서 스킬을 지정해 추가로 질문할 수도 있습니다**
+
+> `$quant-backtest-audit` 수수료가 0.1%인 숏 전용 결과에서 진입 제한이 없는 경우와 기간 안에만 진입한 경우를 비교해 주세요. 건너뛴 거래가 있다면 첫 거래의 신호와 성명 발표 시각을 대조해 주세요. 다시 실행하지 말고 기존 기록을 사용해 주세요.
+
+설치한 워크벤치에서 프로젝트 쓰기를 허용하고 미국 정규장 일봉을 누락 없이 준비하세요. 내장 FOMC 달력은 발표 시각을 기준으로 시뮬레이션합니다. 이 예제는 종가에 신호를 판단하고 다음 봉 시가에 모의 체결합니다. [전체 연구 절차 보기](../docs/projects.md) · [Codex 연결](#에이전트-연결하기)
 
 ## 기능 비교
 
@@ -23,7 +41,7 @@
 | **백테스트와 조정** | 시세 고정, 전략 초안 비교, 매개변수·비용 실험 재개 | 전략 보고서, 요금제별 심층 백테스트 | 이벤트 기반 백테스트와 최적화 | 백테스트와 Hyperopt |
 | **검증과 보관** | 자산 곡선, 낙폭, 모의 체결 내역<br>독립 검증과 오프라인 HTML | 전략 지표, 거래 내역, 내보내기 | 분석기와 맞춤 보고서 | 결과 저장과 체결 내역 내보내기 |
 | **알림과 거래** | 가격·관심 목록·Pine 알림<br>봉 리플레이 모의 주문 | 알림, 모의 거래, 브로커 연동 | 브로커 어댑터 | 모의 실행과 실거래 봇 |
-| **에이전트 및 API** | 로컬 MCP로 저장 시세, 전략 초안, 백테스트, 보고서 사용 | 공식 MCP(요금제별 한도) | Python API | REST API와 FreqUI |
+| **에이전트 및 API** | Codex, Claude Code, Qoder · 스킬 9개와 MCP 도구 96개로 팩터 검증, 일괄 백테스트, 체결 검토 | 공식 MCP(요금제별 한도) | Python API | REST API와 FreqUI |
 
 <details>
 <summary>비교에 사용한 공식 문서</summary>
@@ -232,9 +250,12 @@ npm run dev
 
 ## 연구 프로젝트
 
-설치된 워크벤치에서 스크립트 버전, 시세 스냅샷, 팩터, 뉴스 출처와 보고서를 프로젝트별로 관리하세요. 나중에 근거를 다시 확인하고 중단된 작업을 이어갈 수 있습니다.
+한 프로젝트에 여러 스크립트 버전과 종목, 시세 스냅샷을 고정할 수 있습니다. 새 Codex 대화에서도 프로젝트와 작업 ID로 원래 근거를 다시 찾을 수 있습니다.
 
-> FOMC 성명이 SPY.US 일봉에 미친 영향을 조사해 주세요. 같은 표본에서 슈퍼트렌드의 롱과 숏을 따로 테스트하고 진입 제한이 없는 경우, 이벤트 기간 안과 밖에서만 진입하는 경우를 비교해 주세요. 누락된 날짜와 원본 보고서 링크도 보여 주세요.
+- **연구 재개**　FOMC 프로젝트를 열어 완료된 조합과 실패한 조합을 보여 주세요. 기존 보고서는 유지하고 중단된 작업만 재개해 주세요.
+- **팩터 추가**　같은 데이터에서 20일 모멘텀을 계산해 이벤트 기간과 공통 날짜 기준으로 비교해 주세요. 마지막 1년은 표본 외 검증용으로 남겨 주세요.
+- **결론 검토**　거래 횟수 감소로 낙폭 변화를 얼마나 설명할 수 있나요? 확인된 사실, 근거가 부족한 부분과 실행 ID를 프로젝트에 기록해 주세요.
+- **비교 보고서 내보내기**　같은 데이터로 실행한 기준 전략과 필터를 적용한 전략을 비교하는 오프라인 HTML을 만들고 로컬 파일 링크를 주세요.
 
 [프로젝트 시작 및 재개](../docs/projects.md)
 
@@ -282,13 +303,29 @@ Skills는 연구 절차를 안내합니다. 에이전트는 로컬 MCP로 작성
 
 수동 연결 시 **설치된 작업대 실행 파일**을 명령으로, `--research-mcp`를 첫 인수로 지정합니다. 별도 작업 공간을 사용하려면 `--data-dir`와 작업 공간의 절대 경로를 추가합니다. 에이전트의 차트 제어 권한은 현재 작업대 화면에서 켤 수 있습니다. 모델 사용료는 에이전트 제공업체의 요금 정책을 따릅니다.
 
+**새 Codex 대화에서 읽기 전용으로 먼저 확인하세요**
+
+> `quant_workbench`에서 `get_workbench_capabilities`를 호출해 연결된 작업 공간과 사용 가능한 연구 도구를 알려 주세요. 기존 프로젝트와 FOMC 데이터 범위도 확인해 주세요. 아직 다운로드, 쓰기, 백테스트는 하지 마세요.
+
 에이전트에 다음과 같이 요청해 보세요.
 
 > Pine으로 EMA 교차 전략을 작성해 줘. 5/13과 8/21을 별도의 초안으로 저장하고 같은 고정 시세 데이터로 백테스트한 뒤 수익률, 낙폭, 거래 건수, 수수료를 비교해 줘.
 
-[작업대 Skill](../skills/quant-workbench/SKILL.md) · [백테스트 Skill](../skills/quant-backtest-run/SKILL.md) · [검증 Skill](../skills/quant-backtest-audit/SKILL.md)
+### Codex가 스킬과 MCP를 함께 사용하는 방법
 
-[Pine 작성](../skills/pine-script-authoring/SKILL.md) · [프로젝트](../skills/quant-project/SKILL.md) · [데이터 확인](../skills/quant-data/SKILL.md) · [팩터 연구](../skills/quant-factor-research/SKILL.md) · [작업 계획](../skills/quant-research-planning/SKILL.md) · [연구 보고서](../skills/quant-research-report/SKILL.md)
+연구 목표를 말하면 스킬이 Codex에 수행 절차와 확인 항목을 안내하고 Codex는 MCP를 통해 워크벤치를 조작합니다. 계약 버전 6은 **기능 조회 1개, 연구 도구 66개, 워크벤치 도구 29개**를 제공합니다.
+
+| 요청 예시 | 사용하는 스킬 | MCP 호출 예시 |
+| --- | --- | --- |
+| 오른쪽 차트를 SPY 일봉으로 바꿔 주세요. | [작업대](../skills/quant-workbench/SKILL.md) | `get_workbench_views`<br>`set_chart_market` |
+| 관심 종목을 스캔하고 조건에 맞는 종목을 보여 주세요. | [작업대](../skills/quant-workbench/SKILL.md) | `start_screener`<br>`get_screener_scan` |
+| 이전 프로젝트를 찾아 데이터 범위를 확인해 주세요. | [프로젝트](../skills/quant-project/SKILL.md)<br>[데이터 확인](../skills/quant-data/SKILL.md) | `get_project_overview`<br>`get_source_coverage` |
+| 기존 버전을 보존하고 Pine 새 버전을 같은 데이터로 테스트해 주세요. | [Pine 작성](../skills/pine-script-authoring/SKILL.md)<br>[백테스트](../skills/quant-backtest-run/SKILL.md) | `fork_draft`<br>`run_draft_backtest` |
+| 이벤트 기간을 검증하고 모멘텀과 변동성을 비교해 주세요. | [팩터 연구](../skills/quant-factor-research/SKILL.md) | `run_event_study`<br>`compare_factors` |
+| 계획을 확인하고 중단된 일괄 백테스트를 이어서 실행해 주세요. | [작업 계획](../skills/quant-research-planning/SKILL.md) | `validate_research_task`<br>`resume_research_task` |
+| 첫 번째 체결 차이를 찾아 근거를 프로젝트에 남겨 주세요. | [검증](../skills/quant-backtest-audit/SKILL.md)<br>[연구 보고서](../skills/quant-research-report/SKILL.md) | `compare_project_results`<br>`append_project_note` |
+
+프로젝트 생성, 특정 프로젝트 쓰기, 현재 창 제어는 각각 권한이 필요합니다. 창을 닫아도 저장된 연구 기록을 조회할 수 있습니다. 클라이언트가 일괄 작업을 단계별로 진행하며 연결이 끊긴 뒤에는 작업 ID로 재개할 수 있습니다. 전략 주문은 모두 모의 주문입니다.
 
 ## 로컬 작업대 구조
 

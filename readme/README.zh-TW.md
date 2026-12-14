@@ -4,15 +4,33 @@
 
 <h1 align="center">GlossaQuant-Agent</h1>
 
-<p align="center"><strong>專為 AI Agent 設計的 TradingView 替代方案</strong></p>
+<p align="center"><strong>在 Codex 提出交易想法，回到 GlossaQuant 逐筆核對模擬成交</strong></p>
 
-<p align="center">透過本機 MCP 連接 Codex，固定行情和參數，重現 Pine 回測、追溯每筆成交，並用獨立引擎複驗支援的策略。</p>
+<p align="center"><strong>9 個 Skill</strong> 引導 Codex 設計實驗、檢查資料並複核結論。透過 <strong>96 個本機 MCP 工具</strong>，Codex 可以撰寫 Pine 策略、檢驗因子、批次回測，也能在新對話中接續原本的研究專案。</p>
 
 <p align="center">
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong aria-current="page">繁體中文</strong> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
 </p>
 
-[安裝](#在瀏覽器中執行-glossaquant) · [研究專案](../docs/projects.md) · [連接 Agent](../docs/agent.md) · [文件中心](../docs/README.md)
+**[連接 Codex](#連接你的-agent)** · [Skill 與 MCP](#codex-如何搭配使用-skill-和-mcp) · [安裝](#在瀏覽器中執行-glossaquant) · [研究專案](../docs/projects.md) · [文件中心](../docs/README.md)
+
+## 在 Codex 試試這段話
+
+> 我覺得聯準會公布利率決議時，股價波動比較大。這能當進場因子嗎？用 SPY.US 日線和超級趨勢的 18 組方案，分別測試只做多、只做空和雙向交易。扣掉手續費後，跟未限制進場的結果相比如何？把研究過程和報告保存在同一個專案。
+
+可以分兩步檢驗。先看 FOMC 聲明公布後的股價波動是否較大，再看限定進場時機能否改善扣除成本後的績效。
+
+| Codex 在本機執行 | 在工作台可以查到的依據 |
+| --- | --- |
+| **核對資料**　固定 SPY 日線和 Pine 腳本版本，依聲明發布時間對齊交易日。 | 行情來源、聲明原文連結、事件視窗內外的日期與資料缺口。 |
+| **檢驗因子**　選取星期相同的非事件日作對照，再將訊號延後一天測試。 | 分別查看報酬率與報酬率絕對值，核對樣本數及排除原因。 |
+| **執行 18 組回測**　3 種方向 × 3 種進場規則（不限、僅視窗內、僅視窗外）× 2 種手續費率（0.1%、0.2%）。 | 各組的淨報酬、最大回撤、交易次數及逐筆成交。即使沒有成交也保留結果。 |
+
+**也可以在 Codex 指定一個 Skill 追問**
+
+> `$quant-backtest-audit` 只看手續費 0.1% 的做空組。比較不限進場和僅限視窗內進場，找出第一筆被篩掉的交易。如果有，核對訊號和聲明發布時間。只查原始紀錄，先不要重跑。
+
+請在完整工作台準備連續的美股一般交易時段日線，並授權寫入研究專案。內建 FOMC 日曆提供聲明發布時間。範例按發布時間模擬，收盤時判斷訊號，於下一根開盤模擬成交。 [查看完整研究步驟](../docs/projects.md) · [連接 Codex](#連接你的-agent)
 
 ## 功能比較
 
@@ -23,7 +41,7 @@
 | **回測與調參** | 凍結行情、比對策略草稿、續跑參數與成本實驗 | 策略報告、依方案提供深度回測 | 事件驅動回測與參數最佳化 | 回測與 Hyperopt |
 | **複驗與保存** | 淨值、回撤、逐筆成交<br>獨立複驗、離線 HTML | 績效、交易明細、匯出 | 分析器與自訂報告 | 保存結果、匯出成交 |
 | **提醒與交易** | 價格、自選及 Pine 提醒<br>K 線回放模擬下單 | 提醒、紙上交易、券商實盤 | 券商介接 | 模擬運行與實盤機器人 |
-| **Agent 與 API** | 本機 MCP 讀取行情、草稿、回測與報告 | 官方 MCP（依方案） | Python API | REST API、FreqUI |
+| **Agent 與 API** | Codex、Claude Code、Qoder · 9 個 Skill 和 96 個 MCP 工具，支援因子檢驗、批次回測與逐筆複核 | 官方 MCP（依方案） | Python API | REST API、FreqUI |
 
 <details>
 <summary>官方比較資料</summary>
@@ -232,9 +250,12 @@ npm run dev
 
 ## 研究專案
 
-在已安裝的工作台開啟研究專案，集中管理腳本版本、行情快照、因子、消息來源和回測報告。下次可以查閱原始依據，或繼續同一項任務。
+同一個專案可固定多份腳本版本、多個標的及行情快照。換一個 Codex 對話，仍可依專案和任務 ID 找回原始依據。
 
-> 研究聯準會利率決議聲明對 SPY.US 日線的影響。以相同資料分別回測超級趨勢做多和做空，比較不限進場時間、僅在事件視窗內和僅在視窗外進場的結果。列出資料缺漏的日期，附上原始報告連結。
+- **繼續上次的實驗**　打開利率決議專案，列出已完成和失敗的組合。只接續中斷的任務，保留原報告。
+- **加入另一個因子**　用同一份快照計算 20 日動能，和事件視窗在共同樣本上比較。保留最後一年做樣本外檢驗。
+- **複核結論**　交易次數減少能解釋多少回撤變化？把能確認的事實、證據不足之處和執行 ID 一起寫入專案紀錄。
+- **匯出比較報告**　用同一份行情的基準組和篩選組產生離線 HTML 比較頁，給我本機檔案連結。
 
 [專案入門與中斷續跑](../docs/projects.md)
 
@@ -282,13 +303,29 @@ Skills 提供研究流程。MCP 讓 Agent 儲存自己撰寫的 Pine 腳本、�
 
 手動接入時，指令填入**已安裝的工作台程式**，首個參數填入 `--research-mcp`。獨立工作區可加上 `--data-dir` 與工作區絕對路徑。需要 Agent 操作圖表時，請在目前介面開啟控制權限。Agent 的模型使用費由各服務商決定。
 
+**在新的 Codex 對話中先做一次唯讀檢查**
+
+> 請用 `quant_workbench` 呼叫 `get_workbench_capabilities`。告訴我連到哪個工作區、有哪些研究工具，再查看現有專案和 FOMC 資料涵蓋範圍。先不要下載、寫入或回測。
+
 可以直接把這段交給 Agent
 
 > 撰寫一個 Pine EMA 雙均線交叉策略，把 5/13 與 8/21 各存為草稿，用同一份凍結行情分別回測，再比較報酬、回撤、成交筆數與費用。
 
-[工作台 Skill](../skills/quant-workbench/SKILL.md) · [回測 Skill](../skills/quant-backtest-run/SKILL.md) · [回測核對 Skill](../skills/quant-backtest-audit/SKILL.md)
+### Codex 如何搭配使用 Skill 和 MCP
 
-[Pine 編寫](../skills/pine-script-authoring/SKILL.md) · [專案管理](../skills/quant-project/SKILL.md) · [資料檢查](../skills/quant-data/SKILL.md) · [因子研究](../skills/quant-factor-research/SKILL.md) · [任務規劃](../skills/quant-research-planning/SKILL.md) · [研究報告](../skills/quant-research-report/SKILL.md)
+只要說明研究目標，Skill 就能引導 Codex 拆解任務並檢查結果，MCP 則讓它呼叫工作台執行。契約 6 提供 **1 個能力查詢、66 個研究工具和 29 個工作台工具**。下表列出常用組合。
+
+| 你可以直接說 | 用到的 Skill | MCP 呼叫範例 |
+| --- | --- | --- |
+| 把右圖切換至 SPY 日線。 | [工作台](../skills/quant-workbench/SKILL.md) | `get_workbench_views`<br>`set_chart_market` |
+| 掃描我的自選清單，列出符合條件的標的。 | [工作台](../skills/quant-workbench/SKILL.md) | `start_screener`<br>`get_screener_scan` |
+| 找回上次的專案，確認資料涵蓋範圍。 | [專案管理](../skills/quant-project/SKILL.md)<br>[資料檢查](../skills/quant-data/SKILL.md) | `get_project_overview`<br>`get_source_coverage` |
+| 用 Pine 寫一個新版本，保留基準版，在同一份快照上回測。 | [Pine 編寫](../skills/pine-script-authoring/SKILL.md)<br>[回測](../skills/quant-backtest-run/SKILL.md) | `fork_draft`<br>`run_draft_backtest` |
+| 檢驗利率決議視窗，再比較動能和波動率。 | [因子研究](../skills/quant-factor-research/SKILL.md) | `run_event_study`<br>`compare_factors` |
+| 先檢查計畫，再接續上次中斷的批次回測。 | [任務規劃](../skills/quant-research-planning/SKILL.md) | `validate_research_task`<br>`resume_research_task` |
+| 找出第一筆不同的成交，把證據寫進專案。 | [回測核對](../skills/quant-backtest-audit/SKILL.md)<br>[研究報告](../skills/quant-research-report/SKILL.md) | `compare_project_results`<br>`append_project_note` |
+
+建立專案、寫入指定專案、控制目前視窗各自授權。關閉視窗後仍可查閱既有研究紀錄。批次任務由用戶端分步執行，斷線後可依原任務 ID 繼續。策略委託僅供模擬。
 
 ## 本機工作台架構
 

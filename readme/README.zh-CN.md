@@ -4,15 +4,33 @@
 
 <h1 align="center">GlossaQuant-Agent</h1>
 
-<p align="center"><strong>面向 AI Agent 的 TradingView 替代方案</strong></p>
+<p align="center"><strong>在 Codex 里提出交易想法，在 GlossaQuant 里复核每一笔模拟成交</strong></p>
 
-<p align="center">通过本机 MCP 接入 Codex，固定行情和参数，复现 Pine 回测、追溯每笔成交，并用独立引擎复验支持的策略。</p>
+<p align="center"><strong>9 个 Skill</strong> 指导 Codex 设计实验、检查数据和复核结论。通过 <strong>96 个本机 MCP 工具</strong>，Codex 可以写 Pine 策略、检验因子、批量回测，还能接着上次的项目继续研究。</p>
 
 <p align="center">
   <a href="../README.md">English</a> · <strong aria-current="page">简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
 </p>
 
-[安装](#在浏览器中运行-glossaquant) · [研究项目](../docs/projects.md) · [接入 Agent](../docs/agent.md) · [文档中心](../docs/README.md)
+**[接入 Codex](#接入你的-agent)** · [Skill 与 MCP](#codex-如何配合使用-skill-和-mcp) · [安装](#在浏览器中运行-glossaquant) · [研究项目](../docs/projects.md) · [文档中心](../docs/README.md)
+
+## 把这段话发给 Codex
+
+> 我觉得美联储议息时股价波动更大。这个现象能当开仓因子吗？用 SPY.US 日线和超级趋势，按内置的 18 组方案分别测做多、做空和双向。扣掉手续费后，跟不加过滤相比怎么样？请把过程和报告留在同一个项目里。
+
+这个问题可以分两步验证。先看议息声明后价格波动是否更大，再看用它筛选开仓时机能否改善策略表现。
+
+| Codex 在本机执行 | 你在工作台能复查什么 |
+| --- | --- |
+| **核对数据**　固定 SPY 日线和 Pine 脚本版本，按声明发布时间对齐交易日。 | 行情来源、声明原文链接、窗口内外的日期和覆盖缺口。 |
+| **检验因子**　选取星期相同的非事件日作对照，再把信号延后一天测试。 | 分别查看涨跌幅和绝对涨跌幅，核对样本数及跳过原因。 |
+| **跑 18 组对照回测**　3 种方向 × 3 种开仓规则（不限、仅窗口内、仅窗口外）× 2 档手续费（0.1%、0.2%）。 | 每组的净收益、最大回撤、交易次数和逐笔成交。零成交组也保留。 |
+
+**也可以在 Codex 里点名一个 Skill 追问**
+
+> `$quant-backtest-audit` 只看手续费 0.1% 的做空组。对比不限开仓和仅窗口内开仓，找出第一笔被过滤掉的交易。如果有，核对信号时间和声明发布时间。只查原始记录，先别重跑。
+
+在完整工作台中准备连续的美股常规时段日线，授权写入研究项目。内置 FOMC 日历提供声明发布时间。回测按发布时间模拟，收盘判断信号，下一根开盘模拟成交。 [查看完整研究步骤](../docs/projects.md) · [接入 Codex](#接入你的-agent)
 
 ## 功能对比
 
@@ -23,7 +41,7 @@
 | **回测与调参** | 冻结行情、对照策略草稿、续跑参数与成本实验 | 策略报告、深度回测（按套餐） | 事件驱动回测、调参 | 回测、Hyperopt 调参 |
 | **复核与留档** | 净值、回撤、逐笔成交<br>独立复验、离线 HTML | 绩效、逐笔交易、导出 | 分析器、自定义报告 | 保存结果、导出成交 |
 | **提醒与交易** | 价格、自选及 Pine 提醒<br>K 线回放模拟下单 | 提醒、模拟交易、券商实盘 | 券商适配器 | 模拟运行及实盘机器人 |
-| **Agent 与 API** | 本机 MCP 读取行情和草稿、运行回测、打开报告 | 官方 MCP（按套餐） | Python API | REST API、FreqUI |
+| **Agent 与 API** | Codex、Claude Code、Qoder · 9 个 Skill 和 96 个 MCP 工具，支持因子检验、批量回测与逐笔复核 | 官方 MCP（按套餐） | Python API | REST API、FreqUI |
 
 <details>
 <summary>对比依据（官方文档）</summary>
@@ -253,9 +271,12 @@ npm run dev
 
 ## 研究项目
 
-在已安装的工作台打开「研究项目」，把脚本修订、行情快照、因子、消息来源和回测报告放在一起。下次可查阅原始依据，或从上一次的任务继续。
+同一个项目可以固定多份脚本修订、多个标的和行情快照。换一个 Codex 会话，仍可按项目和任务 ID 找回当时的证据。
 
-> 研究美联储议息声明对 SPY.US 日线的影响。用同一份数据分别跑超级趋势做多和做空，对照开仓不限、只在窗口内和只在窗口外三组。列出缺失日期，给出原报告链接。
+- **继续上次的实验**　打开议息项目，列出已完成和失败的组合。只继续中断的任务，保留原报告。
+- **再加一个因子**　在同一份快照上算 20 日动量，选两个因子都有数据的日期，与议息窗口因子比较。把最后一年留作样本外检验。
+- **复核结论**　交易减少能解释多少回撤变化？把能确认的事实、证据不足的地方和运行 ID 一起写进项目记录。
+- **导出对照报告**　把同一份行情上的基线和过滤组做成离线 HTML 对照页，给我本机文件链接。
 
 [项目入门与断点续跑](../docs/projects.md)
 
@@ -303,13 +324,29 @@ Codex 可以按来源选择本机已保存的长桥、腾讯、Yahoo Finance 或
 
 手动接入时，将命令设为**已安装的工作台程序**，首个参数设为 `--research-mcp`。独立工作区可追加 `--data-dir` 和工作区绝对路径。需要让 Agent 操作图表时，在当前界面开启控制许可。Agent 的模型使用费由各自服务商决定。
 
+**在新的 Codex 会话里先试一次只读检查**
+
+> 使用 `quant_workbench` 调用 `get_workbench_capabilities`。告诉我连到了哪个工作区、能用哪些研究工具，再查一下已有项目和 FOMC 数据覆盖。先别下载数据、写入或回测。
+
 可以直接把这段交给 Agent
 
 > 写一个 Pine EMA 双均线交叉策略，把 5/13 和 8/21 存为两份草稿，用同一份冻结行情分别回测，再比较收益、回撤、成交笔数和费用。
 
-[工作台 Skill](../skills/quant-workbench/SKILL.md) · [Pine 编写 Skill](../skills/pine-script-authoring/SKILL.md) · [回测 Skill](../skills/quant-backtest-run/SKILL.md) · [回测复核 Skill](../skills/quant-backtest-audit/SKILL.md)
+### Codex 如何配合使用 Skill 和 MCP
 
-[项目管理](../skills/quant-project/SKILL.md) · [数据核查](../skills/quant-data/SKILL.md) · [因子研究](../skills/quant-factor-research/SKILL.md) · [任务规划](../skills/quant-research-planning/SKILL.md) · [研究报告](../skills/quant-research-report/SKILL.md)
+你只需说研究目标。Skill 告诉 Codex 怎样拆解任务和检查结果，Codex 通过 MCP 调用本机工作台执行这些步骤。MCP 接口第 6 版提供 **1 个能力查询、66 个研究工具和 29 个工作台工具**。下表列出常用组合。
+
+| 你可以直接说 | 用到的 Skill | MCP 调用示例 |
+| --- | --- | --- |
+| 把右图切到 SPY 日线。 | [工作台](../skills/quant-workbench/SKILL.md) | `get_workbench_views`<br>`set_chart_market` |
+| 扫描我的自选股，列出符合条件的标的。 | [工作台](../skills/quant-workbench/SKILL.md) | `start_screener`<br>`get_screener_scan` |
+| 找回上次的项目，确认数据覆盖。 | [项目管理](../skills/quant-project/SKILL.md)<br>[数据核查](../skills/quant-data/SKILL.md) | `get_project_overview`<br>`get_source_coverage` |
+| 用 Pine 写一个新版本，保留基线，在同一快照上回测。 | [Pine 编写](../skills/pine-script-authoring/SKILL.md)<br>[回测](../skills/quant-backtest-run/SKILL.md) | `fork_draft`<br>`run_draft_backtest` |
+| 检验议息窗口，再比较动量和波动率。 | [因子研究](../skills/quant-factor-research/SKILL.md) | `run_event_study`<br>`compare_factors` |
+| 先检查计划，再继续上次中断的批量回测。 | [任务规划](../skills/quant-research-planning/SKILL.md) | `validate_research_task`<br>`resume_research_task` |
+| 查第一笔不同的成交，把证据写进项目。 | [回测复核](../skills/quant-backtest-audit/SKILL.md)<br>[研究报告](../skills/quant-research-report/SKILL.md) | `compare_project_results`<br>`append_project_note` |
+
+创建项目、写入指定项目、控制当前窗口分别授权。窗口关闭后仍可查已有研究档案。批量任务由客户端分步推进，断线后可按原任务 ID 继续。策略订单只做模拟。
 
 ## 本机工作台架构
 
