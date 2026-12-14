@@ -12,11 +12,62 @@
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <strong aria-current="page">한국어</strong>
 </p>
 
-**[에이전트 연결하기](#에이전트-연결하기)** · [스킬과 MCP](#스킬과-mcp-사용법) · [설치](#브라우저에서-glossaquant-실행) · [연구 프로젝트](../docs/projects.md) · [문서](../docs/README.md)
+## 명령 하나로 설치하기
 
-## 모의 차트로 따라 하기
+운영체제를 펼치고 명령 전체를 터미널에 붙여 넣어 실행하세요. 공개 저장소의 `main` 브랜치를 내려받아 빌드합니다. 예제는 모의 시세를 사용하므로 증권 계좌가 필요 없습니다. [설치 위치와 요구 사항](#브라우저에서-glossaquant-실행)
 
-워크벤치를 설치하고 클라이언트를 연결한 후 모의 시세로 전환하세요. **설정 → Agent 연결**에서 현재 창 제어를 허용하고 설정을 닫은 후 다음 요청을 한 번에 하나씩 보내세요.
+<details>
+<summary><strong>macOS 13.5+</strong></summary>
+
+```sh
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
+```
+
+</details>
+
+<details>
+<summary><strong>Windows 11 x64(PowerShell)</strong></summary>
+
+```powershell
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
+```
+
+</details>
+
+<details>
+<summary><strong>Ubuntu 24.04 Desktop</strong></summary>
+
+```bash
+bash -o pipefail -c '
+  if ! command -v curl >/dev/null 2>&1; then
+    apt=()
+    if (( EUID != 0 )); then apt=(sudo); fi
+    "${apt[@]}" apt-get update &&
+      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
+  fi
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
+'
+```
+
+</details>
+
+macOS에서는 **GlossaQuant Browser**를, Windows와 Ubuntu에서는 앱 메뉴의 **GlossaQuant**를 여세요.
+
+### AI 클라이언트 연결하기
+
+**설정 → Agent 연결**에서 Codex, Claude Code 또는 Qoder를 선택하세요. 설치 명령을 실행한 뒤 출력된 `mcp add` 명령을 실행합니다. WorkBuddy는 [사용자 지정 MCP 커넥터](../docs/agent.md#workbuddy)를 추가하세요.
+
+새 대화에서 “`get_workbench_capabilities`를 호출하고 버전과 도구 개수만 알려 줘”라고 요청하세요. 현재 버전은 **0.4.0 · 도구 96개**입니다.
+
+[에이전트 연결하기](#에이전트-연결하기) · [스킬과 MCP](#스킬과-mcp-사용법) · [연구 프로젝트](../docs/projects.md) · [문서](../docs/README.md)
+
+## 스킬과 MCP로 할 수 있는 일
+
+**스킬**은 에이전트에게 작업 순서와 확인 항목을 알려 줍니다. 에이전트는 **MCP**로 작업대를 제어하고 결과를 읽습니다. 아래 문장을 복사해 보세요.
+
+### 지표는 남기고 차트 배치 복원하기
+
+모의 시세로 전환하세요. **설정 → Agent 연결**에서 현재 창 제어를 허용하고 설정을 닫은 뒤 차례로 요청하세요.
 
 1. 종목과 봉 간격은 그대로 두고 가격 차트에 볼린저 밴드를 추가해 줘. MACD는 별도 패널에 표시해 줘.
 2. 히스토그램을 볼 수 있게 MACD 패널을 확대해 줘.
@@ -24,7 +75,19 @@
 
 ![MCP로 볼린저 밴드와 MACD를 추가하고 MACD를 확대한 뒤 원래 배치로 복원](images/agent.ko.gif)
 
-모의 시세로 실행한 워크벤치 화면입니다. 상단 자막은 실제 호출한 MCP 도구 이름입니다. 주문은 모두 모의 체결됩니다.
+[작업대 스킬](../skills/quant-workbench/SKILL.md)로 현재 차트를 확인합니다. MCP의 `set_chart_script`로 지표를 추가하고 `set_workbench_view`로 MACD를 확대합니다. `restore_workbench_view`로 배치를 복원해도 두 지표는 그대로 남습니다.
+
+### 백테스트 후 첫 거래 확인하기
+
+> 내장 모의 시세의 1시간 봉으로 설명서의 [EMA 5/13 예제](../skills/quant-workbench/references/mcp.md#无缓存试跑)를 실행해 줘. 초기 자금은 10,000달러, 골든 크로스에 1단위 매수, 데드 크로스에 청산해. 수수료와 슬리피지는 모두 0으로 설정하고 실행 ID와 청산 건수를 알려 줘.
+
+[백테스트 스킬](../skills/quant-backtest-run/SKILL.md)은 `freeze_snapshot`으로 표본을 고정하고 `run_backtest`로 Pine 전략을 실행합니다. 실제 예제에서는 **봉 336개와 청산 거래 7건**을 확인했습니다.
+
+> 같은 실행 ID의 저장된 보고서만 읽고 첫 매수 가격과 매도 가격, 손익 계산 과정을 보여 줘.
+
+[검증 스킬](../skills/quant-backtest-audit/SKILL.md)은 `get_run_inputs`로 설정을, `get_report`로 체결을 확인합니다. 첫 모의 거래는 1단위를 **109.43**에 사서 **122.20**에 팔았으므로 이익은 **12.77달러**입니다. 예제 확인용 수치입니다.
+
+**개인정보** · MCP가 클라이언트에 반환하는 결과에는 로컬 경로, 전략 코드와 거래 기록이 포함될 수 있습니다. 실제 작업 공간을 연결하기 전에 클라이언트의 데이터 설정을 확인하세요. 계정 인증 정보나 인증 링크를 채팅에 붙여 넣지 마세요.
 
 ## 추가하기 전에 미리 보기
 
@@ -99,33 +162,7 @@ GlossaQuant는 로컬 서비스를 실행하고 기본 브라우저에서 전체
 
 인터넷 연결이 필요합니다. macOS에서 Apple 명령줄 도구 설치를 요청할 수 있습니다. Windows에서 C++ 빌드 도구나 Windows SDK를 설치하려면 관리자 승인이 필요할 수 있습니다.
 
-> 기존 버전에서 업데이트를 확인할 수 없다면 아래 명령으로 원래 위치에 한 번 다시 설치하세요. 설치 명령은 `main`의 최신 소스를 가져옵니다. 앱은 [정식 버전 태그](https://github.com/andyxsoft/GlossaQuant/tags)를 기준으로 업데이트를 알립니다.
-
-**macOS 13.5+**
-
-```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
-```
-
-**Ubuntu 24.04 Desktop**
-
-```bash
-bash -o pipefail -c '
-  if ! command -v curl >/dev/null 2>&1; then
-    apt=()
-    if (( EUID != 0 )); then apt=(sudo); fi
-    "${apt[@]}" apt-get update &&
-      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
-  fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
-'
-```
-
-**Windows 11 x64(PowerShell)**
-
-```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
-```
+> 기존 버전에서 업데이트를 확인할 수 없다면 페이지 상단의 해당 명령으로 원래 위치에 한 번 다시 설치하세요. 설치 명령은 `main`의 최신 소스를 가져옵니다. 앱은 [정식 버전 태그](https://github.com/andyxsoft/GlossaQuant/tags)를 기준으로 업데이트를 알립니다.
 
 ### 기본 설치 경로
 

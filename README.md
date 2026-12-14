@@ -12,11 +12,62 @@
   <strong aria-current="page">English</strong> · <a href="readme/README.zh-CN.md">简体中文</a> · <a href="readme/README.zh-TW.md">繁體中文</a> · <a href="readme/README.ja.md">日本語</a> · <a href="readme/README.ko.md">한국어</a>
 </p>
 
-**[Connect your agent](#connect-your-agent)** · [Skills and MCP](#how-skills-and-mcp-work-together) · [Install](#run-glossaquant-in-your-browser) · [Research projects](docs/projects.md) · [Documentation](docs/README.md)
+## Install in one command
 
-## Try it on a demo chart
+Expand your platform and paste the entire block into a terminal. It downloads and builds the public `main` branch. The demos use simulated prices and need no brokerage account. [Install locations and prerequisites](#run-glossaquant-in-your-browser)
 
-Install the workbench, connect your client and choose **Switch demo** on the chart. In **Settings → Agent access**, enable control of this window, then close Settings. Send these messages one at a time.
+<details>
+<summary><strong>macOS 13.5+</strong></summary>
+
+```sh
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
+```
+
+</details>
+
+<details>
+<summary><strong>Windows 11 x64 (PowerShell)</strong></summary>
+
+```powershell
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
+```
+
+</details>
+
+<details>
+<summary><strong>Ubuntu 24.04 Desktop</strong></summary>
+
+```bash
+bash -o pipefail -c '
+  if ! command -v curl >/dev/null 2>&1; then
+    apt=()
+    if (( EUID != 0 )); then apt=(sudo); fi
+    "${apt[@]}" apt-get update &&
+      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
+  fi
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
+'
+```
+
+</details>
+
+Open **GlossaQuant Browser** on macOS or **GlossaQuant** from the app menu on Windows or Ubuntu.
+
+### Connect your AI client
+
+In **Settings → Agent access**, generate the setup command for Codex, Claude Code or Qoder. Run it, then run the printed `mcp add` command. For WorkBuddy, add a [custom MCP connector](docs/agent.md#workbuddy).
+
+In a new chat, ask “Call `get_workbench_capabilities` and tell me just the version and number of tools.” This build returns **0.4.0 · 96 tools**.
+
+[Connect your agent](#connect-your-agent) · [Skills and MCP](#how-skills-and-mcp-work-together) · [Research projects](docs/projects.md) · [Documentation](docs/README.md)
+
+## What Skills and MCP do together
+
+A **Skill** guides the agent through the task. **MCP** lets it run each step in GlossaQuant and read the result. Try these two examples.
+
+### Change a chart without losing your layout
+
+Choose **Switch demo**, allow control of this window in **Settings → Agent access**, then close Settings. Send one message at a time.
 
 1. Keep the current symbol and interval. Add Bollinger Bands over the price chart and MACD in its own pane.
 2. Expand MACD so I can inspect the histogram.
@@ -24,7 +75,19 @@ Install the workbench, connect your client and choose **Switch demo** on the cha
 
 ![Local MCP adds Bollinger Bands and MACD, expands MACD, then restores the chart](readme/images/agent.en.gif)
 
-The recording shows the workbench responding to local MCP calls on simulated prices. The captions name each tool. Trades are simulated.
+The [workbench Skill](skills/quant-workbench/SKILL.md) checks the active chart. MCP adds the two indicators with `set_chart_script`, expands MACD with `set_workbench_view` and restores the layout with `restore_workbench_view`. Both indicators stay on the chart.
+
+### Run a backtest and check the first trade
+
+> Use the built-in 1h demo and the [EMA 5/13 example](skills/quant-workbench/references/mcp.md#无缓存试跑). Start with USD 10,000. Buy one unit on a bullish crossover and close on a bearish crossover. Set fees and slippage to zero. Give me the run ID and closed trade count.
+
+The [backtest Skill](skills/quant-backtest-run/SKILL.md) fixes the sample with `freeze_snapshot` and runs the Pine script with `run_backtest`. The example produced **336 bars and 7 closed trades**.
+
+> Using the same run ID, give me the first entry and exit prices and show the calculation. Read the saved report without rerunning.
+
+The [audit Skill](skills/quant-backtest-audit/SKILL.md) checks `get_run_inputs` and `get_report`. The first simulated trade bought at **109.43** and sold at **122.20**, a gain of **USD 12.77** on one unit. These are demo values.
+
+**Before sharing** · Your MCP client receives tool results, which can include local paths, scripts and trades. Check its data settings before connecting a real workspace. Keep account credentials and authorization links out of chat.
 
 ## Browse before adding
 
@@ -99,33 +162,7 @@ GlossaQuant runs a local service and opens the full workbench in your default br
 
 Installation needs internet access. macOS may prompt you to install Apple Command Line Tools. Windows may prompt for administrator approval when installing Build Tools or the Windows SDK.
 
-> If an older installation can no longer check for updates, run the command below once in the original install location. These commands install the latest source from `main`. The in-app updater follows [version tags](https://github.com/andyxsoft/GlossaQuant/tags).
-
-**macOS 13.5+**
-
-```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
-```
-
-**Ubuntu 24.04 Desktop**
-
-```bash
-bash -o pipefail -c '
-  if ! command -v curl >/dev/null 2>&1; then
-    apt=()
-    if (( EUID != 0 )); then apt=(sudo); fi
-    "${apt[@]}" apt-get update &&
-      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
-  fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
-'
-```
-
-**Windows 11 x64 (PowerShell)**
-
-```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
-```
+> If an older installation can no longer check for updates, run the matching command at the top of this page once in the original install location. These commands install the latest source from `main`. The in-app updater follows [version tags](https://github.com/andyxsoft/GlossaQuant/tags).
 
 ### Default install locations
 

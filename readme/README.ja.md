@@ -12,11 +12,62 @@
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <strong aria-current="page">日本語</strong> · <a href="README.ko.md">한국어</a>
 </p>
 
-**[エージェントと連携する](#エージェントと連携する)** · [スキルと MCP](#スキルと-mcp-の使い方) · [インストール](#ブラウザーで-glossaquant-を起動) · [研究プロジェクト](../docs/projects.md) · [ドキュメント](../docs/README.md)
+## コマンド一つでインストール
 
-## デモチャートで試す
+お使いの OS を展開し、コマンド全体をターミナルで実行します。公開リポジトリの `main` をダウンロードしてビルドします。デモは模擬データを使うため、証券口座は不要です。 [インストール先と必要な環境](#ブラウザーで-glossaquant-を起動)
 
-ワークベンチをインストールしてクライアントを接続し、デモデータに切り替えます。**設定 → Agent 連携** でこのウィンドウの操作を許可し、設定を閉じてから次の依頼を順番に送ります。
+<details>
+<summary><strong>macOS 13.5+</strong></summary>
+
+```sh
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
+```
+
+</details>
+
+<details>
+<summary><strong>Windows 11 x64（PowerShell）</strong></summary>
+
+```powershell
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
+```
+
+</details>
+
+<details>
+<summary><strong>Ubuntu 24.04 Desktop</strong></summary>
+
+```bash
+bash -o pipefail -c '
+  if ! command -v curl >/dev/null 2>&1; then
+    apt=()
+    if (( EUID != 0 )); then apt=(sudo); fi
+    "${apt[@]}" apt-get update &&
+      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
+  fi
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
+'
+```
+
+</details>
+
+macOS では **GlossaQuant Browser** を、Windows と Ubuntu ではアプリ一覧から **GlossaQuant** を開きます。
+
+### AI クライアントを接続する
+
+**設定 → Agent 連携** で Codex、Claude Code または Qoder を選び、表示されたセットアップコマンドと、その出力にある `mcp add` コマンドを順に実行します。WorkBuddy では [MCP コネクターを手動で追加](../docs/agent.md#workbuddy)します。
+
+新しい会話で「`get_workbench_capabilities` を呼び出し、バージョンとツール数だけ教えて」と依頼します。この版では **0.4.0 · 96 ツール** と確認できます。
+
+[エージェントと連携する](#エージェントと連携する) · [スキルと MCP](#スキルと-mcp-の使い方) · [研究プロジェクト](../docs/projects.md) · [ドキュメント](../docs/README.md)
+
+## スキルと MCP でできること
+
+**スキル**が手順と確認項目を示し、エージェントが **MCP** でワークベンチを操作して結果を読み取ります。次の例をそのまま試せます。
+
+### 指標を残してチャートの配置を元に戻す
+
+デモデータに切り替えます。**設定 → Agent 連携** でこのウィンドウの操作を許可し、設定を閉じてから順に送信します。
 
 1. 銘柄と時間足はそのままで、価格にボリンジャーバンドを重ねて、MACD を別のペインに追加して。
 2. ヒストグラムを見るために MACD を拡大して。
@@ -24,7 +75,19 @@
 
 ![MCP でボリンジャーバンドと MACD を追加し、MACD の拡大表示を解除するまで](images/agent.ja.gif)
 
-デモ相場を使った実際のワークベンチの録画です。上部に各操作で呼び出した MCP ツール名を表示しています。取引はシミュレーションです。
+[ワークベンチのスキル](../skills/quant-workbench/SKILL.md)で対象を確認し、MCP の `set_chart_script` で指標を追加、`set_workbench_view` で MACD を拡大します。`restore_workbench_view` で配置を元に戻しても両方の指標が残ります。
+
+### バックテスト後に最初の取引を確かめる
+
+> 内蔵の模擬データの 1 時間足で、手引きの [EMA 5/13 の例](../skills/quant-workbench/references/mcp.md#无缓存试跑)を試して。初期資金は 10,000 米ドル。ゴールデンクロスで 1 単位買い、デッドクロスで決済。手数料とスリッページはゼロ。実行 ID と決済済みの件数を教えて。
+
+[バックテストのスキル](../skills/quant-backtest-run/SKILL.md)が `freeze_snapshot` で対象データを固定し、`run_backtest` で Pine を実行します。確認した結果は **ローソク足 336 本、決済済み 7 件** です。
+
+> 同じ実行 ID の保存済みレポートだけを使って、最初の売買価格と損益の計算を見せて。
+
+[検証用スキル](../skills/quant-backtest-audit/SKILL.md)が `get_run_inputs` で設定、`get_report` で約定を確認します。最初の模擬取引は 1 単位を **109.43** で買い、**122.20** で売り、利益は **12.77 米ドル** でした。デモの照合用の数値です。
+
+**プライバシー** · MCP の応答にはローカルパス、戦略コード、取引記録が含まれる場合があります。実際の作業領域に接続する前にクライアントのデータ設定を確認してください。認証情報や認可用リンクはチャットに貼り付けないでください。
 
 ## 追加する前に見比べる
 
@@ -99,33 +162,7 @@ GlossaQuant はローカルサービスを起動し、既定のブラウザー�
 
 インターネット接続が必要です。macOS では Apple のコマンドラインツールのインストールを求められる場合があります。Windows で C++ ビルドツールや Windows SDK をインストールするには、管理者の承認が必要な場合があります。
 
-> 旧版で更新を確認できない場合は、元のインストール先を指定して以下のコマンドを一度実行してください。コマンドは `main` の最新ソースを取得します。アプリ内の更新通知は[正式版タグ](https://github.com/andyxsoft/GlossaQuant/tags)に基づきます。
-
-**macOS 13.5+**
-
-```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
-```
-
-**Ubuntu 24.04 Desktop**
-
-```bash
-bash -o pipefail -c '
-  if ! command -v curl >/dev/null 2>&1; then
-    apt=()
-    if (( EUID != 0 )); then apt=(sudo); fi
-    "${apt[@]}" apt-get update &&
-      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
-  fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
-'
-```
-
-**Windows 11 x64（PowerShell）**
-
-```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
-```
+> 旧版で更新を確認できない場合は、元のインストール先を指定してページ冒頭の該当コマンドを一度実行してください。コマンドは `main` の最新ソースを取得します。アプリ内の更新通知は[正式版タグ](https://github.com/andyxsoft/GlossaQuant/tags)に基づきます。
 
 ### 既定のインストール先
 

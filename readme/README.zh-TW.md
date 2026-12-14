@@ -12,11 +12,62 @@
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong aria-current="page">繁體中文</strong> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
 </p>
 
-**[連接你的 Agent](#連接你的-agent)** · [Skill 與 MCP](#skill-與-mcp-如何搭配) · [安裝](#在瀏覽器中執行-glossaquant) · [研究專案](../docs/projects.md) · [文件中心](../docs/README.md)
+## 一鍵安裝
 
-## 跟著示範操作一次
+展開對應的系統，將整段指令貼到終端機執行。安裝程式會連網下載並建置公開儲存庫的 `main` 分支。下方示範使用模擬行情，無需券商帳號。 [安裝位置與環境需求](#在瀏覽器中執行-glossaquant)
 
-安裝工作台並連接用戶端，在圖表切換到示範行情。前往 **設定 → Agent 接入**，允許控制目前視窗並關閉設定。依序傳送以下三則訊息。
+<details>
+<summary><strong>macOS 13.5+</strong></summary>
+
+```sh
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
+```
+
+</details>
+
+<details>
+<summary><strong>Windows 11 x64（PowerShell）</strong></summary>
+
+```powershell
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
+```
+
+</details>
+
+<details>
+<summary><strong>Ubuntu 24.04 Desktop</strong></summary>
+
+```bash
+bash -o pipefail -c '
+  if ! command -v curl >/dev/null 2>&1; then
+    apt=()
+    if (( EUID != 0 )); then apt=(sudo); fi
+    "${apt[@]}" apt-get update &&
+      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
+  fi
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
+'
+```
+
+</details>
+
+macOS 請開啟 **GlossaQuant Browser**，Windows 和 Ubuntu 請從應用程式選單開啟 **GlossaQuant**。
+
+### 連接 AI 用戶端
+
+到 **設定 → Agent 接入** 選取 Codex、Claude Code 或 Qoder，執行安裝指令，再執行輸出的 `mcp add` 指令。WorkBuddy 請新增[自訂 MCP 連接器](../docs/agent.md#workbuddy)。
+
+開啟新對話，傳送「呼叫 `get_workbench_capabilities`，只告訴我版本和工具數量」。目前應顯示 **0.4.0 · 96 個工具**。
+
+[連接你的 Agent](#連接你的-agent) · [Skill 與 MCP](#skill-與-mcp-如何搭配) · [研究專案](../docs/projects.md) · [文件中心](../docs/README.md)
+
+## Skill 與 MCP 能做什麼
+
+**Skill** 引導 Agent 安排步驟及核對細節。**MCP** 讓它在工作台實際操作並讀取結果。試著傳送以下訊息。
+
+### 還原圖表版面，保留新增的指標
+
+切換到示範行情。到 **設定 → Agent 接入** 允許控制目前視窗，關閉設定後逐條傳送以下訊息。
 
 1. 保留目前的標的與週期，在價格圖上疊加布林通道，將 MACD 放到獨立窗格。
 2. 放大 MACD，讓我看清楚柱狀圖的變化。
@@ -24,7 +75,19 @@
 
 ![透過本機 MCP 加入布林通道與 MACD，放大 MACD 後還原版面](images/agent.zh-TW.gif)
 
-錄影使用模擬行情。頂端字幕列出各步驟使用的 MCP 工具。策略僅模擬成交。
+[工作台 Skill](../skills/quant-workbench/SKILL.md) 先確認目前圖表。Agent 透過 MCP 呼叫 `set_chart_script` 加入指標、`set_workbench_view` 放大 MACD，再用 `restore_workbench_view` 還原版面。兩個指標都會保留。
+
+### 執行一次回測，再核對第一筆交易
+
+> 用內建 1 小時模擬行情執行手冊裡的 [EMA 5/13 範例](../skills/quant-workbench/references/mcp.md#无缓存试跑)。初始資金 10,000 美元，黃金交叉買入 1 單位，死亡交叉平倉，手續費與滑價均為 0。請列出執行編號及已平倉筆數。
+
+[回測 Skill](../skills/quant-backtest-run/SKILL.md) 用 `freeze_snapshot` 固定樣本，再以 `run_backtest` 執行 Pine 策略。實測得到 **336 根 K 棒、7 筆已平倉交易**。
+
+> 沿用剛才的執行編號，只讀取存檔。第一筆買入價、賣出價各是多少？請列出損益計算過程。
+
+[複核 Skill](../skills/quant-backtest-audit/SKILL.md) 透過 `get_run_inputs` 確認設定，並用 `get_report` 讀取逐筆紀錄。第一筆模擬交易以 **109.43** 買入 1 單位、以 **122.20** 賣出，獲利 **12.77 美元**。數字僅供核對示範。
+
+**隱私提醒** · MCP 會將工具結果傳回用戶端，內容可能包含本機路徑、策略原始碼和成交紀錄。連接實際工作區前請先確認用戶端的資料設定。請勿將帳號憑證或授權連結貼到對話中。
 
 ## 加入前先看圖
 
@@ -99,33 +162,7 @@ GlossaQuant 在本機執行服務，並在預設瀏覽器開啟完整工作台�
 
 安裝需要網路。macOS 可能提示安裝 Apple 命令列工具。Windows 安裝 C++ 建置工具或 Windows SDK 時可能需要系統管理員核准。
 
-> 若舊版無法檢查更新，請在原安裝位置重新執行一次下方指令。安裝指令會取得 `main` 的最新原始碼，應用程式則依[正式標籤](https://github.com/andyxsoft/GlossaQuant/tags)提示更新。
-
-**macOS 13.5+**
-
-```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
-```
-
-**Ubuntu 24.04 Desktop**
-
-```bash
-bash -o pipefail -c '
-  if ! command -v curl >/dev/null 2>&1; then
-    apt=()
-    if (( EUID != 0 )); then apt=(sudo); fi
-    "${apt[@]}" apt-get update &&
-      "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
-  fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
-'
-```
-
-**Windows 11 x64（PowerShell）**
-
-```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
-```
+> 若舊版無法檢查更新，請在原安裝位置重新執行一次頁首對應系統的指令。安裝指令會取得 `main` 的最新原始碼，應用程式則依[正式標籤](https://github.com/andyxsoft/GlossaQuant/tags)提示更新。
 
 ### 預設安裝位置
 
