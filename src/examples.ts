@@ -25,6 +25,19 @@ sell = ta.crossover(direction, 0)
 plotshape(buy, "转为上涨", shape.triangleup, location.belowbar, color=#5fdbc6, size=size.tiny)
 plotshape(sell, "转为下跌", shape.triangledown, location.abovebar, color=#fb8f92, size=size.tiny)`;
 
+// Append the direction input after the original inputs to keep saved parameter IDs stable.
+const trendOrders = `tradeSide = input.string("仅做多", "交易方向", options=["仅做多", "仅做空", "双向"])
+if buy
+    if tradeSide == "仅做空"
+        strategy.close("Short")
+    else
+        strategy.entry("Long", strategy.long)
+if sell
+    if tradeSide == "仅做多"
+        strategy.close("Long")
+    else
+        strategy.entry("Short", strategy.short)`;
+
 export const examples: readonly Preset[] = [
   {
     id: 'example-0',
@@ -105,10 +118,7 @@ plot(fast, "EMA 快线", color=#a5a0ff, linewidth=2)
 plot(slow, "EMA 慢线", color=#f1b77c, linewidth=2)
 plotshape(buy, "向上交叉", shape.triangleup, location.belowbar, color=#5fdbc6, size=size.tiny)
 plotshape(sell, "向下交叉", shape.triangledown, location.abovebar, color=#fb8f92, size=size.tiny)
-if buy
-    strategy.entry("Long", strategy.long)
-if sell
-    strategy.close("Long")`,
+${trendOrders}`,
   },
   {
     id: 'supertrend-strategy',
@@ -119,10 +129,7 @@ strategy("Supertrend Backtest", overlay=true, initial_capital=10000, currency=cu
     default_qty_type=strategy.percent_of_equity, default_qty_value=20,
     commission_type=strategy.commission.percent, commission_value=0.1)
 ${supertrend}
-if buy
-    strategy.entry("Long", strategy.long)
-if sell
-    strategy.close("Long")`,
+${trendOrders}`,
   },
   {
     id: 'sma-validation',

@@ -4,6 +4,7 @@ import type { StockDataProvenance } from './data';
 export type MarketDataSource = 'longbridge' | StockDataProvenance['source'] | 'csv';
 
 const marketFeatures = {
+  warm_market_stream: '实时 K 线',
   read_market_cache: '历史缓存',
   sync_market: '实时 K 线',
   sync_comparison_market: '对比行情',
@@ -119,7 +120,10 @@ function cleanupRequest(command: MarketCommand, args: Record<string, unknown>) {
 
 const marketEvents: Record<string, MarketCommand> = {
   'market-candle': 'sync_market',
+  'market-stream-recovered': 'sync_market',
+  'market-stream-interrupted': 'sync_market',
   'market-cache-error': 'read_market_cache',
+  'market-history-ready': 'read_market_cache',
   'market-quote': 'set_market_quote_symbols',
   'market-quote-subscription': 'set_market_quote_symbols',
   'stock-screener-scan-progress': 'screen_market_stocks',

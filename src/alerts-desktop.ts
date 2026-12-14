@@ -1,5 +1,5 @@
 import { createAlertsWorkspace, type AlertEvent, type AlertMonitor, type AlertSnapshot, type AlertsOptions } from './alerts-workspace';
-import { desktopBridge } from './market-feed';
+import { workbenchHost as desktopBridge } from './workbench-host';
 
 export function connectDesktopAlerts(launcher: HTMLButtonElement, options: Pick<AlertsOptions, 'readMarket' | 'pickSymbol' | 'openChart'>) {
   const bridge = desktopBridge;

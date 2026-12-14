@@ -361,7 +361,7 @@ pub async fn read_chart_company_events(
         .map(|feed| feed.as_ref().is_none_or(|snapshot| !snapshot.fresh(millis)));
     let mut warning = None;
     if needs_fetch.contains(&true) {
-        match cached_config(&directory, state.region).await {
+        match cached_config(&directory, state.routes.active()).await {
             Ok(config) => {
                 // The date type is a localized display field, not a code. Use the verified
                 // Chinese value for ex-date classification independent of the UI language.

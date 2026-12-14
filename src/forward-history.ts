@@ -1,9 +1,8 @@
 import type { Candle, Dataset, MarketTradeSessions } from './data';
 import { chartTimeValue, exchangeClock, utcClock } from './exchange-time';
 import type { ForwardHistoryState } from './forward-history-view';
-import {
-  desktopBridge, isCustomMarketPeriod, marketPeriodLabel, marketPeriodSeconds, marketPeriodTimeframe, type MarketSelection,
-} from './market-feed';
+import { workbenchHost as desktopBridge } from './workbench-host';
+import { isCustomMarketPeriod, marketPeriodLabel, marketPeriodSeconds, marketPeriodTimeframe, type MarketSelection } from './market-feed';
 
 interface ForwardHistoryResult {
   symbol: string;

@@ -1,4 +1,6 @@
-import { desktopBridge, invokeResearch, sourceMarketSelection, type MarketSelection } from './market-feed';
+import { workbenchHost as desktopBridge } from './workbench-host';
+import { invokeResearch } from './research-client';
+import { sourceMarketSelection, type MarketSelection } from './market-feed';
 import type { Dataset } from './data';
 import { isCustomMarketPeriod, marketPeriodSeconds } from './market-periods';
 import { sampleBounds } from './research-sample';

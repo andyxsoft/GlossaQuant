@@ -3,12 +3,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const skills = {
+  'quant-project': ['SKILL.md'],
+  'quant-data': ['SKILL.md'],
+  'quant-factor-research': ['SKILL.md'],
+  'quant-research-planning': ['SKILL.md'],
+  'quant-research-report': ['SKILL.md'],
   'quant-workbench': ['references/mcp.md', 'SKILL.md'],
   'pine-script-authoring': ['SKILL.md'],
   'quant-backtest-run': ['SKILL.md'],
   'quant-backtest-audit': ['SKILL.md'],
 };
-const skillFolders = new Map([['codex', '.agents'], ['qoder', '.qoder']]);
+const skillFolders = new Map([['codex', '.agents'], ['claude', '.claude'], ['qoder', '.qoder']]);
 const bundledSkills = fileURLToPath(new URL('../agent/skills/', import.meta.url));
 const docsIndex = fileURLToPath(new URL('../docs/README.md', import.meta.url));
 
@@ -76,7 +81,7 @@ async function installSkill(directory, temporary, name, files) {
 
 export async function setupAgent(home, host, executable, workspace) {
   const folder = skillFolders.get(host);
-  if (!folder || !executable) throw new Error('用法：--agent-setup codex|qoder');
+  if (!folder || !executable) throw new Error('用法：--agent-setup codex|claude|qoder');
   const source = await Promise.all(Object.entries(skills).map(async ([name, paths]) => ({
     name,
     files: await Promise.all(paths.map(async (relative) => ({
@@ -97,7 +102,8 @@ export async function setupAgent(home, host, executable, workspace) {
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
-  const registration = host === 'qoder' ? 'qoder mcp add -s user quant_workbench' : 'codex mcp add quant_workbench';
+  const registration = host === 'claude' ? 'claude mcp add --transport stdio --scope user quant_workbench'
+    : host === 'qoder' ? 'qoder mcp add -s user quant_workbench' : 'codex mcp add quant_workbench';
   const args = ['--research-mcp'];
   let terminalArguments = args[0];
   if (workspace) {

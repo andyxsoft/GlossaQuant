@@ -131,6 +131,11 @@ function crossed(condition: PlotComparison, threshold: number, current: number, 
   }
 }
 
+export function observePlotUpdate(barTime: number, value: number | undefined,
+  condition: Extract<ScriptAlertCondition, { kind: 'plot' }>, previous?: number): ScriptAlertObservation {
+  return { barTime, value, matched: finite(value) && crossed(condition.comparison, condition.threshold, value, previous) };
+}
+
 function strategyFills(strategy: StrategyResult, action: 'any' | 'entry' | 'exit') {
   const byTime = new Map<number, string[]>();
   const seenEntries = new Set<string>();
@@ -188,7 +193,7 @@ export function observeScriptAlert(candles: readonly Candle[], result: PineResul
     if (time <= after) return [];
     const value = values.get(time);
     const previous = priorUpdate ? priorUpdate.value : values.get(candles[index - 1]?.time);
-    return [{ barTime: time, value, matched: value !== undefined && crossed(condition.comparison, condition.threshold, value, previous) }];
+    return [observePlotUpdate(time, value, condition, previous)];
   });
 }
 

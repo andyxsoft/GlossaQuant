@@ -27,6 +27,7 @@
         <button id="open-watchlist-alerts" class="button" type="button" aria-haspopup="dialog" hidden>自选提醒</button>
         <button id="open-script-alerts" class="button" type="button" aria-haspopup="dialog" hidden>脚本提醒</button>
         <button id="open-backtest-workspace" class="button" type="button" aria-controls="independent-backtest" hidden>回测工作区</button>
+        <button id="open-research-projects" class="button" type="button" aria-haspopup="dialog" aria-controls="research-projects" data-i18n-ignore hidden>研究项目</button>
         <button id="open-research-runs" class="button" type="button" hidden>历史回测</button>
         <button id="open-research-drafts" class="button" type="button" aria-haspopup="dialog" aria-controls="research-drafts-dialog" hidden>策略草稿</button>
         <button id="toggle-watchlist" class="button" aria-controls="watchlist-panel" aria-expanded="true" type="button">自选</button>
@@ -472,10 +473,23 @@
                   <div class="settings-field">
                     <label for="market-region">长桥 API 域名</label>
                     <select id="market-region" aria-describedby="market-region-status market-region-hint" disabled>
+                      <option value="auto">自动选择线路</option>
                       <option value="global">全球（.com）</option>
                       <option value="mainland">中国内地（.cn）</option>
                     </select>
                   </div>
+                  <div class="settings-save-row">
+                    <p id="market-route-advice" class="meta" data-i18n-ignore></p>
+                    <button id="market-route-apply" type="button" class="button subtle" hidden>采用建议</button>
+                    <button id="market-route-test" type="button" class="button subtle">重新测速</button>
+                  </div>
+                  <dl class="settings-facts market-route-facts">
+                    <div><dt>全球（.com）</dt><dd id="market-probe-global" data-i18n-ignore>—</dd></div>
+                    <div><dt>中国内地（.cn）</dt><dd id="market-probe-mainland" data-i18n-ignore>—</dd></div>
+                    <div><dt>最近收到推送</dt><dd id="market-push-age" data-i18n-ignore>—</dd></div>
+                    <div><dt>近期历史缺口</dt><dd id="market-repair" data-i18n-ignore>—</dd></div>
+                  </dl>
+                  <p id="market-route-details" class="meta" data-i18n-ignore></p>
                   <p id="market-region-status" class="meta" role="status" data-i18n-ignore></p>
                   <p id="market-region-hint" class="meta" data-i18n hidden>从中国内地访问时，可切换到内地域名。</p>
                 </div>
@@ -615,13 +629,18 @@
             <div id="agent-settings-desktop" class="settings-section" hidden>
               <p class="settings-description">在终端运行安装命令，按输出注册 MCP，然后重启客户端。</p>
               <div class="settings-field"><label for="agent-settings-host">客户端</label>
-                <select id="agent-settings-host"><option>Codex</option><option>Qoder</option></select>
+                <select id="agent-settings-host"><option>Codex</option><option value="claude">Claude Code</option><option>Qoder</option></select>
               </div>
               <label for="agent-setup-command">Skill 安装命令</label>
               <input id="agent-setup-command" readonly spellcheck="false" dir="ltr" />
               <div class="settings-save-row"><button id="copy-agent-command" type="button" class="button subtle">复制安装命令</button></div>
-              <label><input id="agent-control-enabled" type="checkbox" /> 允许本机 Agent 操作图表和脚本库</label>
+              <label><input id="agent-control-enabled" type="checkbox" /> 允许本机 Agent 操作图表、脚本库并准备回测行情</label>
+              <label><input id="agent-action-watchlist" type="checkbox" disabled /> 允许编辑自选（批量或移除需确认）</label>
+              <label><input id="agent-action-screener" type="checkbox" disabled /> 允许启动和取消筛选</label>
+              <label><input id="agent-action-alerts" type="checkbox" disabled /> 允许准备提醒（启用需确认）</label>
+              <label id="agent-follow-windows-setting" hidden><input id="agent-follow-windows" type="checkbox" disabled /> 本次会话允许控制随任务新开的工作台窗口</label>
               <p class="settings-description">控制许可仅在当前界面打开期间有效。MCP 研究工具可在界面关闭后使用。</p>
+              <p class="settings-description">开启后关闭设置，试着说「用超级趋势做空三倍做多中国，看看日线回测」。</p>
               <dl class="settings-agent-identity">
                 <div><dt>工作区</dt><dd id="agent-settings-workspace" dir="ltr"></dd></div>
                 <div><dt>本机控制</dt><dd id="agent-settings-connection"></dd></div>

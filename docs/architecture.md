@@ -6,9 +6,9 @@
 flowchart TB
     browser["Browser workbench<br/>Up to four windows"]
     desktop["macOS desktop app<br/>Tauri WebView"]
-    agent["Codex, Qoder and other MCP clients"]
+    agent["Codex, Claude Code, Qoder and other MCP clients"]
     host["Local Rust service<br/>Market data, settings and alerts"]
-    research["Node.js research service<br/>Samples, drafts and experiments"]
+    research["Node.js research service<br/>Projects, factors and experiments"]
     feeds["Longbridge live and history<br/>Tencent and Yahoo daily bars"]
     history[("SQLite market history<br/>Separate sources and settings")]
     engines["Research engines<br/>PineTS · OpenPineScript · ML4T"]
@@ -61,6 +61,15 @@ Independent backtests offer relative date ranges alongside custom dates. Pine ru
 The Python templates use a long-only cash account. They accept fixed share counts, cash targets, and equity percentages. Cash and equity targets convert to shares at the signal close, with fills and cash checks at the next open. The templates also support closing-price stops, profit targets, and account drawdown halts. Reports replay the archived risk events at the trigger bar. [ML4T runner](../research/ml4t-runner.py)
 
 The watchlists, chart layouts and Pine screener support day-to-day monitoring. Bar replay supports simulated orders. A saved Longbridge draft can enter forward observation once the user confirms it in the workbench. [Chart entry point](../src/main.ts) · [Script alerts and observation](../src-tauri/src/script_alerts.rs)
+
+## Project records and recovery
+
+Both the workbench and the local MCP server use the [project service](../research/project-operations.mjs). A project stores references to script revisions and frozen data, so editing a draft later preserves the baseline. The [project store](../research/project-store.mjs) tracks revisions, grants and write receipts. Separate windows can display different projects from the same workspace.
+
+1. The [event calendar](../research/events/calendar.mjs) aligns dated releases with eligible daily bars. A sample records its time policy and content hash. Check that the source actually covers the comparison period.
+2. The [factor service](../research/factor-operations.mjs) computes series and evaluates forward returns. A threshold can become a frozen entry rule. A rule constrains entries only.
+3. A [research task](../research/project-research.mjs) records the plan and completed runs. Each advance is bounded. A client can reconnect, read progress, then continue the original task. Reusing a request ID with identical arguments lets the client recover a write result.
+4. [Review a project](projects.md#english-walkthrough) by following an experiment back to the report, event sample, strategy revision and exact market snapshot. A saved news reference by itself does not establish use in an experiment.
 
 ## 软件版本与升级
 

@@ -169,7 +169,7 @@ function waitForScan<T>(work: Promise<T>, signal: AbortSignal) {
 
 export function createPineScreenerScanner({ load, calculate }: ScanDependencies) {
   let pending = Promise.resolve();
-  return async (request: PineScreenerScanRequest, signal: AbortSignal, onProgress?: (count: number, total: number) => void): Promise<PineScreenerScan> => {
+  return async (request: PineScreenerScanRequest, signal: AbortSignal, onProgress?: (count: number, total: number, row:PineScreenerRow) => void): Promise<PineScreenerScan> => {
     signal.throwIfAborted();
     if (!allowedPeriods.includes(request.period)) throw new Error('Pine 选股不支持该 K 线周期。');
     if (pineScriptKind(request.script.source) !== 'indicator') throw new Error('Pine 选股只运行 indicator() 指标。');
@@ -235,7 +235,8 @@ export function createPineScreenerScanner({ load, calculate }: ScanDependencies)
         const result = await scanOne(scope[index]);
         signal.throwIfAborted();
         completed[index] = result;
-        onProgress?.(++checked, scope.length);
+        const {row,readings}=result;
+        onProgress?.(++checked, scope.length,{...row,values:Object.fromEntries((readings??[]).map(r=>[r.column.id,r.value]))});
       }
     }
 

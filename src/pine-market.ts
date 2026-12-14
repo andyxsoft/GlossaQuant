@@ -51,7 +51,8 @@ export class LocalPineMarket implements IProvider {
   private readonly candles: Kline[];
   private readonly periods = new Map<string, Kline[]>();
 
-  constructor(private readonly dataset: Dataset, private readonly timeframe: string, private readonly tickSize?: number) {
+  constructor(private readonly dataset: Dataset, private readonly timeframe: string, private readonly tickSize?: number,
+    private readonly forming = false) {
     this.candles = candleData(dataset);
     this.longbridge = isLongbridgePineDataset(dataset);
   }
@@ -80,7 +81,9 @@ export class LocalPineMarket implements IProvider {
     const previous = this.periods.get(target.key);
     if (previous) return previous;
     if (this.dataset.priceBasis === 'forward') throw new Error('前复权图表暂时无法合成跨周期行情');
-    const { bars, incomplete } = aggregatePineMarket(this.dataset, this.dataset.name, target.key);
+    // The forming base candle must not complete a higher timeframe early.
+    const prefix = this.forming ? { ...this.dataset, candles: this.dataset.candles.slice(0, -1) } : this.dataset;
+    const { bars, incomplete } = aggregatePineMarket(prefix, this.dataset.name, target.key);
     this.warnings.add('跨周期数据按当前长桥样本及交易时段合成，已收盘完整周期才参与计算。');
     if (incomplete) this.warnings.add('当前样本中的不完整高周期已略过。');
     const candles = candleData({ ...this.dataset, interval: target.seconds, pineTimeframe: target.key, candles: bars });

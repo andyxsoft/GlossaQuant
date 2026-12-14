@@ -1,8 +1,12 @@
 # Built-in indicators and example strategies
 
-[简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
+[Documentation](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
 In **Indicators and strategies**, open **Workbench indicator examples** to add an indicator or **Workbench strategy examples** to run a backtest. Periods count bars at the chart or backtest interval. The indicator list and the strategy editor show the Pine v6 scripts used by the workbench.
+
+[EMA crossovers](#ema-crossovers) · [RSI](#rsi) · [MACD](#macd) · [Bollinger Bands](#bollinger-bands) · [Supertrend](#supertrend) · [Example strategies](#example-strategies)
+
+Use the indicators to locate signals, then check simulated fills in a strategy report. The [agent tutorial](../agent.md#固定策略和样本) uses a separate EMA script with different periods and order sizing.
 
 ## EMA crossovers
 

@@ -60,6 +60,7 @@ const toolbarActions: readonly ButtonAction[] = [
   ['open-script-alerts', 'script', ['打开脚本提醒', 'Open script alerts']],
   ['tab-pine', 'script', ['打开 Pine 编辑器', 'Open Pine Editor'], '⌘2'],
   ['tab-backtest', 'research', ['打开策略回测', 'Open strategy backtest'], '⌘3', ['策略测试', 'strategy tester']],
+  ['open-research-projects', 'research', ['打开研究项目', 'Open research projects']],
   ['open-research-runs', 'research', ['打开历史回测', 'Open saved backtests'], '⌘4'],
   ['open-research-drafts', 'research', ['打开策略草稿', 'Open strategy drafts']],
   ['open-run-comparison', 'research', ['对照两份回测', 'Compare backtests']],

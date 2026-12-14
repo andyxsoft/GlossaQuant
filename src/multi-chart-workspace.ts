@@ -13,9 +13,9 @@ import { makeDemo, type Candle, type Dataset } from './data';
 import type { IndicatorPanePreferences } from './indicator-pane-layout';
 import { onLocaleChange, t } from './i18n';
 import type { MarketExchangeStatusSource } from './market-exchange-status';
-import {
-  desktop, lastMarketSelection, marketError, marketPeriodLabel, marketSelection, sameMarketSelection, type MarketSelection,
-} from './market-feed';
+import { hasWorkbenchHost as desktop } from './workbench-host';
+import { lastMarketSelection, marketError, marketPeriodLabel, marketSelection, sameMarketSelection,
+  type MarketSelection } from './market-feed';
 import { createMultiChart, type MultiChartOptions, type MultiChartPeer, type PeerComparisonSnapshot } from './multi-chart';
 import { loadMultiChartData, withSecondarySessionDefault } from './multi-chart-data';
 import { createMultiChartFocusViewport } from './multi-chart-focus-viewport';
@@ -440,7 +440,7 @@ export function createMultiChartWorkspace(host: HTMLElement, settingsHost: HTMLE
     onUpdate: controller.receiveMarketUpdate,
   }) : undefined;
 
-  const menu = createMultiChartLayoutMenu(settingsHost, chooseMode, (key, enabled) => {
+  function setSync(key: keyof MultiChartLayout['sync'], enabled: boolean) {
     if (key === 'symbol' || key === 'period') {
       if (options.canChangeLinks?.() === false) { menu.render(settings, suspended || replaying); return; }
       settings.slots = selections();
@@ -448,7 +448,8 @@ export function createMultiChartWorkspace(host: HTMLElement, settingsHost: HTMLE
     settings.sync[key] = enabled;
     save();
     if (key === 'indicators') refreshIndicators();
-  }, addSlot);
+  }
+  const menu = createMultiChartLayoutMenu(settingsHost, chooseMode, setSync, addSlot);
   const resize = createMultiChartResize(host, {
     read: () => settings.ratios,
     change(axis, ratio, commit) {
@@ -771,6 +772,29 @@ export function createMultiChartWorkspace(host: HTMLElement, settingsHost: HTMLE
       if (focusedChart === undefined) activeChart = slotAt(host.ownerDocument.activeElement) ?? activeChart;
       const slot = focusedChart ?? activeChart;
       return !suspended && slot !== 0 && chartPeers.some(({ id }) => id === slot) ? slot : 0;
+    },
+    viewState() {
+      return { mode: settings.mode, slots: [0 as const, ...settings.activeSlots], sync: { ...settings.sync },
+        link_groups: structuredClone(settings.linkGroups), ratios: { ...settings.ratios }, focused: focusedChart ?? null,
+        suspended, locked: restoringLayout || replaying || focusResizing || chartPeers.some(peer => peer.isDrawingInteraction()) };
+    },
+    chartForSlot(slot: FocusSlot) {
+      return slot === 0 ? options.primary : settings.activeSlots.includes(slot) ? readBacktestSource(slot)?.view : undefined;
+    },
+    focusSlot(slot: FocusSlot | null) {
+      if (slot === null) { setChartFocus(undefined); return true; }
+      return focusedChart === slot || toggleChartFocus(slot);
+    },
+    agentLayout: chooseMode,
+    agentLink(key: 'symbol' | 'period' | 'range' | 'crosshair', enabled: boolean) {
+      if (options.canChangeLinks?.() === false || replaying || suspended) return false;
+      // Explicitly unlinking all charts must also remove A-D membership for this axis.
+      if ((key === 'symbol' || key === 'period') && !enabled) {
+        settings.slots = selections();
+        settings.linkGroups[key] = [null, null, null, null];
+      }
+      setSync(key, enabled);
+      return true;
     },
     agentCharts() {
       const current = linkedSelections();

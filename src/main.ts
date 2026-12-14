@@ -1,4 +1,5 @@
 import { chartPineCacheKey, createChartPineCache } from './chart-pine-cache';
+import { expensivePreview, recordPreviewTime, runChartLayers } from './chart-layers';
 import { browserScreen } from './browser-screen';
 import { exactSymbol } from './symbols';
 import { marketDataSourceState, onMarketDataSourceChange, requireMarketData, selectMarketDataSource, supportsMarketData, type MarketDataSource } from './market-data-gateway';
@@ -12,11 +13,18 @@ import './history-view.css';
 import './chart-legends.css';
 import './script-sidebar.css';
 import { connectDesktopAlerts } from './alerts-desktop';
-import { AgentOperationError, agentPage, connectAgentWorkspace, type AgentChartSlot, type AgentRequest } from './agent-workspace';
+import { agentMarketDefaults } from './agent-market';
+import { createAgentDispatcher } from './agent-dispatch';
+import { createAgentQueries } from './agent-queries';
+import { agentCompatibility, createAgentScripts } from './agent-scripts';
+import { registerAgentWindow } from './agent-windows';
+import { createAgentActions } from './agent-actions';
+import { createAgentViewController } from './agent-view-controller';
+import { AgentOperationError, connectAgentWorkspace, type AgentChartSlot } from './agent-workspace';
 import { createAppSettings } from './app-settings';
 import { defaultChartAxes, lastDemoInterval, rememberDemoInterval, workbenchPreferences } from './workbench-preferences';
 import { createBacktestReport, type BacktestReportEntry } from './backtest';
-import { createIndependentBacktest, type CsvWorkspaceDataset } from './backtest-workspace';
+import type { CsvWorkspaceDataset } from './backtest-workspace';
 import { installBacktestCsvGuide } from './backtest-csv-guide';
 import { startExternalCsvSource, type ExternalCsvChanges, type ExternalCsvUpdate } from './external-csv-source';
 import type { BacktestTradeTarget } from './backtest-trade-focus';
@@ -34,7 +42,7 @@ import { captureChartIntervalPosition, loadChartIntervalHistory, restoreChartInt
 import { createChartPriceScaleControl } from './chart-price-scale-control';
 import { chartRangeBounds, chartRangePeriods, type ChartRangePreset } from './chart-range';
 import { createChartRangeControl, type ChartRangeControlState } from './chart-range-control';
-import { loadChartRangeHistory, readChartHistoryPage } from './chart-range-history';
+import { loadChartRangeHistory, loadEarlierPage, type HistoryPageState } from './chart-range-history';
 import { createChartScriptSettings, type ChartScriptSettingsDraft } from './chart-script-settings';
 import { bindChartStyleControl } from './chart-style-control';
 import { createChartTableView } from './chart-table-view';
@@ -54,12 +62,15 @@ import { createForwardHistoryView } from './forward-history-view';
 import { getLocale, initializeLocale, onLocaleChange, t } from './i18n';
 import { createIndicatorTemplates } from './indicator-templates';
 import { createLiveWorkspace } from './live-workspace';
+import { startupMarket } from './market-selection';
 import { bindStockHistoryDialog } from './stock-history-dialog';
 import { readRecentStockHistory, stockPriceBasisLabel, stockSourceCapabilities, stockSourceLabel, type OnlineStockSource } from './stock-history';
 import { bindMarketExchangeStatus, createMarketExchangeStatusSource } from './market-exchange-status';
 import { englishMessages } from './locales/en';
-import { desktop, desktopBridge, invokeResearch, isCustomMarketPeriod, lastMarketSelection, marketError, marketPeriodLabel, marketPeriodSeconds, marketPeriodTimeframe,
-  marketSelection as makeMarketSelection, normalizeMarketPeriod, sameMarketSelection, saveNativeChartExport, setNativeLocale,
+import { hasWorkbenchHost as desktop, workbenchHost as desktopBridge, saveNativeChartExport, setNativeLocale } from './workbench-host';
+import { invokeResearch } from './research-client';
+import { isCustomMarketPeriod, lastMarketSelection, marketError, marketPeriodLabel, marketPeriodSeconds,
+  marketPeriodTimeframe, marketSelection as makeMarketSelection, normalizeMarketPeriod, sameMarketSelection,
   type MarketPeriod, type MarketSelection, type MarketUpdate } from './market-feed';
 import { createMarketProfileCache, type MarketProfileData } from './market-profile';
 import type { MarketMicrostructureSnapshot } from './market-microstructure';
@@ -68,12 +79,12 @@ import type { ChartIndicatorOption } from './multi-chart-indicators';
 import type { ChartSlot } from './multi-chart-layout';
 import { createParameterControls } from './parameters';
 import { createQuickSearch, type QuickSearchCommand } from './quick-search';
-import { maxScriptSize, runPine, type PineResult, type Placement } from './pine';
-import { createPineEditor } from './pine-editor';
-import { pineSourceBlocker } from './pine-runtime-source';
-import { createPineScreenerScanner, type PineScreenerScript } from './pine-screener-model';
-import { createPineScreenerView } from './pine-screener-view';
+import { maxScriptSize, type PineResult, type Placement } from './pine';
+import { runChartScripts, runPine } from './pine-worker-client';
+import { createDeferredEditor, deferredView } from './lazy-workbench';
+import type { PineScreenerScript } from './pine-screener-model';
 import { createResearchWorkspace, type StoredRun } from './research-workspace';
+import { connectResearchProjects } from './research-projects';
 import { createResearchDraftsView } from './research-drafts-view';
 import { createResearchComparisonDialog } from './research-comparison-dialog';
 import { createResearchObservationView, type DraftObservationPreview } from './research-observation-view';
@@ -81,14 +92,12 @@ import { createResearchViews, type ResearchTradeFocusScope } from './research-vi
 import { createReplayPanel, type ReplayFrameMeta } from './replay';
 import { readWorkspaceScripts, type WorkspaceScript as Script } from './script-configuration';
 import { createScriptImport, maxTradingViewScriptUrlLength, parseTradingViewScriptUrl, pineScriptKind, type PublishedScript } from './script-import';
-import { alertPlots, type ScriptAlertMonitorState, type ScriptAlertCandidate, type ScriptAlertEvent,
-  type ScriptAlertRule, type ScriptAlertSnapshot } from './script-alerts';
-import { createScriptAlertsView } from './script-alerts-view';
+import { alertPlots, type ScriptAlertCandidate, type ScriptAlertRule } from './script-alerts';
+import { connectScriptAlerts } from './script-alert-workspace';
 import { loadScriptLibrary, presetEntries, saveLibraryEntry, saveScriptFavorite, saveScriptWorkspace, workspaceScriptsKey, type LibraryEntry } from './script-library';
 import { createScriptSidebar, showLibraryEntries, showScriptFavorites, type LibraryActions } from './script-library-view';
-import { createStockScreener, type ScreenerScanProgress } from './stock-screener';
+import { connectScreeners } from './screener-workspace';
 import { connectWatchlistAlerts } from './watchlist-alerts';
-import type { ScreenerPage } from './stock-screener-model';
 import { createCompanyEventsPanel, type MarketCompanyEvents } from './symbol-company-events';
 import { createSymbolProfileView } from './symbol-profile-view';
 import { createSymbolNewsCache, type SymbolNewsKind, type SymbolNewsSnapshot } from './symbol-news';
@@ -103,7 +112,7 @@ import { createWorkspaceProfiles, readChartPresentation, type ChartPresentation,
 import { createWatchlist } from './watchlist';
 
 const find = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-initializeLocale();
+await initializeLocale();
 function syncNativeLanguage(locale = getLocale()) {
   void setNativeLocale(locale)?.catch((error) => console.warn('Unable to set workbench menu language', error));
 }
@@ -116,10 +125,13 @@ let defaultEditorName: string | undefined;
 scriptName.addEventListener('input', () => { defaultEditorName = undefined; });
 const position = find<HTMLSelectElement>('placement');
 const runButton = find<HTMLButtonElement>('run-script');
-const source = createPineEditor(find('pine-source-editor'), {
+function moduleLoadFailed() {
+  setDataError(t('模块加载失败，请重试。'));
+}
+const source = createDeferredEditor(find('pine-source-editor'), find('pine-panel'), {
   onEdit: refreshParameters,
   onRun: () => { if (!runButton.disabled) applyScript(); },
-});
+}, moduleLoadFailed);
 const examplePicker = find<HTMLSelectElement>('example');
 const scriptStatus = find<HTMLParagraphElement>('script-status');
 const pineInput = find<HTMLInputElement>('pine-file');
@@ -166,19 +178,6 @@ const view = createWorkspaceChart(find('chart'), {
     rememberChartPresentation();
   },
 });
-const chartTextPrompt = createChartTextPrompt();
-const chartTools = createChartTools(find('chart-tools'), view.chart, view.priceSeries, () => {
-  if (!pickingAnchor) return;
-  pickingAnchor = false;
-  refreshParameters();
-  message('');
-}, { requestText: chartTextPrompt.open });
-const report = createBacktestReport((result) => backtestView()?.setStrategyTrades(result), {
-  navigate: (target) => focusBacktestTrade(target, 'pine'),
-  canNavigate: (target) => backtestView()?.canFocusBacktestTrade(target) ?? false,
-  clear: () => clearBacktestTrade('pine'),
-});
-const updateParameters = createParameterControls((inputs) => applyScript(inputs));
 const timeAxesKey = 'local-indicator-workbench.time-axes.v1';
 const presentationKey = 'local-indicator-workbench.chart-presentation.v1';
 let presentation = loadChartPresentation();
@@ -200,7 +199,7 @@ let dataset = makeDemo(demoInterval);
 let marketSelection: MarketSelection | undefined;
 let currentCsvDatasetId: string | undefined;
 let releaseExternalChart = () => {};
-let historyPage: { pending?: AbortController; exhausted?: boolean; retryAt?: number } = {};
+let historyPage: HistoryPageState = {};
 let intervalPosition: { selection: MarketSelection; anchor: ChartIntervalPosition; abort: AbortController; cached?: Dataset } | undefined;
 let rangeRequest: { preset: ChartRangePreset; selection: MarketSelection; abort: AbortController } | undefined;
 let rangeFeedback: Pick<ChartRangeControlState, 'selected' | 'warning' | 'retry'> = {};
@@ -234,6 +233,57 @@ let editingLibrarySource: LibraryEntry | undefined;
 let selected = scripts[0]?.id ?? '';
 let sharedChartScripts = scripts.map((script) => ({ script, visible: script.visible }));
 let busy = false;
+await showStartupMarket();
+
+async function showStartupMarket() {
+  const initial = await startupMarket();
+  if (!initial) return;
+  const { selection: { symbol, period, tradeSessions }, snapshot: { candles } } = initial;
+  const cachedData: Dataset = { name: symbol, interval: marketPeriodSeconds(period), candles, hasVolume: true,
+    marketTradeSessions: tradeSessions, pineTimeframe: marketPeriodTimeframe(period), cadenceLabel: marketPeriodLabel(period) };
+  // Use the actual chart, viewport and confirmed bars. Keep the workspace
+  // unavailable until its commands and the normal subscription are bound.
+  busy = true;
+  view.setPriceStyle(presentation.style);
+  view.setTimeAxes(timeAxes);
+  view.setPriceScale(presentation.priceScale);
+  view.setDisplayPreferences(presentation.displayPreferences);
+  view.setData(cachedData);
+  view.showLatestBars(workbenchPreferences().chartVisibleBars);
+  find('dataset-title').textContent = symbol;
+  find('chart-symbol-code').textContent = symbol;
+  find('sample-badge').hidden = true;
+  find('market-state').textContent = t('正在同步');
+  find('dataset-details').textContent = [t('{count} 根 K 线', { count: candles.length.toLocaleString(getLocale()) }),
+    t(marketPeriodLabel(period)), t('本地缓存')].join(' · ');
+  // Yield to paint without relying on animation frames in background tabs.
+  if (!document.hidden) {
+    const inert = document.body.inert;
+    document.body.inert = true;
+    await new Promise<void>(resolve => {
+      const timeout = window.setTimeout(resolve, 80);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        window.clearTimeout(timeout);
+        // Continue in a new task so the second frame can actually paint.
+        window.setTimeout(resolve, 0);
+      }));
+    });
+    document.body.inert = inert;
+  }
+}
+const chartTextPrompt = createChartTextPrompt();
+const chartTools = createChartTools(find('chart-tools'), view.chart, view.priceSeries, () => {
+  if (!pickingAnchor) return;
+  pickingAnchor = false;
+  refreshParameters();
+  message('');
+}, { requestText: chartTextPrompt.open });
+const report = createBacktestReport((result) => backtestView()?.setStrategyTrades(result), {
+  navigate: (target) => focusBacktestTrade(target, 'pine'),
+  canNavigate: (target) => backtestView()?.canFocusBacktestTrade(target) ?? false,
+  clear: () => clearBacktestTrade('pine'),
+});
+const updateParameters = createParameterControls((inputs) => applyScript(inputs));
 const workspaceEvents = new EventTarget();
 const sourcePanel = document.createElement('div');
 sourcePanel.className = 'market-source-capabilities';
@@ -473,6 +523,7 @@ const live = createLiveWorkspace(
     await completePrimaryIntervalPosition(signal);
   },
   () => {
+    view.previewCandle();
     marketCalculation?.abort();
     window.clearTimeout(marketTimer);
     marketTimer = undefined;
@@ -483,6 +534,22 @@ const live = createLiveWorkspace(
     if (replay.isActive()) void replay.exit().then(live.flush);
   },
   (period) => requestDemoInterval(period === '5m' ? 300 : 3600),
+  async (sample, signal) => {
+    // Only one predicted chart and one worker. Never publish into the
+    // active script map or start a strategy, alert or research run here.
+    const candidates = scripts.filter(script => script.visible && expensivePreview(script.source)
+      && /^\s*indicator\s*\(/m.test(script.source));
+    candidates.sort((a, b) => Number(b.source.includes('request.security')) - Number(a.source.includes('request.security')));
+    for (const script of candidates) {
+      if (signal.aborted || document.hidden || busy || study || storedRun) return;
+      try {
+        const { inputs, warnings } = prepareScript(script, sample);
+        if (!chartPineCacheKey(sample, script.source, inputs, warnings)) continue;
+        await executeScript(script, sample, signal, true);
+      } catch { /* An explicit open still reports its own errors. */ }
+      return;
+    }
+  },
 );
 const alerts = connectDesktopAlerts(find('open-alerts'), {
   readMarket() {
@@ -497,7 +564,13 @@ const alerts = connectDesktopAlerts(find('open-alerts'), {
 });
 const scriptAlertLauncher = find<HTMLButtonElement>('open-script-alerts');
 const createScriptAlert = find<HTMLButtonElement>('create-script-alert');
-const scriptAlerts = desktopBridge && connectScriptAlerts(desktopBridge);
+const scriptAlerts = desktopBridge && connectScriptAlerts({
+  bridge: desktopBridge, scriptAlertLauncher, scripts: () => scripts, cached, scriptAlertCandidate,
+  openChart(selection) {
+    if (storedRun) leaveStoredRun();
+    live.openSelection(selection);
+  },
+});
 if (scriptAlerts) {
   scriptAlertLauncher.hidden = false;
   createScriptAlert.hidden = false;
@@ -519,126 +592,11 @@ function scriptAlertCandidate(id: string): ScriptAlertCandidate | undefined {
   }
 }
 
-function connectScriptAlerts(bridge: NonNullable<typeof desktopBridge>) {
-  const invoke = <T>(command: string, args: Record<string, unknown> = {}) => bridge.core.invoke<T>(command, args);
-  const list = () => invoke<ScriptAlertSnapshot>('list_script_alerts');
-  const view = createScriptAlertsView(scriptAlertLauncher, {
-    list,
-    async create(draft) {
-      const current = scriptAlertCandidate(draft.scriptId);
-      const script = scripts.find(({ id }) => id === draft.scriptId);
-      const result = cached.get(draft.scriptId);
-      if (!current || !script || !result || !sameMarketSelection(current.selection, draft.selection)) {
-        throw new Error(t('当前图表或脚本已变更，请重新选取。'));
-      }
-      const { frequency, expiresAt, realtime } = draft;
-      let { condition } = draft;
-      const missingCondition = () => new Error(t('当前脚本没有此提醒条件。'));
-      switch (condition.kind) {
-        case 'plot':
-          if (!current.plots.includes(condition.plot)) throw missingCondition();
-          break;
-        case 'fills':
-          if (current.kind !== 'strategy') throw missingCondition();
-          break;
-        case 'alertcondition': {
-          const id = condition.conditionId;
-          const definition = current.alertConditions?.find((item) => item.id === id);
-          if (!definition) throw missingCondition();
-          condition = { ...condition, title: definition.title };
-          break;
-        }
-        case 'alertCalls':
-          if (!current.hasAlertCalls || (condition.includeFills && current.kind !== 'strategy')) throw missingCondition();
-          break;
-      }
-      const rule = await invoke<ScriptAlertRule>('create_script_alert', { input: {
-        market: current.selection, scriptName: script.name, source: script.source,
-        inputs: Object.fromEntries(result.inputs.map(({ id, value }) => [id, value])), condition, frequency, expiresAt, realtime,
-      } });
-      monitor.refresh();
-      return rule;
-    },
-    async pause(id, paused) {
-      await invoke('set_script_alert_paused', { id, paused });
-      monitor.refresh();
-    },
-    async remove(id) {
-      await invoke('delete_script_alert', { id });
-      monitor.refresh();
-    },
-    chartScripts: () => scripts.flatMap(({ id }) => scriptAlertCandidate(id) ?? []),
-    notificationsEnabled: () => invoke<boolean>('get_alert_notifications_enabled'),
-    requestNotifications: (enabled) => invoke<boolean>('set_alert_notifications_enabled', { enabled }),
-    openChart(selection) {
-      if (storedRun) leaveStoredRun();
-      live.openSelection(selection);
-    },
-  });
-  const monitor = {
-    refresh: () => {
-      void invoke<ScriptAlertMonitorState>('get_script_alert_monitor_status')
-        .then(state => view.setMonitor(state), () => view.setMonitor('unavailable'));
-      view.receive();
-    },
-  };
-  void bridge.event.listen<ScriptAlertMonitorState>('script-alert-monitor-status', ({ payload }) => view.setMonitor(payload))
-    .catch(() => console.warn('Unable to initialize script alert status'));
-  void bridge.event.listen('script-alert-monitor-changed', () => view.receive())
-    .catch(() => console.warn('Unable to initialize script alert history events'));
-  void bridge.event.listen<ScriptAlertEvent>('script-alert-triggered', ({ payload }) => view.receive(payload))
-    .catch(() => console.warn('Unable to initialize script alert events'));
-  return { view, monitor };
-}
 const screenerLauncher = find<HTMLButtonElement>('open-stock-screener');
 const pineScreenerLauncher = find<HTMLButtonElement>('open-pine-screener');
-let stockScreener: ReturnType<typeof createStockScreener> | undefined;
-let pineScreener: ReturnType<typeof createPineScreenerView> | undefined;
-if (desktopBridge) {
-  const bridge = desktopBridge;
-  screenerLauncher.hidden = false;
-  stockScreener = createStockScreener(screenerLauncher, {
-    async search(request, signal, onProgress) {
-      if (!request.symbols) return bridge.core.invoke<ScreenerPage>('screen_market_stocks', { request });
-      const requestId = crypto.randomUUID();
-      const unlisten = await bridge.event.listen<ScreenerScanProgress & { requestId: string }>('stock-screener-scan-progress', ({ payload }) => {
-        if (payload?.requestId === requestId) onProgress(payload);
-      }).catch(() => undefined);
-      const cancel = () => { void bridge.core.invoke('cancel_market_screen_request', { requestId }).catch(() => undefined); };
-      try {
-        if (signal.aborted) throw new DOMException('Screening cancelled', 'AbortError');
-        signal.addEventListener('abort', cancel, { once: true });
-        return await bridge.core.invoke<ScreenerPage>('screen_market_stocks', { request: { ...request, requestId } });
-      } finally {
-        signal.removeEventListener('abort', cancel);
-        unlisten?.();
-      }
-    },
-    scopes: watchlist.screenerScopes,
-    flagButton: watchlist.screenerFlagButton,
-    openChart: watchlist.openChart,
-    addToWatchlist: watchlist.addToWatchlist,
-    inWatchlist: watchlist.inWatchlist,
-  });
-  const scan = createPineScreenerScanner({
-    async load(symbol, period, refresh, signal) {
-      signal.throwIfAborted();
-      const sample = await bridge.core.invoke<{ candles: Candle[]; source: 'cache' | 'longbridge'; warning?: string }>(
-        'read_pine_screener_sample', { symbol, period, refresh },
-      );
-      signal.throwIfAborted();
-      const dataset: Dataset = { name: symbol, candles: sample.candles, hasVolume: true,
-        interval: marketPeriodSeconds(period), pineTimeframe: marketPeriodTimeframe(period), marketTradeSessions: 'intraday' };
-      return { dataset, source: sample.source, warning: sample.warning };
-    },
-    calculate(dataset, script, signal) {
-      return runPine(dataset, script.source, script.inputs, signal, { confirmedBars: true });
-    },
-  });
-  pineScreener = createPineScreenerView(pineScreenerLauncher, { scopes: watchlist.pineScreenerScopes, scripts: pineScreenerScripts,
-    scan, openChart: watchlist.openChart });
-  pineScreenerLauncher.hidden = false;
-}
+const screeners = desktopBridge && connectScreeners({
+  bridge: desktopBridge, screenerLauncher, pineScreenerLauncher, watchlist, pineScreenerScripts, moduleLoadFailed,
+});
 
 function priceAlertAction(symbol: string, price: number): ChartContextAction | undefined {
   if (!alerts || price <= 0) return;
@@ -949,48 +907,55 @@ live.onPeriodChoicesChange(() => {
   researchViews.refresh();
 });
 const research = createResearchWorkspace(researchViews.makePineRequest, openStoredRun, leaveStoredRun, exclusively);
-const independentBacktest = createIndependentBacktest({
-  chart: find('workspace'),
-  compare: run => researchComparison.open(run),
-  capture() {
-    const { dataset: sample, selection, view: chartView } = backtestSource();
-    const owner = researchBacktestContext();
-    const details = researchViews.workspaceConfiguration(owner);
-    const script = storedRun || details.python ? undefined : activePineStrategy() ?? selectedBacktestScript();
-    const result = script && (backtestSlot && chartView ? secondaryResults.get(chartView)?.get(script.id)?.result : cached.get(script.id));
-    const preset = script?.presetId ? presets.get(script.presetId) : undefined;
-    const strategy = script ? {
-      id: `chart:${backtestSlot}:${script.id}`, name: script.name, source: script.source,
-      parameters: result?.strategy ? prepareScript(script, sample).inputs : script.inputs ?? {},
-      builtin: preset?.name === script.name && preset?.source === script.source,
-    } : storedRun?.pine_source ? {
-      id: `archive:${storedRun.id}`, name: storedRun.name, source: storedRun.pine_source, parameters: storedRun.parameters,
-    } : undefined;
-    return {
-      id: JSON.stringify([backtestSlot, sample.name, sample.interval, selection?.tradeSessions, owner.csvDatasetId,
-        sample.priceBasisSnapshot, script?.id, script && strategyRevision(script), storedRun?.id, details.sample.period, details.followsRange, details.python,
-        ...(!details.followsRange ? [details.sample.from, details.sample.through] : [])]),
-      visibleRange: owner.visibleRange,
-      label: `${backtestSlotName(backtestSlot)} · ${sample.name}`, dataset: sample, market: selection,
-      csvId: !storedRun && !backtestSlot && sample.source === 'csv' ? currentCsvDatasetId : undefined,
-      strategy, ...details,
-      preview: storedRun ?? (script && result?.strategy ? {
-        id: `preview:${backtestSlot}:${script.id}`, name: script.name, snapshot_id: '', created_at: '',
-        engine: 'PineTS', dataset: sample, result: { ...result, strategy: result.strategy }, parameters: strategy?.parameters,
-        pine_source: strategy?.builtin ? strategy.source : undefined,
-      } : undefined),
-    };
-  },
-  strategies: () => [...presetEntries, ...libraryEntries]
-    .filter((entry) => entry.kind === 'strategy' && entry.source && entry.sourceAccess !== 'unavailable'),
+connectResearchProjects((id) => exclusively(async () => openStoredRun(await research.getRun(id))), (symbol,kind,signal)=>{
+  if(!newsOptions||!canReadSymbolNews())throw Error('请先在实时工作图启用长桥资讯。');
+  return newsOptions.load(symbol,{kind,refresh:true,signal});
 });
+const independentBacktest = deferredView(async () => {
+  const { createIndependentBacktest } = await import('./backtest-workspace');
+  return createIndependentBacktest({
+    chart: find('workspace'),
+    compare: run => researchComparison.open(run),
+    capture() {
+      const { dataset: sample, selection, view: chartView } = backtestSource();
+      const owner = researchBacktestContext();
+      const details = researchViews.workspaceConfiguration(owner);
+      const script = storedRun || details.python ? undefined : activePineStrategy() ?? selectedBacktestScript();
+      const result = script && (backtestSlot && chartView ? secondaryResults.get(chartView)?.get(script.id)?.result : cached.get(script.id));
+      const preset = script?.presetId ? presets.get(script.presetId) : undefined;
+      const strategy = script ? {
+        id: `chart:${backtestSlot}:${script.id}`, name: script.name, source: script.source,
+        parameters: result?.strategy ? prepareScript(script, sample).inputs : script.inputs ?? {},
+        builtin: preset?.name === script.name && preset?.source === script.source,
+      } : storedRun?.pine_source ? {
+        id: `archive:${storedRun.id}`, name: storedRun.name, source: storedRun.pine_source, parameters: storedRun.parameters,
+      } : undefined;
+      return {
+        id: JSON.stringify([backtestSlot, sample.name, sample.interval, selection?.tradeSessions, owner.csvDatasetId,
+          sample.priceBasisSnapshot, script?.id, script && strategyRevision(script), storedRun?.id, details.sample.period, details.followsRange, details.python,
+          ...(!details.followsRange ? [details.sample.from, details.sample.through] : [])]),
+        visibleRange: owner.visibleRange,
+        label: `${backtestSlotName(backtestSlot)} · ${sample.name}`, dataset: sample, market: selection,
+        csvId: !storedRun && !backtestSlot && sample.source === 'csv' ? currentCsvDatasetId : undefined,
+        strategy, ...details,
+        preview: storedRun ?? (script && result?.strategy ? {
+          id: `preview:${backtestSlot}:${script.id}`, name: script.name, snapshot_id: '', created_at: '',
+          engine: 'PineTS', dataset: sample, result: { ...result, strategy: result.strategy }, parameters: strategy?.parameters,
+          pine_source: strategy?.builtin ? strategy.source : undefined,
+        } : undefined),
+      };
+    },
+    strategies: () => [...presetEntries, ...libraryEntries]
+      .filter((entry) => entry.kind === 'strategy' && entry.source && entry.sourceAccess !== 'unavailable'),
+  });
+}, moduleLoadFailed);
 const backtestLauncher = find<HTMLButtonElement>('open-backtest-workspace');
 const maximizeBacktest = find<HTMLButtonElement>('maximize-backtest-workspace');
 const backtestFunding = find<HTMLButtonElement>('open-backtest-funding');
 backtestLauncher.hidden = maximizeBacktest.hidden = backtestFunding.hidden = !desktop;
-backtestLauncher.onclick = () => independentBacktest.open(backtestLauncher);
-maximizeBacktest.onclick = () => independentBacktest.maximize(maximizeBacktest);
-backtestFunding.onclick = () => independentBacktest.openFunding(backtestFunding);
+backtestLauncher.onclick = () => independentBacktest.use(view => view.open(backtestLauncher));
+maximizeBacktest.onclick = () => independentBacktest.use(view => view.maximize(maximizeBacktest));
+backtestFunding.onclick = () => independentBacktest.use(view => view.openFunding(backtestFunding));
 installBacktestCsvGuide();
 
 let externalChartUpdate: { update: ExternalCsvUpdate; dataset: Dataset; datasetId: string } | undefined;
@@ -1023,11 +988,11 @@ const externalCsv = startExternalCsvSource({
         flushExternalChartUpdate();
       }
     }
-    if (independentBacktest.isOpen() && (summary.changes?.inserted || summary.changes?.updated)) {
+    if (independentBacktest.current()?.isOpen() && (summary.changes?.inserted || summary.changes?.updated)) {
       window.clearTimeout(externalCatalogRefresh);
       externalCatalogRefresh = window.setTimeout(() => {
         externalCatalogRefresh = undefined;
-        if (independentBacktest.isOpen()) void independentBacktest.refreshCsv().catch(() => { /* Reload on next open. */ });
+        if (independentBacktest.current()?.isOpen()) void independentBacktest.current()?.refreshCsv().catch(() => { /* Reload on next open. */ });
       }, 500);
     }
     return summary.changes;
@@ -1415,7 +1380,7 @@ function selectScript(script?: Script, keepEditorHistory = false) {
   refreshControls();
 }
 
-function paint(pendingIndicators = false) {
+function paint(pendingIndicators = false, layersOnly = false) {
   if (storedRun) return;
   if (scripts.length !== sharedChartScripts.length || scripts.some((script, index) => {
     const prior = sharedChartScripts[index];
@@ -1427,13 +1392,16 @@ function paint(pendingIndicators = false) {
   const active = scripts.flatMap((script) => {
     const result = cached.get(script.id);
     return script.visible && result ? [{
-      id: script.id, name: script.name, presetId: script.presetId, placement: script.placement, plotStyles: script.plotStyles, result,
+      id: script.id, name: script.name, source: script.source, presetId: script.presetId, placement: script.placement, plotStyles: script.plotStyles, result,
     }] : [];
   });
-  notes = view.render(active, { pendingIndicators });
+  const confirmed = !study && historyMarket(dataset) ? dataset : undefined;
+  notes = view.render(active, { pendingIndicators, confirmed });
+  if (confirmed && provisional && !pendingIndicators) view.previewCandle(confirmed, provisional);
   for (const { id, result } of active) {
     if (result.warnings?.length) notes.set(id, [...result.warnings, ...(notes.get(id) ?? [])]);
   }
+  if (layersOnly) return;
   refreshBacktestReport();
   refreshControls();
 }
@@ -1612,7 +1580,9 @@ async function executeScript(script: Script, dataset = workingDataset(), signal?
   const key = livePreview ? chartPineCacheKey(dataset, script.source, inputs, warnings) : undefined;
   const previous = key !== undefined ? livePineCache.read(key, dataset) : undefined;
   if (previous) return previous;
+  const started = performance.now();
   const result = await runPine(dataset, script.source, inputs, signal, { reuseWorker: livePreview });
+  if (livePreview) recordPreviewTime(script.source, performance.now() - started);
   if (warnings.length) {
     result.warnings = [...warnings, ...(result.warnings ?? [])];
     if (result.strategy) result.strategy.warnings = [...warnings, ...result.strategy.warnings];
@@ -1764,7 +1734,7 @@ async function renderSharedIndicators(chart: typeof view, dataset: Dataset, ids:
     try {
       const result = readSecondaryResult(chart, dataset, script) ?? await executeScript(script, dataset, signal);
       results.set(id, { dataset, script, result });
-      overlays.push({ id, name, presetId, placement: script.placement, plotStyles: script.plotStyles, result });
+      overlays.push({ id, name, presetId, source: script.source, placement: script.placement, plotStyles: script.plotStyles, result });
     } catch (error) {
       issues.set(id, error instanceof Error ? error.message : String(error));
     }
@@ -1772,7 +1742,7 @@ async function renderSharedIndicators(chart: typeof view, dataset: Dataset, ids:
   if (signal.aborted) return;
   secondaryResults.set(chart, results);
   secondaryScriptIssues.set(chart, { dataset, messages: issues });
-  chart.render(overlays);
+  chart.render(overlays, { confirmed: dataset });
   chart.setStrategyTrades(overlays.find(({ result }) => result.strategy)?.result.strategy);
 }
 
@@ -2593,64 +2563,43 @@ async function prependWorkingHistory(current: Dataset, earlier: Candle[]) {
 }
 
 async function loadEarlierCandles() {
-  const page = historyPage;
-  if (storedRun || study?.mode === 'replay' || replay.isPicking() || replay.isActive()
-    || rangeRequest || page.pending || page.exhausted || performance.now() < (page.retryAt ?? 0)) return;
-  const current = workingDataset();
-  const selection = historyMarket(current);
-  const anchor = current.candles[0]?.time;
-  if (!selection || anchor === undefined) return;
-  const limit = Math.min(720, maxBars - current.candles.length);
-  if (limit <= 0) {
-    historyStatus.textContent = '已达到图表 K 线数量上限';
-    return;
-  }
-
-  const pending = new AbortController();
-  const { signal } = pending;
-  page.pending = pending;
-  historyStatus.textContent = '正在加载更早的 K 线…';
-  historyStatus.title = '';
-  let status = '';
-  let warning = '';
-  try {
-    const result = await readChartHistoryPage(selection, anchor, limit, signal);
-    while (busy && !signal.aborted) await waitForWorkspaceIdle(signal);
-    const working = workingDataset();
-    if (signal.aborted || working.candles[0]?.time !== anchor) return;
-    const capacity = maxBars - working.candles.length;
-    if (capacity <= 0) {
-      status = '已达到图表 K 线数量上限';
-      return;
-    }
-    const confirmed = result.candles.filter((bar) => bar.time < anchor);
-    const earlier = confirmed.slice(-capacity);
-    page.exhausted = result.exhausted && confirmed.length === earlier.length;
-    warning = result.warning ?? '';
-    if (earlier.length === capacity && !page.exhausted) status = '已达到图表 K 线数量上限';
-    else if (page.exhausted) status = '已到最早可用的 K 线';
-    else if (warning || earlier.length === 0) status = '历史行情加载失败，可继续拖动重试';
-    if (!earlier.length) return;
-    await exclusively(() => prependWorkingHistory(working, earlier));
-  } catch (error) {
-    status = '历史行情加载失败，可继续拖动重试';
-    warning = marketError(error);
-  } finally {
-    if (!signal.aborted) {
-      page.pending = undefined;
-      page.retryAt = status && !page.exhausted ? performance.now() + 1500 : undefined;
-      historyStatus.textContent = status;
-      historyStatus.title = warning;
-    }
-  }
+  if (storedRun || study?.mode === 'replay' || replay.isPicking() || replay.isActive() || rangeRequest) return;
+  const selection = historyMarket(workingDataset());
+  if (!selection) return;
+  await loadEarlierPage({
+    state: historyPage, selection, current: workingDataset,
+    async beforeApply(signal) {
+      while (busy && !signal.aborted) await waitForWorkspaceIdle(signal);
+    },
+    prepend: (working, earlier) => exclusively(() => prependWorkingHistory(working, earlier)),
+    refresh({ status, warning }) {
+      historyStatus.textContent = status ?? '';
+      historyStatus.title = warning ?? '';
+    },
+  });
 }
 
 async function renderWorkingChart(fit: boolean, preserveViewport = false, signal?: AbortSignal) {
   cached.clear();
   failed.clear();
+  const data = workingDataset();
+  // Paint verified hits together with the price instead of clearing the
+  // chart and then immediately rebuilding it on a hot switch.
+  if (signal && !study && data.candles.length >= 2 && data.candles.length <= 1200) {
+    for (const script of scripts) {
+      if (!script.visible) continue;
+      try {
+        const { inputs, warnings } = prepareScript(script, data);
+        const key = chartPineCacheKey(data, script.source, inputs, warnings);
+        const hit = key && livePineCache.read(key, data);
+        if (hit) cached.set(script.id, hit);
+      } catch { /* Calculate reports invalid inputs alongside the other scripts. */ }
+    }
+  }
+  const calculating = data.candles.length >= 2 && scripts.some(script => script.visible && !cached.has(script.id));
   const render = () => {
     setWorkingChartData();
-    paint(true);
+    paint(calculating);
   };
   if (preserveViewport) view.preserveTimeViewport(render);
   else render();
@@ -2659,16 +2608,26 @@ async function renderWorkingChart(fit: boolean, preserveViewport = false, signal
     else view.showLatestBars(workbenchPreferences().chartVisibleBars);
   }
   datasetInfo();
-  await recalculateVisible(signal);
-  if (signal?.aborted) return;
-  paint();
+  if (calculating) {
+    await recalculateVisible(signal, true);
+    if (signal?.aborted) return;
+    paint();
+  }
   const error = failed.get(selected);
   message(error ?? notes.get(selected)?.join('\n') ?? '', error ? 'error' : '');
 }
 
-async function recalculateVisible(signal?: AbortSignal) {
-  if (workingDataset().candles.length < 2) return;
-  // Limit simultaneous workers on datasets with many saved scripts.
+async function recalculateVisible(signal?: AbortSignal, progressive = false) {
+  const data = workingDataset();
+  if (data.candles.length < 2) return;
+  if (signal && !study && !data.demo && !data.source && !data.stockData && data.candles.length <= 1200) {
+    const visible = scripts.filter(script => script.visible && (!progressive || !cached.has(script.id)));
+    if (progressive) return runChartLayers(visible, signal, calculate, () => {
+      if (data === workingDataset() && cached.size) paint(true, true);
+    });
+    return runChartScripts(visible, signal, calculate);
+  }
+  // Keep large datasets, replay and research serial to bound memory usage.
   for (const script of scripts) {
     if (signal?.aborted) return;
     if (script.visible) await calculate(script, signal);
@@ -2676,6 +2635,7 @@ async function recalculateVisible(signal?: AbortSignal) {
 }
 
 function scheduleMarketCalculation() {
+  marketCalculation?.abort();
   window.clearTimeout(marketTimer);
   marketTimer = window.setTimeout(() => {
     marketTimer = undefined;
@@ -2694,7 +2654,7 @@ function scheduleMarketCalculation() {
         if (marketCalculation === calculation) marketCalculation = undefined;
       }
     });
-  }, 350);
+  }, 24);
 }
 
 function applyMarketUpdate({ candle, confirmed, sequence }: MarketUpdate) {
@@ -2726,13 +2686,17 @@ function applyMarketUpdate({ candle, confirmed, sequence }: MarketUpdate) {
     if (returnView.range && removed) returnView.range = { from: returnView.range.from - removed, to: returnView.range.to - removed };
     return;
   }
-  if (confirmed) scheduleMarketCalculation();
+  if (confirmed) {
+    view.previewCandle();
+    scheduleMarketCalculation();
+  }
   const visible = provisional ? { ...dataset, candles: [...dataset.candles, provisional] } : dataset;
   if (removed || (previousProvisional && candle.time < previousProvisional.time)) {
     const range = view.chart.timeScale().getVisibleLogicalRange();
     setWorkingChartData();
     if (range) view.chart.timeScale().setVisibleLogicalRange({ from: range.from - removed, to: range.to - removed });
   } else view.updateCandle(visible, candle);
+  if (!confirmed) view.previewCandle(dataset, candle);
   refreshPrimaryBarClose();
   if (confirmed) datasetInfo();
   showPrices(provisional ?? dataset.candles.at(-1));
@@ -3153,21 +3117,18 @@ function editLibraryEntry(entry: LibraryEntry) {
   source.focus();
 }
 
-function describeAgentScript(entry: LibraryEntry) {
-  return { script_id: entry.id, name: entry.name, kind: entry.kind ?? null, builtin: Boolean(entry.builtin),
-    source_url: entry.sourceUrl ?? null, author: entry.author ?? null, license: entry.license ?? null,
-    source_access: entry.source.trim() ? 'available' : entry.sourceAccess ?? 'unknown' };
+function agentChartReady(slot: AgentChartSlot, selection: MarketSelection) {
+  if (slot !== 0) return Boolean(multiChart.readBacktestSource(slot));
+  return dataset.candles.length > 0 && (dataset.demo ? selection.symbol === 'DEMO'
+    : sameMarketSelection(selection, historyMarket(dataset)));
 }
 
-function agentCompatibility(entry: LibraryEntry) {
-  return entry.source.trim() ? pineSourceBlocker(entry.source) ?? null : null;
-}
-
-function agentCharts() {
+function agentCharts(alerts=false) {
   return multiChart.agentCharts().map(({ slot, selection, scriptIds }) => ({ slot, symbol: selection.symbol,
-    period: selection.period, trade_sessions: selection.tradeSessions ?? 'intraday',
+    period: selection.period, trade_sessions: selection.tradeSessions ?? 'intraday', data_ready: agentChartReady(slot, selection),
     scripts: slot === 0 ? scripts.map((script) => ({ instance_id: script.id, script_id: catalogIdentity(script) ?? null,
-      name: script.name, kind: script.kind ?? pineScriptKind(script.source), visible: script.visible }))
+      name: script.name, kind: script.kind ?? pineScriptKind(script.source), visible: script.visible,
+      ...(alerts && {alert_plots:scriptAlertCandidate(script.id)?.plots}) }))
       : scriptIds.map((id) => {
         const script = secondaryScript(id);
         return { instance_id: id, script_id: script && catalogIdentity(script) || null, name: script?.name ?? id,
@@ -3175,9 +3136,18 @@ function agentCharts() {
       }) }));
 }
 
-function checkAgentWorkspace(allowArchive = false) {
+function agentBacktestDefaults() {
+  const current = multiChart.agentCharts().find(chart => chart.slot === multiChart.activeSlot())?.selection;
+  return agentMarketDefaults(current?.symbol === 'DEMO' ? undefined : current?.period);
+}
+
+function blockingAgentDialog(allowed?: HTMLDialogElement) {
+  return [...document.querySelectorAll('dialog[open]')].some(dialog => dialog !== allowed);
+}
+
+function checkAgentWorkspace(allowArchive = false, allowed?: HTMLDialogElement) {
   if (busy || study || (!allowArchive && storedRun) || replay.isActive() || replay.isPicking() || pickingAnchor
-    || chartTools.isInteracting() || document.querySelector('dialog[open]')) {
+    || chartTools.isInteracting() || blockingAgentDialog(allowed)) {
     throw new AgentOperationError('workspace_locked', '请完成当前操作并返回工作图，然后重试。');
   }
 }
@@ -3219,159 +3189,64 @@ async function showAgentChartScript(slot: AgentChartSlot, entry: LibraryEntry, c
   return { instance_id: id, persisted: !warning };
 }
 
-async function importAgentScript(raw: string, check: () => Promise<void>) {
-  const item = parseTradingViewScriptUrl(raw);
-  if (!item) throw new AgentOperationError('invalid_publication', '请输入公开的 TradingView 脚本发布链接。');
-  const id = `tv:${item.id}`;
-  const existing = scriptCatalogEntry(id);
-  if (existing?.source || existing?.sourceAccess) {
-    return { ...describeAgentScript(existing), compatibility_issue: agentCompatibility(existing), reused: true };
-  }
-  let published: PublishedScript;
-  let fetchStatus = 'ok';
-  try {
-    published = await scriptImportBridge!.core.invoke<PublishedScript>('fetch_tradingview_script', { publicationId: item.id });
-  } catch (error) {
-    const reason = typeof error === 'string' ? error : '';
-    if (!['sourceUnavailable', 'networkError', 'unexpectedResponse', 'sourceTooLarge'].includes(reason)) {
-      throw new AgentOperationError('publication_error', reason || '无法获取 TradingView 发布。');
-    }
-    fetchStatus = reason;
-    published = { name: existing?.name ?? `TradingView ${item.id}`, source: '' };
-  }
-  await check();
-  const entry = await saveLibraryEntry({ ...published, id, sourceUrl: item.url });
-  rememberLibraryEntry(entry);
-  return { ...describeAgentScript(entry), compatibility_issue: agentCompatibility(entry), fetch_status: fetchStatus, reused: false };
-}
+const agentViews = createAgentViewController({
+  grid: multiChart, panels: layout, report: independentBacktest, origin: maximizeBacktest, charts: agentCharts,
+  context(allowed) {
+    const script = activePineStrategy();
+    const view = backtestSlot && multiChart.chartForSlot(backtestSlot);
+    const result = script && (view ? secondaryResults.get(view)?.get(script.id)?.result : !backtestSlot && cached.get(script.id));
+    return { running:Boolean(busy || independentBacktest.current()?.viewState().busy), mode: storedRun ? 'archive' : replay.isActive() || replay.isPicking() ? 'replay' : study ? 'study' : 'working',
+      archive: storedRun ? {symbol:storedRun.symbol,period:storedRun.period,name:storedRun.name} : null,
+      run_id: storedRun?.id ?? null, snapshot_id: storedRun?.snapshot_id ?? null, report_slot: backtestSlot,
+      report_id: storedRun?.id ?? (script && result && result.strategy ? `preview:${backtestSlot}:${script.id}` : null),
+      strategy_revision: script && strategyRevision(script),
+      locked: Boolean(busy || study || replay.isActive() || replay.isPicking() || pickingAnchor
+        || chartTools.isInteracting() || blockingAgentDialog(allowed)) };
+  },
+});
 
-async function handleAgentRequest(request: AgentRequest, check: () => Promise<void>) {
-  switch (request.method) {
-    case 'get_chart_workspace':
-      return { mode: storedRun ? 'archive' : replay.isActive() || replay.isPicking() ? 'replay' : study ? 'study' : 'working',
-        active_slot: multiChart.activeSlot(), run_id: storedRun?.id ?? null, charts: agentCharts() };
-    case 'list_watchlist_scopes': {
-      const { active, scopes } = watchlist.researchScopes();
-      return { active_scope_id: active, ...agentPage(scopes.map(({ id, name, symbols }) =>
-        ({ id, name, symbol_count: symbols.length })), request.args) };
-    }
-    case 'read_watchlist': {
-      const { active, scopes } = watchlist.researchScopes();
-      const scope = scopes.find(item => item.id === (request.args.scope_id ?? active));
-      if (!scope) throw new AgentOperationError('watchlist_scope_not_found', '找不到指定的自选范围。');
-      return { scope_id: scope.id, name: scope.name, ...agentPage(scope.symbols.map(({ symbol, name, assetKind }) =>
-        ({ symbol, name, asset_kind: assetKind })), request.args) };
-    }
-    case 'read_screener_result': {
-      const { kind } = request.args;
-      if (kind === 'stock') {
-        const snapshot = stockScreener?.researchResult();
-        if (!snapshot?.result) return { kind, view_status: snapshot?.view_status ?? 'unavailable', result: null };
-        const { page, ...completed } = snapshot.result;
-        const { rows, ...provider } = page;
-        return { kind, view_status: snapshot.view_status, result: { ...completed, provider, ...agentPage(rows, request.args) } };
-      }
-      const snapshot = pineScreener?.researchResult();
-      if (!snapshot?.result) return { kind, view_status: snapshot?.view_status ?? 'unavailable', result: null };
-      const { scan, ...completed } = snapshot.result;
-      const inputs = scan.inputs.map(({ id, title, value }) => ({ id, title, value }));
-      const rows = scan.rows.map(({ symbol, warnings, error, ...item }) => ({
-        ...item, symbol: symbol.symbol, name: symbol.name, warnings: warnings.slice(0, 10).map(value => value.slice(0, 520)),
-        ...(error && { error: error.slice(0, 520) }),
-      }));
-      return { kind, view_status: snapshot.view_status, result: { ...completed, inputs, columns: scan.columns, ...agentPage(rows, request.args) } };
-    }
-    case 'list_observations': {
-      if (!desktopBridge) throw new AgentOperationError('desktop_unavailable', '本机观察服务不可用。');
-      const [snapshot, monitor] = await Promise.all([
-        desktopBridge.core.invoke<ScriptAlertSnapshot>('list_script_alerts', {}),
-        desktopBridge.core.invoke<string>('get_script_alert_monitor_status', {}),
-      ]);
-      await check();
-      const rules = snapshot.rules.filter(rule => rule.draftOrigin).map(rule => ({
-        rule_id: rule.id, name: rule.scriptName, status: rule.status, revision: rule.revision,
-        market: rule.market, origin: rule.draftOrigin, last_bar_time: rule.lastBarTime ?? null,
-        created_at: rule.createdAt, updated_at: rule.updatedAt, last_triggered_at: rule.lastTriggeredAt ?? null,
-      }));
-      return { monitor_status: monitor, ...agentPage(rules, request.args) };
-    }
-    case 'list_pine_scripts': {
-      const { kind, limit = 20, offset = 0 } = request.args;
-      const query = request.args.query?.trim().toLowerCase();
-      const entries = [...presetEntries, ...libraryEntries.filter((item) => !item.builtin)].filter((entry) =>
-        (!kind || entry.kind === kind) && (!query || [entry.id, entry.name, entry.author]
-          .some((field) => field?.toLowerCase().includes(query))));
-      const from = offset ?? 0;
-      const to = from + (limit ?? 20);
-      return { scripts: entries.slice(from, to).map(describeAgentScript), total: entries.length, next_offset: to < entries.length ? to : null };
-    }
-    case 'get_pine_script': {
-      const entry = scriptCatalogEntry(request.args.script_id);
-      if (!entry) throw new AgentOperationError('script_not_found', '脚本库里找不到该 ID。');
-      return { ...describeAgentScript(entry), source: entry.source || null, compatibility_issue: agentCompatibility(entry) };
-    }
-    case 'set_chart_market': {
-      checkAgentWorkspace();
-      const { slot, symbol, period, trade_sessions } = request.args;
-      const selection = makeMarketSelection(symbol, period, trade_sessions ?? 'intraday');
-      if (trade_sessions === 'all' && selection.tradeSessions !== 'all') {
-        throw new AgentOperationError('invalid_market_session', '仅美股盘中周期支持全时段行情。');
-      }
-      const secondary = slot === 0 ? undefined : multiChart.quickActions(slot);
-      if (secondary && !secondary.canRun('symbol')) throw new AgentOperationError('chart_unavailable', '目标副图当前不可修改。');
-      if (secondary && agentCharts()[0].symbol === 'DEMO') {
-        throw new AgentOperationError('market_not_ready', '请先把主图从演示行情切换到市场标的。');
-      }
-      const changed = multiChart.setChartMarket(slot, selection);
-      if (!changed) throw new AgentOperationError('chart_unavailable', '找不到可用目标图槽。');
-      return { status: 'submitted', charts: changed.map(({ slot, selection }) => ({ slot, symbol: selection.symbol,
-        period: selection.period, trade_sessions: selection.tradeSessions ?? 'intraday' })) };
-    }
-    case 'save_pine_indicator':
-      checkAgentWorkspace();
-      return exclusively(async () => {
-        const { name, source: code } = request.args;
-        if (pineScriptKind(code) !== 'indicator') throw new AgentOperationError('invalid_indicator', '需要一份完整的 Pine 指标源码。');
-        const entry = await saveLibraryEntry({ id: `local:${crypto.randomUUID()}`, name: name.trim(), source: code, kind: 'indicator' });
-        rememberLibraryEntry(entry);
-        return { ...describeAgentScript(entry), compatibility_issue: agentCompatibility(entry) };
-      });
-    case 'set_chart_script': {
-      checkAgentWorkspace();
-      const { slot, action, script_id, hide_instance_id } = request.args;
-      if (slot !== 0 && !multiChart.quickActions(slot).canRun('indicators')) {
-        throw new AgentOperationError('chart_unavailable', '目标副图当前不可修改。');
-      }
-      return exclusively(async () => {
-        if (action === 'hide') return { slot, instance_id: script_id, visible: false, persisted: await hideAgentChartScript(slot, script_id) };
-        const entry = scriptCatalogEntry(script_id);
-        if (!entry) throw new AgentOperationError('script_not_found', '脚本库里找不到该 ID。');
-        if (hide_instance_id && !agentCharts().find((chart) => chart.slot === slot)?.scripts.some((item) => item.instance_id === hide_instance_id)) {
-          throw new AgentOperationError('script_not_found', '目标图表找不到需替换的脚本实例。');
-        }
-        const result = await showAgentChartScript(slot, entry, check);
-        let hidden: string | null = null;
-        if (hide_instance_id && result.instance_id !== hide_instance_id) {
-          await check();
-          result.persisted = (await hideAgentChartScript(slot, hide_instance_id)) && result.persisted;
-          hidden = hide_instance_id;
-        }
-        return { slot, ...result, visible: true, hidden_instance_id: hidden };
-      });
-    }
-    case 'import_tradingview_script':
-      checkAgentWorkspace();
-      return exclusively(() => importAgentScript(request.args.url, check));
-    case 'open_run':
-      checkAgentWorkspace(true);
-      return exclusively(async () => {
-        const run = await invokeResearch<StoredRun>('get_stored_run', { run_id: request.args.run_id });
-        await check();
-        openStoredRun(run);
-        return { run_id: run.id, snapshot_id: run.snapshot_id };
-      });
-  }
-}
+const agentActions=createAgentActions({
+  watchlist,guard:agentViews.guard,
+  check(results){checkAgentWorkspace(false,results);agentViews.checkUnlocked(results);},
+  script(id,plot){
+    const candidate=scriptAlertCandidate(id);
+    const script=scripts.find(item=>item.id===id);
+    const result=cached.get(id);
+    if(!candidate?.plots.includes(plot)||!script||!result)return;
+    return {market:candidate.selection,scriptName:script.name,source:script.source,
+      inputs:Object.fromEntries(result.inputs.map(({id,value})=>[id,value]))};
+  },
+  async scanner(kind){
+    if (!screeners || storedRun || study || independentBacktest.current()?.isOpen() || replay.isActive() || replay.isPicking())
+      throw new AgentOperationError('workspace_locked','当前无法启动筛选。');
+    return screeners.ready(kind);
+  },
+});
+
+const handleAgentRequest = createAgentDispatcher({
+  agentViews, agentActions, multiChart, agentCharts, agentBacktestDefaults, checkAgentWorkspace,
+  exclusively, leaveStoredRun, openStoredRun,
+  isFullReportOpen: () => Boolean(independentBacktest.current()?.isOpen()),
+  currentRunId: () => storedRun?.id,
+  workspace() {
+    return {
+      mode: storedRun ? 'archive' : replay.isActive() || replay.isPicking() ? 'replay' : study ? 'study' : 'working',
+      active_slot: multiChart.activeSlot(), run_id: storedRun?.id ?? null, charts: agentCharts(true),
+      archive: storedRun ? { symbol: storedRun.symbol, period: storedRun.period, snapshot_id: storedRun.snapshot_id,
+        strategy: storedRun.name } : null, backtest_defaults: agentBacktestDefaults(),
+    };
+  },
+  query: createAgentQueries({
+    watchlist, stock: () => screeners?.stock(), pine: () => screeners?.pine(),
+  }),
+  scripts: createAgentScripts({
+    catalog: () => [...presetEntries, ...libraryEntries.filter(entry => !entry.builtin)],
+    scriptCatalogEntry, rememberLibraryEntry, checkAgentWorkspace, exclusively, hideAgentChartScript, showAgentChartScript,
+    fetchPublished: publicationId => scriptImportBridge!.core.invoke<PublishedScript>('fetch_tradingview_script', { publicationId }),
+    canEdit: slot => multiChart.quickActions(slot).canRun('indicators'),
+    hasInstance: (slot, id) => Boolean(agentCharts().find(chart => chart.slot === slot)?.scripts.some(item => item.instance_id === id)),
+  }),
+});
 
 function libraryPresetId(entry: LibraryEntry) {
   if (entry.builtin && entry.id.startsWith('preset:')) return entry.id.slice('preset:'.length);
@@ -3781,7 +3656,7 @@ window.addEventListener('workbench-menu', (event) => {
   if (command === 'new-script') openNewScript();
   if (command === 'import-script') openTradingViewImportForActiveChart();
   if (command === 'open-pine' && !busy && !storedRun) pineInput.click();
-  if (command === 'open-csv' && desktop && !document.querySelector('dialog[open]')) independentBacktest.openImport(backtestLauncher);
+  if (command === 'open-csv' && desktop && !document.querySelector('dialog[open]')) independentBacktest.use(view => view.openImport(backtestLauncher));
   if (command === 'backtest') {
     if (storedRun) layout.open('backtest');
     else openBacktestForChart(multiChart.activeSlot());
@@ -3826,6 +3701,9 @@ view.subscribeHistoryEdge(() => { void loadEarlierCandles(); });
 
 async function startWorkbench() {
   setBusy(true);
+  const { startup: preferredStartup, profileId, symbol, chartPeriod, chartSession } = workbenchPreferences();
+  const startup = browserScreen && browserScreen > 1 ? 'last' : preferredStartup;
+  if (startup === 'last' && !previousDemo) live.preloadLastSelection();
   let storageWarning = '';
   try {
     const stored = await loadScriptLibrary(scripts);
@@ -3839,8 +3717,6 @@ async function startWorkbench() {
   renderLibrary();
   selectScript(scripts[0]);
   setBusy(false);
-  const { startup: preferredStartup, profileId, symbol, chartPeriod, chartSession } = workbenchPreferences();
-  const startup = browserScreen && browserScreen > 1 ? 'last' : preferredStartup;
   const snapshot = startup === 'layout' ? profiles.startupSnapshot(profileId) : undefined;
   const usableLayout = snapshot && (desktop || snapshot.feed.kind === 'demo');
   live.start(!usableLayout && startup !== 'symbol' && !previousDemo);
@@ -3870,5 +3746,5 @@ async function startWorkbench() {
 }
 
 void startWorkbench().then(() => {
-  if (desktopBridge) return connectAgentWorkspace(desktopBridge, handleAgentRequest);
+  if (desktopBridge) return connectAgentWorkspace(desktopBridge, handleAgentRequest, agentViews.reset).then(registerAgentWindow);
 }).catch((error) => console.warn('Unable to initialize workbench', error));

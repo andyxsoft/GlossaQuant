@@ -1,6 +1,6 @@
 import './chart-date.css';
 import { chartLocalTime, chartTimeLabel, chartTimeValue, utcClock, type ChartClock } from './exchange-time';
-import { getLocale, onLocaleChange, t, translateLabel } from './i18n';
+import { onLocaleChange, t, translateLabel } from './i18n';
 
 export type ChartDateMode = 'goto' | 'replay';
 

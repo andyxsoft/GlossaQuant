@@ -9,6 +9,7 @@ macro_rules! commands {
         $register! {
             desktop agent_control => agent_control_info();
             desktop agent_control => set_agent_control();
+            desktop agent_control => set_agent_actions();
             desktop agent_control => agent_control_reply();
             desktop agent_control => agent_control_pending();
             async alerts => list_alerts(app);
@@ -33,6 +34,8 @@ macro_rules! commands {
             async alert_notifications => set_alert_notifications_enabled(app, "enabled");
             async alert_notifications => get_alert_delivery(app);
             async alert_notifications => set_alert_delivery(app, "preference");
+            async market => warm_market_stream(app, state, "chart", "environment");
+            async market::routing => market_health(state, "environment", "refresh", "recover");
             async market => read_market_cache(app, "symbol", "period", "limit", "tradeSessions");
             async market => read_quote_entitlements(state);
             async market::forward => load_forward_history(app, state, "symbol", "period", "tradeSessions", "through", "limit", "refresh");
@@ -56,7 +59,7 @@ macro_rules! commands {
             async market::screener => screen_market_stocks(app, state, "request");
             sync market::screener => cancel_market_screen_request("requestId");
             async market::pine_screener => read_pine_screener_sample(app, state, "symbol", "period", "refresh");
-            async market => sync_market(app, state, "symbol", "period", "limit", "tradeSessions", "selectionRevision", view);
+            async market => sync_market(app, state, "symbol", "period", "limit", "tradeSessions", "selectionRevision", "baseVersion", view);
             async market => sync_comparison_market(app, state, "symbol", "period", "limit", "tradeSessions");
             async market::secondary => set_secondary_chart_subscriptions(app, state, "selections", view);
             async market::historical => load_market_history_before(app, state, "symbol", "period", "anchor", "limit", "tradeSessions");
@@ -90,6 +93,7 @@ macro_rules! commands {
             async workbench_storage => open_workbench_data(app);
             async workbench_storage => save_workbench_preferences_backup(app, "contents");
             async workspace_preferences => load_workspace_preferences(app, "legacy");
+            async workspace_preferences => compare_watchlists(app,"expected","value");
             async workspace_preferences => save_workspace_preferences(app, "updates");
             desktop crate => set_workbench_locale();
         }

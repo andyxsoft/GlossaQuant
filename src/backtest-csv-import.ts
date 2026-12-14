@@ -3,7 +3,7 @@ import { backtestCsvSamples, backtestCsvTemplate, backtestCsvTimeZones, readBack
   type BacktestCsvOptions, type BacktestCsvPriceBasis, type BacktestCsvSample, type BacktestCsvTimeBasis, type BacktestCsvTimeZone,
 } from './backtest-csv';
 import { getLocale, onLocaleChange, translateLabel } from './i18n';
-import { desktop, saveNativeChartExport } from './market-feed';
+import { hasWorkbenchHost as desktop, saveNativeChartExport } from './workbench-host';
 import { marketPeriodGroups, marketPeriodLabel, normalizeMarketPeriod } from './market-periods';
 import './backtest-csv-import.css';
 

@@ -1,9 +1,8 @@
 import type { Candle, Dataset } from './data';
 import { getLocale } from './i18n';
-import {
-  cachedMarket, desktop, marketError, marketPeriodLabel, marketPeriodSeconds, marketPeriodTimeframe, marketSelection,
-  supportsFullMarketSession, syncComparisonMarket, type MarketSelection, type MarketSourceSnapshot,
-} from './market-feed';
+import { hasWorkbenchHost as desktop } from './workbench-host';
+import { cachedMarket, marketError, marketPeriodLabel, marketPeriodSeconds, marketPeriodTimeframe, marketSelection,
+  supportsFullMarketSession, syncComparisonMarket, type MarketSelection, type MarketSourceSnapshot } from './market-feed';
 
 type Snapshot = Awaited<ReturnType<typeof cachedMarket>>;
 const cacheRequests = new Map<string, Promise<Snapshot>>();

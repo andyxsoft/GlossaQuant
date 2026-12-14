@@ -11,7 +11,7 @@ use longbridge::httpclient::{HttpClient, HttpClientError, Json, Method};
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{async_runtime, AppHandle, State};
+use tauri::{async_runtime, AppHandle, Manager, State};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tokio::{sync::Mutex, time::timeout};
 
@@ -408,6 +408,45 @@ impl NewsCache {
     }
 }
 
+// The browser selects a cached version. Only provenance and a digest leave the news cache.
+fn article_reference(snapshot: &SymbolNews, mut args: Value) -> Result<Value, String> {
+    use sha2::{Digest, Sha256};
+    let id = args["article_id"].as_str().ok_or(INVALID_RESPONSE)?;
+    let article = snapshot.articles.iter().find(|item| item.id == id).ok_or(UNAVAILABLE)?;
+    if snapshot.stale == Some(true)
+        || args["fetched_at"].as_i64() != Some(snapshot.fetched_at)
+        || args["published_at"].as_i64() != Some(article.published_at)
+        || args["symbol"].as_str() != Some(&snapshot.symbol)
+        || args["headline"].as_str() != Some(&article.title)
+    {
+        return Err(UNAVAILABLE.into());
+    }
+    let bytes = serde_json::to_vec(article).map_err(|_| INVALID_RESPONSE)?;
+    let fields = args.as_object_mut().ok_or(INVALID_RESPONSE)?;
+    fields.remove("headline");
+    fields.insert("content_hash".into(), Value::String(format!("{:x}", Sha256::digest(bytes))));
+    Ok(args)
+}
+
+pub(crate) async fn project_article(app: &AppHandle, args: Value) -> Result<Value, String> {
+    let state = app.state::<MarketState>();
+    let cache = &state.news;
+    let symbol = market_symbol(args["symbol"].as_str().ok_or(INVALID_RESPONSE)?)?;
+    let kind: SymbolNewsKind = serde_json::from_value(args["kind"].clone()).map_err(|_| INVALID_RESPONSE)?;
+    let (generation, slot) = cache.entry(kind, &symbol)?;
+    let entry = slot.lock().await;
+    if cache.generation.load(Ordering::Acquire) != generation {
+        return Err(AUTH_CHANGED.into());
+    }
+    let (_, outcome) = entry.completed.ok_or(UNAVAILABLE)?;
+    outcome.map_err(|failure| failure.message)?;
+    let (when, snapshot) = entry.latest.as_ref().ok_or(UNAVAILABLE)?;
+    if when.elapsed() > STALE_FOR {
+        return Err(UNAVAILABLE.into());
+    }
+    article_reference(snapshot, args)
+}
+
 async fn news_client(app: &AppHandle, state: &MarketState) -> Result<HttpClient, NewsFailure> {
     let http = state
         .session()
@@ -418,7 +457,7 @@ async fn news_client(app: &AppHandle, state: &MarketState) -> Result<HttpClient,
         return Ok(client);
     }
     let directory = data_directory(app).map_err(|_| NewsFailure::temporary(UNAVAILABLE))?;
-    cached_config(&directory, state.region)
+    cached_config(&directory, state.routes.active())
         .await
         .ok()
         .and_then(|config| config.screener_http)
@@ -529,6 +568,23 @@ mod tests {
             SymbolNewsKind::News,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn project_reference_requires_same_cached_version() {
+        assert_eq!(plain_headline(&"股".repeat(900)).unwrap().chars().count(), MAX_HEADLINE);
+        assert!(decode_article(&json!({"id":"1", "title":"No date"}), NOW, SymbolNewsKind::News).is_none());
+        let args = json!({"symbol":"AAPL.US","article_id":"82","published_at":NOW-1,
+            "fetched_at":NOW,"headline":"Latest headline"});
+        let mut snapshot = headline();
+        let card = article_reference(&snapshot, args.clone()).unwrap();
+        assert_eq!(card["content_hash"].as_str().unwrap().len(), 64);
+        assert!(card.get("headline").is_none() && card.get("url").is_none());
+        snapshot.stale = Some(true);
+        assert!(article_reference(&snapshot, args.clone()).is_err());
+        snapshot.stale = None;
+        snapshot.articles[0].title.push('!');
+        assert!(article_reference(&snapshot, args).is_err());
     }
 
     #[test]

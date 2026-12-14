@@ -12,6 +12,8 @@
   <a href="../README.md">English</a> · <strong aria-current="page">简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
 </p>
 
+[安装](#在浏览器中运行-glossaquant) · [研究项目](../docs/projects.md) · [接入 Agent](../docs/agent.md) · [文档中心](../docs/README.md)
+
 ## 功能对比
 
 | 用途 | GlossaQuant | TradingView | Backtrader<br><sub>开源</sub> | Freqtrade<br><sub>开源</sub> |
@@ -249,6 +251,14 @@ npm run dev
 
 点 **开启系统通知** 接收桌面横幅。需要停止监控时，在对应规则上点 **暂停**；只想保留触发记录时，点 **关闭系统通知**。
 
+## 研究项目
+
+在已安装的工作台打开「研究项目」，把脚本修订、行情快照、因子、消息来源和回测报告放在一起。下次可查阅原始依据，或从上一次的任务继续。
+
+> 研究美联储议息声明对 SPY.US 日线的影响。用同一份数据分别跑超级趋势做多和做空，对照开仓不限、只在窗口内和只在窗口外三组。列出缺失日期，给出原报告链接。
+
+[项目入门与断点续跑](../docs/projects.md)
+
 ## 三种回测方案与交叉验证
 
 | 引擎 | 用途 |
@@ -288,8 +298,7 @@ Codex 可以按来源选择本机已保存的长桥、腾讯、Yahoo Finance 或
 
 | 客户端 | 接入方式 |
 | --- | --- |
-| Codex、Qoder | 在 **设置 → Agent 接入** 选择客户端。执行生成的命令安装 Skills，再按输出注册 MCP 服务。 |
-| Claude Code | 将工作台注册为本机 STDIO MCP 服务，把随仓库提供的 Skills 加到项目的 `.claude/skills/`。 [MCP 配置](https://code.claude.com/docs/en/mcp) · [Skills 配置](https://code.claude.com/docs/en/skills) |
+| Codex、Claude Code、Qoder | 在 **设置 → Agent 接入** 选择客户端。执行生成的命令安装 Skills，再按输出注册 MCP 服务。 |
 | DeepSeek Harness | 使用项目的 `skills/`，在 Harness 的 MCP 客户端里配置工作台的本机 STDIO 命令。 [MCP 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
 
 手动接入时，将命令设为**已安装的工作台程序**，首个参数设为 `--research-mcp`。独立工作区可追加 `--data-dir` 和工作区绝对路径。需要让 Agent 操作图表时，在当前界面开启控制许可。Agent 的模型使用费由各自服务商决定。
@@ -299,6 +308,8 @@ Codex 可以按来源选择本机已保存的长桥、腾讯、Yahoo Finance 或
 > 写一个 Pine EMA 双均线交叉策略，把 5/13 和 8/21 存为两份草稿，用同一份冻结行情分别回测，再比较收益、回撤、成交笔数和费用。
 
 [工作台 Skill](../skills/quant-workbench/SKILL.md) · [Pine 编写 Skill](../skills/pine-script-authoring/SKILL.md) · [回测 Skill](../skills/quant-backtest-run/SKILL.md) · [回测复核 Skill](../skills/quant-backtest-audit/SKILL.md)
+
+[项目管理](../skills/quant-project/SKILL.md) · [数据核查](../skills/quant-data/SKILL.md) · [因子研究](../skills/quant-factor-research/SKILL.md) · [任务规划](../skills/quant-research-planning/SKILL.md) · [研究报告](../skills/quant-research-report/SKILL.md)
 
 ## 本机工作台架构
 

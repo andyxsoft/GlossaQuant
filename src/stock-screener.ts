@@ -1,4 +1,5 @@
 import './stock-screener.css';
+import {scanTicket,type ScanTicket,type ScanRequest} from './agent-scan';
 import { getLocale, onLocaleChange } from './i18n';
 import {
   defaultScreenerRequest, formatScreenerValue, loadScreenerProfiles, readScreenerRequest, saveScreenerProfiles,
@@ -556,17 +557,22 @@ export function createStockScreener(launcher: HTMLButtonElement, options: Screen
     if (restoreFocus) (tableBody.querySelector<HTMLButtonElement>('.screen-symbol') ?? scopePicker).focus({ preventScroll: true });
   }
 
+  let agentScan: ScanTicket|undefined;
   function stopScreen() {
+    if(agentScan?.status==='running') agentScan.status='cancelled';
+    agentScan=undefined;
     version += 1;
     screenAbort?.abort();
     screenAbort = undefined;
     busy = false;
   }
 
-  async function search(request: ScreenerRequest, focusSort?: ScreenerNumericKey, scope = activeScope) {
+  async function search(request: ScreenerRequest, focusSort?: ScreenerNumericKey, scope = activeScope, record?:ScanTicket) {
     if (busy && scope === activeScope && JSON.stringify(request) === JSON.stringify(activeRequest)) return;
     stopScreen();
     const ticket = version;
+    agentScan=record;
+    if(record) record.cancel=()=>{if(agentScan===record && busy){stopScreen();renderResults();}};
     activeScope = scope;
     renderScopePicker();
     const symbols = scopedSymbols(scope, request.market);
@@ -586,13 +592,23 @@ export function createStockScreener(launcher: HTMLButtonElement, options: Screen
       const page = await options.search(symbols ? { ...request, page: 0, symbols } : request, controller.signal, (update) => {
         if (ticket !== version || !dialog.open || !Number.isSafeInteger(update.checked) || update.checked < 0) return;
         progress = update;
+        if(record) record.progress=update;
         renderProgress();
       });
       if (ticket !== version || !dialog.open) return;
+      if (symbols && JSON.stringify(symbols)!==JSON.stringify(options.scopes?.().find(s=>s.id===scope)?.symbols
+          .filter(code=>symbolMarket(code)===request.market))) throw new Error(label('chooseList'));
       activePage = page;
-      lastCompleted = { id: crypto.randomUUID(), completed_at: new Date().toISOString(), scope_id: scope,
+      lastCompleted = { id: record?.id ?? crypto.randomUUID(), completed_at: new Date().toISOString(), scope_id: scope,
         scope_name: scope === 'market' ? null : scopeOptions.get(scope)?.name ?? null,
         request: { ...request, page: symbols ? 0 : request.page }, page };
+      if(record){
+        record.status='completed';
+        record.rows=page.rows;
+        record.completed_at=lastCompleted.completed_at;
+        const {rows,...provider}=page;
+        record.details={request,provider};
+      }
       if (page.sortScope === 'complete') {
         const last = Math.max(0, Math.ceil(page.total / page.pageSize) - 1);
         if (activeRequest.page > last) activeRequest = { ...activeRequest, page: last };
@@ -602,6 +618,7 @@ export function createStockScreener(launcher: HTMLButtonElement, options: Screen
       const detail = typeof error === 'string' ? error : error instanceof Error ? error.message : '';
       const message = (['scanTimeout', 'scanIncomplete', 'scanUnavailable', 'invalidScope'] as const).find((key) => copy[key][0] === detail);
       failure = message ? label(message) : detail;
+      if(record){record.status='failed';record.error=failure;}
     } finally {
       if (ticket === version && dialog.open) {
         busy = false;
@@ -797,6 +814,23 @@ export function createStockScreener(launcher: HTMLButtonElement, options: Screen
   });
   onLocaleChange(localize);
   localize();
-  return { open, researchResult: () => ({ result: lastCompleted, view_status: busy ? 'running'
+  function agentStart(scan:ScanRequest){
+    if (busy || launcher.disabled || (dialog.open && dirty) || [...document.querySelectorAll('dialog[open]')].some(open=>open!==dialog))
+      throw Error('当前选股器有未提交条件或正在执行。');
+    const prior=scan.previous_id && scan.previous_id===lastCompleted?.id ? lastCompleted : undefined;
+    const scope=(prior?.scope_id ?? scan.scope_id) as ScreenerScope;
+    const request=prior?.request ?? (scan.market && readScreenerRequest({...defaultScreenerRequest(scan.market),filters:scan.filters}));
+    renderScopePicker();
+    if (!request || !scope || (scope!=='market' && !scopedSymbols(scope,request.market)?.length))
+      throw Error('原筛选条件或市场范围不可用，请核对。');
+    const record=scanTicket('stock',scope,{request});
+    record.resultDialog=()=>dialog.open && !busy && !dirty && activePage && agentScan===record
+      && record.status==='completed' ? dialog : undefined;
+    if(!dialog.open) { profiles=loadScreenerProfiles();renderProfiles();cancelDelete();dialog.showModal(); }
+    replaceDraft(request);
+    void search(request,undefined,scope,record);
+    return record;
+  }
+  return { open, agentStart, researchResult: () => ({ result: lastCompleted, view_status: busy ? 'running'
     : dirty ? 'edited' : failure ? 'error' : emptyScope ? 'empty_scope' : lastCompleted ? 'completed' : 'empty' }) };
 }

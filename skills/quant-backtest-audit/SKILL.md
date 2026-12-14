@@ -2,16 +2,26 @@
 name: quant-backtest-audit
 description: 审计回测正确性与首处分歧。适用于逐笔对账、检查未来函数、验证信号与成交时间，以及对照 TradingView、PineTS、OpenPineScript、ML4T 的信号、成交、费用和净值。
 metadata:
-  version: "2026.12.11"
+  version: "2026.12.14.3"
 ---
 
 # 验证回测正确性
+
+复查项目笔记先核对 get_research_project 的历史修订及每条证据，实际执行输入以 get_run_inputs 为准。事后加入的新闻和笔记只能说明研究者曾引用，不证明策略实际使用。
+
+事件运行需逐项对齐 get_project_event 的 records、bars 与 get_run_inputs 的 event_input、event_signals。按收盘后的下一开盘核查 get_report，区分允许、被过滤、只平仓和实际成交。分别报告开发、留出、延后一日与成本变化。按发布时间模拟须注明缺少送达证据。事件门控暂不支持独立引擎和前向观察。
+
+「那次」「刚才的回撤」先锁定原 run_id。若上次提交未收到回执，按 request_id 用 get_market_backtest_task 只读查找。不要为了解释已有结果启动新的行情准备或回测。没有可用样本和零平仓是两种情况，均不能凭空填入胜率。
+
+用户说「这版」时，先区分全页报告、图表预览和候选。可用时核对 `get_workbench_views.full_report.run_id` 和当前页，`preview:` 仅为预览。编辑中不能读取未保存代码。候选用 `draft_id` 和明确的 `revision` 读 `get_draft`，对照报告的 `draft_id`、`draft_revision`、`source_hash` 和实际参数。基线 ID、同名脚本或最新修订均不能证明候选已运行。查不到对应归档时说清检索范围，目标有歧义先问清哪份。只读解释不派生、不复跑、不启用观察。
+
+解释「怎么没有胜率」时，核对同一运行的 `get_report`、`get_run_inputs` 与 `get_run_performance` 的运行和快照 ID。看全局 `closed_trade_count` 与 `open_trade_count`，不要数当前页。两者均为零才说明报告未见成交。只有未平仓时说明已入场、胜率未定义。缺字段、读取失败、计分窗口不明要说明缺什么。缺信号或委托证据时不能推断未触发原因。
 
 先明确比较的是信号、撮合、账本还是整个策略。优先拿已有运行 ID 和策略版本。同标的同周期的候选文件须能关联到原运行，才可用作原始输入。只有截图时先核对可见字段。若要完整复核，补充可访问的原运行 ID，或行情覆盖与指纹、源码和实际设置、逐笔及期末持仓与净值。
 
 用 `get_run_performance` 核对报告指标、分期和计分边界。独立结果使用同一个基准计算，记录 `reason_code` 或 `verification_id`。需要预热期禁止下单的策略暂不在独立 Pine 引擎覆盖范围内。前向观察资格可用 `get_observation_eligibility` 单独确认。
 
-当前会话暴露 `quant_workbench` 时，用 `list_runs` 找运行。按同一 `run_id` 用 `get_report` 读取指纹及分页成交，用 `get_run_inputs` 取得归档源码或 Python 模板参数和实际设置，用 `get_run_equity` 分页读取逐根净值。用 `get_run_plots` 列出并分页读取已归档的数值或布尔 Pine 输出，核对实际显式信号。需要匹配 OHLCV 时，按关联 `snapshot_id` 用 `get_snapshot`，设置 `include_candles:true`。按数据的时间口径对齐样本与净值。旧 Pine 运行未保存原稿时记录可核对的证据范围。同引擎复跑用 `rerun_backtest`，记录原 ID、新 ID 与版本以验证可重复性。
+当前会话暴露 `quant_workbench` 时，用 `list_runs` 找运行。按同一 `run_id` 用 `get_report` 读取指纹及分页成交，用 `get_run_inputs` 取得归档源码或 Python 模板参数和实际设置，用 `get_run_equity` 分页读取逐根净值。每次 limit 最多 100，按 equity.total 和已读条数增加 offset。说明回撤时把引擎摘要的 maxDrawdownPercent 与 get_run_performance 的收盘净值回撤分开列出。按逐根收盘净值解释峰谷和恢复，口径不同或原因不明时说明限制。用 `get_run_plots` 列出并分页读取已归档的数值或布尔 Pine 输出，核对实际显式信号。需要匹配 OHLCV 时，按关联 `snapshot_id` 用 `get_snapshot`，设置 `include_candles:true`。按数据的时间口径对齐样本与净值。旧 Pine 运行未保存原稿时记录可核对的证据范围。同引擎复跑用 `rerun_backtest`，记录原 ID、新 ID 与版本以验证可重复性。
 
 | 要验证什么 | 实际做法 | 能给出的结论 |
 | --- | --- | --- |

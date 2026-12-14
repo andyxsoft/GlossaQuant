@@ -46,6 +46,11 @@ function loadPreferences() {
 }
 
 let preferences = loadPreferences();
+
+// The browser host restores SQLite preferences asynchronously after module evaluation.
+export function restoreWorkbenchPreferences() {
+  preferences = loadPreferences();
+}
 const listeners = new Set<() => void>();
 
 export function workbenchPreferences() {

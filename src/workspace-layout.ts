@@ -454,6 +454,50 @@ export function createWorkspaceLayout() {
   });
   fitDockToPosition();
   update();
-  return { open, toggleSidebar, syncBacktest, enterArchive, leaveArchive, snapshot, restore,
+  function focusedPanel() {
+    const active = document.activeElement;
+    if (!document.hasFocus() || !active) return null;
+    if (watchlistPanel.contains(active)) return 'watchlist';
+    if (indicatorPanel.contains(active)) return 'indicators';
+    if (panels.pine.contains(active)) return 'pine';
+    if (panels.backtest.contains(active)) return 'backtest';
+    return null;
+  }
+
+  function panelState() {
+    return { watchlist: !watchlistPanel.hidden, indicators: !indicatorPanel.hidden,
+      pine: !panels.pine.hidden, backtest: !panels.backtest.hidden, position,
+      placement: root.dataset.backtestPlacement, sizes: { ...applied }, swapped, resizing: Boolean(drag) };
+  }
+
+  // Keep transient Agent presentation out of the user's named layouts and preferences.
+  function temporaryPanel(panel: 'watchlist' | 'indicators' | 'pine' | 'backtest', visible: boolean,
+    nextPosition?: BacktestPosition, fraction?: number) {
+    const prior = { dock, sideBacktestOpen, position, sidebar, watchlist, preferred: { ...preferred } };
+    if (panel === 'watchlist') watchlist = visible;
+    if (panel === 'indicators') sidebar = visible;
+    if (panel === 'pine') {
+      if (visible) dock = 'pine';
+      else if (dock === 'pine') dock = 'closed';
+    }
+    if (panel === 'backtest') {
+      if (nextPosition) { position = nextPosition; fitDockToPosition(); }
+      if (position !== 'bottom') sideBacktestOpen = visible;
+      else if (visible) dock = 'backtest';
+      else if (dock === 'backtest') dock = 'closed';
+    }
+    if (fraction) {
+      const key = panel === 'indicators' ? 'indicator' : panel === 'watchlist' ? 'watchlist'
+        : panel === 'pine' || position === 'bottom' ? 'dock' : 'report';
+      preferred[key] = clamp(fraction * (key === 'dock' ? window.innerHeight : root.clientWidth), minimumSizes[key], maximumSizes[key]);
+    }
+    update();
+    return () => {
+      ({ dock, sideBacktestOpen, position, sidebar, watchlist, preferred } = prior);
+      update();
+    };
+  }
+
+  return { open, toggleSidebar, syncBacktest, enterArchive, leaveArchive, snapshot, restore, panelState, focusedPanel, temporaryPanel,
     backtestPosition: () => position, setBacktestPosition };
 }

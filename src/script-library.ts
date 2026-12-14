@@ -1,10 +1,9 @@
 import { browserScreen } from './browser-screen';
 import { examples } from './examples';
-import { desktopBridge } from './market-feed';
+import { nativeWorkbenchHost, workbenchHost as desktopBridge } from './workbench-host';
 import { maxScriptSize } from './pine';
 import { parseTradingViewScriptUrl, pineScriptKind } from './script-import';
 import { readWorkspaceScripts, type WorkspaceScript } from './script-configuration';
-import { nativeWorkbenchHost } from './workbench-host';
 
 export interface LibraryEntry {
   id: string;

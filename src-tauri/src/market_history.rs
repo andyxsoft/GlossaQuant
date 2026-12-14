@@ -63,30 +63,20 @@ pub(super) fn provider_anchor(
     key.offset_time(boundary)
 }
 
-async fn fill_side(
+async fn fetch_side(
     history: &ChartHistory,
-    cache: &mut Cache,
     key: &MarketKey,
     forward: bool,
     boundary: i64,
-    covered_edge: i64,
     count: usize,
-    now: OffsetDateTime,
-) -> Result<usize, String> {
+) -> Result<Vec<StoredCandle>, String> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
     let offset = provider_anchor(key, boundary, forward)?;
-    let rows = history
+    history
         .rows(key, forward, Some(offset), count + OFFSET_PADDING)
-        .await?;
-    store_side(
-        cache,
-        key,
-        forward,
-        boundary,
-        covered_edge,
-        count,
-        now,
-        rows,
-    )
+        .await
 }
 
 fn store_side(
@@ -205,17 +195,10 @@ pub async fn load_market_history_before(
     let mut warning = None;
     if missing > 0 {
         if let Some(history) = existing_chart_history(&state).await {
-            match fill_side(
-                &history,
-                &mut cache,
-                &key,
-                false,
-                window.start,
-                window.start,
-                missing,
-                now,
-            )
-            .await
+            let start = window.start;
+            match fetch_side(&history, &key, false, start, missing)
+                .await
+                .and_then(|rows| store_side(&mut cache, &key, false, start, start, missing, now, rows))
             {
                 Ok(_) => {
                     window = cache.read_window(&key, anchor, limit, 0)?;
@@ -268,43 +251,27 @@ pub async fn load_market_history_window(
         );
     };
 
+    // Both offsets are known up front. Fetch independently, then commit in
+    // the original order to retain partial results and warning precedence.
+    let (boundary, edge) = if original.after.is_empty() {
+        (anchor, anchor)
+    } else {
+        (original.end + 1, original.end)
+    };
+    let start = original.start;
+    let (left, right) = tokio::join!(
+        fetch_side(&history, &key, false, start, missing_before),
+        fetch_side(&history, &key, true, boundary, missing_after),
+    );
     let mut fetched = 0;
     let mut warning = None;
-    if missing_before > 0 {
-        match fill_side(
-            &history,
-            &mut cache,
-            &key,
-            false,
-            original.start,
-            original.start,
-            missing_before,
-            now,
-        )
-        .await
-        {
-            Ok(count) => fetched += count,
-            Err(error) => warning = Some(error),
-        }
-    }
-    if missing_after > 0 {
-        let (boundary, covered_edge) = if original.after.is_empty() {
-            (anchor, anchor)
-        } else {
-            (original.end + 1, original.end)
-        };
-        match fill_side(
-            &history,
-            &mut cache,
-            &key,
-            true,
-            boundary,
-            covered_edge,
-            missing_after,
-            now,
-        )
-        .await
-        {
+    for (rows, forward, from, covered, count) in [
+        (left, false, start, start, missing_before),
+        (right, true, boundary, edge, missing_after),
+    ] {
+        match rows.and_then(|rows| {
+            store_side(&mut cache, &key, forward, from, covered, count, now, rows)
+        }) {
             Ok(count) => fetched += count,
             Err(error) => {
                 warning.get_or_insert(error);

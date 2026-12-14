@@ -1,6 +1,7 @@
 import './research-drafts-view.css';
 import { getLocale, onLocaleChange, translateLabel } from './i18n';
-import { desktop, invokeResearch } from './market-feed';
+import { hasWorkbenchHost as desktop } from './workbench-host';
+import { invokeResearch } from './research-client';
 import { maxScriptSize, type PineInputValue } from './pine';
 import type { StoredRun } from './research-workspace';
 

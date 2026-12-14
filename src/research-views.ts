@@ -8,7 +8,10 @@ import { createBacktestTradeTable } from './backtest-trade-table';
 import { pythonQuantityLabels, pythonRiskFields, pythonRiskKeys, isPythonQuantityType } from './python-backtest-execution';
 import { sameStockData, type Dataset } from './data';
 import { getLocale, onLocaleChange, t, translateChrome, translateLabel } from './i18n';
-import { desktop, invokeResearch, marketPeriodLabel, marketPeriodSeconds, marketPeriods, sameMarketSelection, type MarketPeriod, type MarketSelection } from './market-feed';
+import { hasWorkbenchHost as desktop } from './workbench-host';
+import { invokeResearch } from './research-client';
+import { marketPeriodLabel, marketPeriodSeconds, marketPeriods, sameMarketSelection, type MarketPeriod,
+  type MarketSelection } from './market-feed';
 import type { PineInputValue, PineResult, StrategyResult } from './pine';
 import { createResearchCoverageView } from './research-coverage-view';
 import { freezeResearchSample, prepareResearchHistory, readPreparedResearchSample, readResearchCoverage, refreshResearchCalendar,

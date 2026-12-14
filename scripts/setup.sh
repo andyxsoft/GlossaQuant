@@ -89,7 +89,12 @@ for input in package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo
   src-tauri/tauri.conf.json scripts/install-macos-bundles.sh scripts/macos-browser-launcher.applescript \
   skills/quant-workbench/SKILL.md \
   skills/pine-script-authoring/SKILL.md skills/quant-backtest-run/SKILL.md \
-  skills/quant-backtest-audit/SKILL.md docs/README.md docs/agent.md docs/architecture.md docs/indicators/README.md; do
+  skills/quant-project/SKILL.md \
+  skills/quant-data/SKILL.md \
+  skills/quant-factor-research/SKILL.md \
+  skills/quant-research-planning/SKILL.md \
+  skills/quant-research-report/SKILL.md \
+  skills/quant-backtest-audit/SKILL.md docs/README.md docs/agent.md docs/projects.md docs/architecture.md docs/indicators/README.md; do
   if [ ! -r "$input" ]; then
     printf '缺少源码文件 %s\n' "$input" >&2
     missing_source=1

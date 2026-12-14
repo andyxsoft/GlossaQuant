@@ -152,7 +152,7 @@ export function createIndicatorPaneLayout(chart: IChartApi, host: HTMLElement, o
   function beforeRender() {
     const current = chart.panes();
     recordResizes(current);
-    if (panes.size) previousSlots = current.map((pane) => ids.get(pane) ?? pane);
+    if (panes.size && !previousSlots.length) previousSlots = current.map((pane) => ids.get(pane) ?? pane);
   }
 
   function restoreSlots() {
@@ -173,7 +173,9 @@ export function createIndicatorPaneLayout(chart: IChartApi, host: HTMLElement, o
   function setPanes(updated: ReadonlyMap<string, Pane>, pendingIndicators = false) {
     panes = new Map(updated);
     ids = new Map([...panes].map(([id, pane]) => [pane, id]));
-    order = [...new Set([...order, ...panes.keys()])];
+    // Partial results arrive in worker completion order. Only commit pane
+    // ordering once the full set of visible scripts has settled.
+    if (!pendingIndicators) order = [...new Set([...order, ...panes.keys()])];
     // During script recomputation the price pane must remain visible until the selected indicator returns.
     if (!pendingIndicators && !focusedPane()) focused = undefined;
     if (previousSlots.length) restoreSlots();
@@ -261,5 +263,5 @@ export function createIndicatorPaneLayout(chart: IChartApi, host: HTMLElement, o
     for (const row of markedRows) delete row.dataset.indicatorPaneLayout;
   }
 
-  return { beforeRender, setPanes, state, isSuppressed, move, toggleCollapsed, toggleFocused, restoreFocus, snapshot, restore, destroy };
+  return { beforeRender, setPanes, state, list: () => activeOrder().map(id => ({ pane_id: id, ...state(id) })), isSuppressed, move, toggleCollapsed, toggleFocused, restoreFocus, snapshot, restore, destroy };
 }

@@ -28,9 +28,15 @@ impl Cache {
         let mut db = Connection::open(path).map_err(|_| "无法打开行情缓存 SQLite")?;
         db.busy_timeout(Duration::from_secs(3))
             .map_err(cache_error)?;
+        // Concurrent WAL conversions on a fresh database can fail immediately
+        // despite busy_timeout. Only serialize the journal-mode transition.
+        {
+            static JOURNAL_MODE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _guard = JOURNAL_MODE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            db.execute_batch("PRAGMA journal_mode = WAL;").map_err(cache_error)?;
+        }
         db.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE IF NOT EXISTS candle (
+            "CREATE TABLE IF NOT EXISTS candle (
                 policy TEXT NOT NULL, symbol TEXT NOT NULL, period TEXT NOT NULL,
                 time INTEGER NOT NULL, source_time INTEGER NOT NULL,
                 open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL,
@@ -452,4 +458,26 @@ fn span_bounds(
 
 fn cache_error(_: rusqlite::Error) -> String {
     "行情缓存读写失败，请检查本机存储权限和剩余空间".into()
+}
+
+#[cfg(test)]
+mod open_tests {
+    use super::*;
+
+    #[test]
+    fn four_views_can_initialize_a_new_market_database_together() {
+        let directory = tempfile::tempdir().unwrap();
+        for index in 0..10 {
+            let path = directory.path().join(format!("market-{index}.sqlite3"));
+            let start = std::sync::Barrier::new(4);
+            std::thread::scope(|scope| {
+                for _ in 0..4 {
+                    scope.spawn(|| {
+                        start.wait();
+                        Cache::open(&path).unwrap();
+                    });
+                }
+            });
+        }
+    }
 }

@@ -1,8 +1,12 @@
 # 내장 지표와 예제 전략
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
+[문서 안내](../README.md) · [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
 **지표 및 전략 → 지표 예제**에서 차트에 지표를 추가하고, **전략 예제**에서 백테스트할 전략을 고릅니다. 기간은 차트나 백테스트에서 선택한 주기의 봉 개수로 계산합니다. 스크립트 편집기에서 워크벤치가 실행하는 Pine v6 소스를 확인할 수 있습니다.
+
+[EMA 교차](#ema-교차) · [RSI](#rsi) · [MACD](#macd) · [볼린저 밴드](#볼린저-밴드) · [Supertrend](#supertrend) · [예제 전략](#예제-전략)
+
+지표에서 신호를 찾은 뒤 전략 보고서에서 모의 체결을 확인하세요. [에이전트 실험](../agent.md#固定策略和样本)에서는 기간과 주문 수량이 다른 별도의 EMA 스크립트를 사용합니다.
 
 ## EMA 교차
 

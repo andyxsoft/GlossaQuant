@@ -470,11 +470,11 @@ fn main() {
         _ => Startup::Browser,
     };
     let market_region = platform::workspace_directory()
-        .and_then(|path| market_region::MarketRegion::load(&path).ok())
+        .and_then(|path| market_region::RouteMode::load(&path).ok())
         .unwrap_or_default();
     // The SDK reads this when authorizing or refreshing. Set it before the
     // workbench starts Tauri or any worker threads.
-    std::env::set_var("LONGBRIDGE_REGION", market_region.sdk_region());
+    std::env::set_var("LONGBRIDGE_REGION", market_region.initial().sdk_region());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(market::MarketState::new(market_region))

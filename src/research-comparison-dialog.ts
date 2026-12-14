@@ -1,6 +1,7 @@
 import './run-comparison-view.css';
 import { getLocale, onLocaleChange, translateLabel, type Locale } from './i18n';
-import { desktop, desktopBridge, invokeResearch } from './market-feed';
+import { hasWorkbenchHost as desktop, workbenchHost as desktopBridge } from './workbench-host';
+import { invokeResearch } from './research-client';
 import { renderRunComparison, type RunComparison } from './run-comparison-view';
 import type { StoredRun } from './research-workspace';
 import { historyRunMetadata, type HistoryRun } from './research-history';

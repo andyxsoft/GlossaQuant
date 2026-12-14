@@ -1,8 +1,12 @@
 # 內建指標與範例策略
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
+[文件中心](../README.md) · [English](README.md) · [简体中文](README.zh-CN.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
 在 **指標與策略** 裡展開 **工作台指標範例** 即可加入指標，也可以從 **工作台策略範例** 選擇策略進行回測。參數的週期以目前圖表或回測所用的 K 線根數計算。工作台使用的 Pine v6 原始碼可在指令碼編輯器查看。
+
+[EMA 均線交叉](#ema-均線交叉) · [RSI](#rsi) · [MACD](#macd) · [布林帶](#布林帶) · [Supertrend](#supertrend) · [範例策略](#範例策略)
+
+先用指標定位訊號，再從策略報告核對模擬成交。[Agent 實驗](../agent.md#固定策略和样本)使用另一份 EMA 腳本，週期和下單數量與內建範例不同。
 
 ## EMA 均線交叉
 

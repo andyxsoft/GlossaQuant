@@ -1,5 +1,5 @@
 import type { AlertCondition, AlertFrequency, AlertMonitor } from './alerts-workspace';
-import { desktopBridge } from './market-feed';
+import { workbenchHost as desktopBridge } from './workbench-host';
 import { createWatchlistAlertsView } from './watchlist-alerts-view';
 
 interface WatchlistAlertScope {

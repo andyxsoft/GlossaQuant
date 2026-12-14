@@ -178,7 +178,7 @@ pub async fn read_market_company_events(
         .to_timezone(market.timezone())
         .date();
     let symbol = market.symbol;
-    let config = match cached_config(&data_directory(&app)?, state.region).await {
+    let config = match cached_config(&data_directory(&app)?, state.routes.active()).await {
         Ok(config) => config,
         Err(warning) => {
             return Ok(CompanyEvents {

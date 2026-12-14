@@ -927,7 +927,7 @@ pub async fn read_market_quotes(
     let (quotes, snapshots) = {
         let guard = super::market_session(&app, &state).await?;
         let session = guard.as_ref().expect("market session initialized");
-        (session.quotes.clone(), session.quote_snapshots.clone())
+        (session.pulls.clone(), session.quote_snapshots.clone())
     };
     snapshots.read(&quotes, symbols).await
 }
@@ -989,10 +989,13 @@ pub(crate) async fn request_market_quotes(
     quotes: &QuoteContext,
     symbols: HashSet<String>,
 ) -> Result<Vec<MarketQuote>, String> {
-    let entries = timeout(REQUEST_TIMEOUT, quotes.quote(&symbols))
-        .await
-        .map_err(|_| "长桥报价读取超时")?
-        .map_err(market_error)?;
+    let entries = timeout(REQUEST_TIMEOUT, async {
+        let _slot = super::pull::acquire(super::pull::Pull::Quotes).await;
+        quotes.quote(&symbols).await
+    })
+    .await
+    .map_err(|_| "长桥报价读取超时")?
+    .map_err(market_error)?;
     Ok(entries
         .into_iter()
         .filter_map(market_quote)

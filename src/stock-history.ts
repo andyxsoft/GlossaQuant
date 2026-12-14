@@ -1,6 +1,8 @@
 import type { Dataset, StockDataProvenance } from './data';
 import { t } from './i18n';
-import { desktopBridge, invokeResearch, marketError, type MarketSelection } from './market-feed';
+import { workbenchHost as desktopBridge } from './workbench-host';
+import { invokeResearch } from './research-client';
+import { marketError, type MarketSelection } from './market-feed';
 import { freezeResearchSample, prepareResearchHistory, readPreparedResearchSample, type ResearchFreezeSample } from './research-coverage';
 import { sampleBounds, sampleDate } from './research-sample';
 

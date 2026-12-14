@@ -3,6 +3,7 @@ import './pine-screener-view.css';
 import { getLocale, onLocaleChange, t, translateLabel } from './i18n';
 import type { NativeMarketPeriod } from './market-periods';
 import type { PineInput, PineInputValue } from './pine';
+import {scanTicket,scanRow,type ScanTicket,type ScanRequest} from './agent-scan';
 import { pineScreenerPeriods, type PineScreenerScan, type PineScreenerScanRequest, type PineScreenerScope, type PineScreenerScript } from './pine-screener-model';
 import type { SymbolItem } from './symbols';
 import { symbolDisplayName } from './symbol-display-name';
@@ -63,7 +64,7 @@ interface ScriptSettings {
 interface Options {
   scopes(): PineScreenerScope[];
   scripts(): PineScreenerScript[];
-  scan(request: PineScreenerScanRequest, signal: AbortSignal, onProgress: (done: number, total: number) => void): Promise<PineScreenerScan>;
+  scan(request: PineScreenerScanRequest, signal: AbortSignal, onProgress: (done: number, total: number, row:Row) => void): Promise<PineScreenerScan>;
   openChart(item: SymbolItem, period: NativeMarketPeriod): void;
 }
 
@@ -505,7 +506,9 @@ export function createPineScreenerView(launcher: HTMLButtonElement, options: Opt
     condition.value = 'true';
   }
 
-  async function scan() {
+  let previousConfig:{settings:ScriptSettings;edits:string;refresh:boolean}|undefined;
+  let agentScan:ScanTicket|undefined;
+  async function scan(record?:ScanTicket) {
     if (controller || formProblem()) return;
     const oldScript = selectedScript();
     const oldSettings = oldScript && settingsFor(oldScript);
@@ -528,13 +531,16 @@ export function createPineScreenerView(launcher: HTMLButtonElement, options: Opt
     const initialSymbols = symbolSignature(listed);
     const current = new AbortController();
     controller = current;
+    agentScan=record;
+    if(record) record.cancel=()=>{if(controller===current) cancel(true);};
     counts = { checked: 0, total: listed.length };
     resetResults();
     try {
       const scan = await options.scan({ symbols: listed, period, refresh: refresh.checked,
-        script: { ...script, inputs: { ...script.inputs, ...settings.edits } } }, current.signal, (checked, total) => {
+        script: { ...script, inputs: { ...script.inputs, ...settings.edits } } }, current.signal, (checked, total,row) => {
         if (controller !== current) return;
         if (Number.isFinite(checked) && Number.isFinite(total) && total > 0) {
+          if(record){record.progress={checked,total};record.rows.push(scanRow(row));}
           counts = { checked: Math.min(Math.max(counts.checked, checked), total), total };
           renderStatus();
         }
@@ -548,12 +554,20 @@ export function createPineScreenerView(launcher: HTMLButtonElement, options: Opt
         clearFilter();
         renderParameters();
         resetResults('edited');
+        if(record) record.status='invalidated';
         return;
       }
       settings.metadata = [...scan.inputs];
       selection = { scan, period };
-      lastCompleted = { id: crypto.randomUUID(), completed_at: new Date().toISOString(), scope_id: itemScope.id,
+      previousConfig={settings,edits:JSON.stringify(settings.edits),refresh:refresh.checked};
+      lastCompleted = { id: record?.id ?? crypto.randomUUID(), completed_at: new Date().toISOString(), scope_id: itemScope.id,
         scope_name: itemScope.name, period, script_id: script.id, script_name: script.name, scan };
+      if(record){
+        record.status='completed';
+        record.rows=scan.rows.map(scanRow);
+        record.completed_at=lastCompleted.completed_at;
+        record.details={...record.details,columns:scan.columns,inputs:scan.inputs.map(({id,title,value})=>({id,title,value}))};
+      }
       notice = 'completed';
       if (sort.key !== '$symbol' && sort.key !== '$time' && !scan.columns.some(({ id }) => id === sort.key)) sort = { key: '$symbol', descending: false };
       renderParameters();
@@ -563,6 +577,7 @@ export function createPineScreenerView(launcher: HTMLButtonElement, options: Opt
     } catch (error) {
       if (controller !== current) return;
       notice = 'failedScan';
+      if(record){record.status='failed';record.error=String(error).slice(0,520);}
       errorDetail = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
     } finally {
       if (controller === current) {
@@ -576,6 +591,7 @@ export function createPineScreenerView(launcher: HTMLButtonElement, options: Opt
 
   function cancel(showNotice: boolean) {
     if (!controller) return;
+    if(agentScan?.status==='running') agentScan.status='cancelled';
     controller.abort();
     controller = undefined;
     if (showNotice) resetResults('cancelled');
@@ -658,7 +674,31 @@ export function createPineScreenerView(launcher: HTMLButtonElement, options: Opt
   onLocaleChange(localize);
   localize();
 
-  return { open, close, researchResult: () => ({ result: lastCompleted,
+  function agentStart(request:ScanRequest){
+    if (dialog.open && (notice==='edited' || [...document.querySelectorAll('dialog[open]')].some(open=>open!==dialog)))
+      throw Error('当前有未提交的筛选条件或其他对话框，请先处理。');
+    const prior=request.previous_id && request.previous_id===lastCompleted?.id ? lastCompleted : undefined;
+    const scope=options.scopes().find(s=>s.id===(prior?.scope_id??request.scope_id));
+    const script=options.scripts().find(s=>s.id===(prior?.script_id??request.script_id));
+    const period=pineScreenerPeriods.find(p=>p===(prior?.period??request.period));
+    if(!scope?.symbols.length || !script || !period || controller || launcher.disabled) throw Error('筛选范围、脚本或周期不可用。');
+    const settings=settingsFor(script);
+    if(prior && (previousConfig?.settings!==settings || previousConfig.edits!==JSON.stringify(settings.edits)))
+      throw Error('原脚本或参数已改变，请核对条件。');
+    if(!dialog.open && !open()) throw Error('请先结束当前操作。');
+    syncChoices(scope.id,script.id);
+    interval.value=period;
+    refresh.checked=prior ? Boolean(previousConfig?.refresh) : Boolean(request.refresh);
+    clearFilter();
+    renderParameters();
+    if(formProblem()) throw Error('请先核对筛选条件。');
+    const record=scanTicket('pine',scope.id,{period,script_id:script.id,refresh:refresh.checked});
+    record.resultDialog=()=>dialog.open && !controller && selection && notice==='completed'
+      && agentScan===record && record.status==='completed' ? dialog : undefined;
+    void scan(record);
+    return record;
+  }
+  return { open, close, agentStart, researchResult: () => ({ result: lastCompleted,
     view_status: controller ? 'running' : notice === 'edited' ? 'edited' : notice === 'failedScan' ? 'error'
       : notice === 'cancelled' ? 'cancelled' : selection ? 'completed' : 'empty' }) };
 }

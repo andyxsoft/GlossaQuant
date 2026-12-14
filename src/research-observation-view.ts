@@ -1,6 +1,7 @@
 import './research-observation-view.css';
 import { getLocale, onLocaleChange, t, translateLabel } from './i18n';
-import { desktop, marketPeriodLabel, type MarketSelection } from './market-feed';
+import { hasWorkbenchHost as desktop } from './workbench-host';
+import { marketPeriodLabel, type MarketSelection } from './market-feed';
 import type { PineInputValue } from './pine';
 import type { StoredRun } from './research-workspace';
 
@@ -63,6 +64,7 @@ const messages = {
   marketRequired: ['此回测缺少可用于前向观察的真实长桥行情范围。', 'This backtest has no supported Longbridge market selection for forward observation.'],
   simulatedTick: ['此回测使用了手动指定的最小变动价位，仅用于历史模拟。', 'The manually entered tick size applies to historical simulation only.'],
   temporaryInputs: ['本次回测临时修改了策略参数。保存这些参数到新修订并复跑，再发起观察。', 'This backtest used temporary strategy inputs. Save them to a revision and backtest it before observing.'],
+  eventGate: ['事件开仓过滤仅支持历史研究，暂不能用于前向观察。', 'Event entry filters support historical research only.'],
   historicalCosts: ['本次回测使用了历史模拟的交易参数覆盖。使用脚本内置交易设置复跑后再发起观察。', 'This backtest used historical trading overrides. Rerun with the script’s trading settings before observing.'],
   previewFailed: ['暂时无法读取这份回测的观察信息，可重试。', 'Could not load observation details for this backtest. Try again.'],
   enableFailed: ['暂时无法保存观察规则，可重试。', 'Could not save the observation rule. Try again.'],
@@ -73,6 +75,7 @@ type Phase = 'idle' | 'loading' | 'ready' | 'enabling' | 'saved' | 'error' | 'st
 type RevisionKey = Pick<DraftObservationPreview, 'runId' | 'draftId' | 'draftRevision'>;
 const fixedErrors: Record<string, Message> = {
   draftObservationRunRequired: 'requiresRun', draftObservationIntegrity: 'integrity', draftObservationMarketRequired: 'marketRequired',
+  draftObservationEventGate: 'eventGate',
   draftObservationSimulatedTick: 'simulatedTick',
   draftObservationInputOverrides: 'temporaryInputs', draftObservationTradeOverrides: 'historicalCosts',
 };

@@ -12,6 +12,8 @@
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong aria-current="page">繁體中文</strong> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
 </p>
 
+[安裝](#在瀏覽器中執行-glossaquant) · [研究專案](../docs/projects.md) · [連接 Agent](../docs/agent.md) · [文件中心](../docs/README.md)
+
 ## 功能比較
 
 | 用途 | GlossaQuant | TradingView | Backtrader<br><sub>開源</sub> | Freqtrade<br><sub>開源</sub> |
@@ -228,6 +230,14 @@ npm run dev
 - **K 線回放與模擬交易。** 選擇起點逐根播放，設定資金、手續費和數量，市價單在下一根 K 線開盤模擬成交。
 - **篩選與提醒。** 篩選長橋股票或掃描自選清單上的 Pine 指標輸出，並設定價格、自選清單或 Pine 提醒。本機服務執行期間會持續監控已儲存的規則。
 
+## 研究專案
+
+在已安裝的工作台開啟研究專案，集中管理腳本版本、行情快照、因子、消息來源和回測報告。下次可以查閱原始依據，或繼續同一項任務。
+
+> 研究聯準會利率決議聲明對 SPY.US 日線的影響。以相同資料分別回測超級趨勢做多和做空，比較不限進場時間、僅在事件視窗內和僅在視窗外進場的結果。列出資料缺漏的日期，附上原始報告連結。
+
+[專案入門與中斷續跑](../docs/projects.md)
+
 ## 三種回測方式與交叉驗證
 
 | 引擎 | 用途 |
@@ -267,8 +277,7 @@ Skills 提供研究流程。MCP 讓 Agent 儲存自己撰寫的 Pine 腳本、�
 
 | 用戶端 | 接入方式 |
 | --- | --- |
-| Codex、Qoder | 在 **設定 → Agent 接入** 選擇用戶端。執行產生的指令安裝 Skills，再依輸出註冊本機 MCP。 |
-| Claude Code | 將工作台註冊為本機 STDIO MCP 服務，並將儲存庫中的 Skills 加入專案的 `.claude/skills/`。 [MCP 設定](https://code.claude.com/docs/en/mcp) · [Skills 設定](https://code.claude.com/docs/en/skills) |
+| Codex、Claude Code、Qoder | 在 **設定 → Agent 接入** 選擇用戶端。執行產生的指令安裝 Skills，再依輸出註冊本機 MCP。 |
 | DeepSeek Harness | 使用專案的 `skills/`，並在 Harness 的 MCP 用戶端設定工作台的本機 STDIO 指令。 [MCP 設定](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills 設定](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
 
 手動接入時，指令填入**已安裝的工作台程式**，首個參數填入 `--research-mcp`。獨立工作區可加上 `--data-dir` 與工作區絕對路徑。需要 Agent 操作圖表時，請在目前介面開啟控制權限。Agent 的模型使用費由各服務商決定。
@@ -278,6 +287,8 @@ Skills 提供研究流程。MCP 讓 Agent 儲存自己撰寫的 Pine 腳本、�
 > 撰寫一個 Pine EMA 雙均線交叉策略，把 5/13 與 8/21 各存為草稿，用同一份凍結行情分別回測，再比較報酬、回撤、成交筆數與費用。
 
 [工作台 Skill](../skills/quant-workbench/SKILL.md) · [回測 Skill](../skills/quant-backtest-run/SKILL.md) · [回測核對 Skill](../skills/quant-backtest-audit/SKILL.md)
+
+[Pine 編寫](../skills/pine-script-authoring/SKILL.md) · [專案管理](../skills/quant-project/SKILL.md) · [資料檢查](../skills/quant-data/SKILL.md) · [因子研究](../skills/quant-factor-research/SKILL.md) · [任務規劃](../skills/quant-research-planning/SKILL.md) · [研究報告](../skills/quant-research-report/SKILL.md)
 
 ## 本機工作台架構
 

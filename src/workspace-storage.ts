@@ -152,3 +152,13 @@ export const workspaceStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem
   setItem: (key, value) => changeSetting(scope(key), value),
   removeItem: key => changeSetting(scope(key), null),
 };
+
+export async function compareWatchlists(key:string, expected:string|null, value:string) {
+  if (!activeHost) throw new Error('无法确认工作区自选已持久化。');
+  while (writing || pending.size) await (writing?.completion ?? flushSettings());
+  if (workspaceStorage.getItem(key)!==expected) return false;
+  const changed=await activeHost.core.invoke<boolean>('compare_watchlists',{expected,value});
+  if (!changed) return false;
+  if (!pending.has(key) && workspaceStorage.getItem(key)===expected) updateLocal(key,value);
+  return workspaceStorage.getItem(key)===value;
+}

@@ -8,6 +8,7 @@ src-tauri/gen/
 /.codex/config.toml
 /.workbuddy/memory/
 /docs/notes
+/docs/longbridge-offline/
 *.local.toml
 *.local.json
 *.local.yaml

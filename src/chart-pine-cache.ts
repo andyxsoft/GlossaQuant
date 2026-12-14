@@ -1,7 +1,8 @@
 import { sameCandles, type Dataset } from './data';
+import { exchangeClock } from './exchange-time';
 import type { PineInputValue, PineResult } from './pine';
 
-const maxEntries = 16;
+const maxEntries = 32;
 const maxCandles = 1200;
 const lifetime = 30_000;
 
@@ -11,10 +12,22 @@ interface CachedResult {
   expires: number;
 }
 
+// This path receives confirmed workbench bars only. LocalPineMarket derives
+// higher periods entirely from these bars. Do not generalize this exception
+// to other providers, symbols, live bar state, strategies or alert runs.
+function localSeriesOnly(dataset: Dataset, source: string) {
+  if (!dataset.pineTimeframe || exchangeClock(dataset).zone === 'UTC'
+    || !/^\s*indicator\s*\(/m.test(source) || /\bstrategy\b/.test(source)) return false;
+  const remaining = source
+    .replace(/\bbarstate\s*\.\s*islast\b/g, '')
+    .replace(/\brequest\s*\.\s*security\s*\(\s*syminfo\s*\.\s*tickerid\s*,/g, '');
+  return !/\b(?:barstate|request)\b/.test(remaining);
+}
+
 export function chartPineCacheKey(dataset: Dataset, source: string, inputs: Record<string, PineInputValue>, warnings: readonly string[]) {
-  // These scripts can consult the clock, use random values, or derive bars at execution time.
   if (dataset.demo || dataset.source || dataset.stockData || dataset.priceBasis || dataset.candles.length > maxCandles
-    || /\b(?:timenow|barstate|random)\b|\brequest\s*\./.test(source)) return;
+    || /\b(?:timenow|random)\b/.test(source)) return;
+  if (/\b(?:barstate|request)\b/.test(source) && !localSeriesOnly(dataset, source)) return;
   return JSON.stringify([dataset.name, dataset.interval, dataset.pineTimeframe, dataset.marketTradeSessions,
     dataset.hasVolume, source, warnings, Object.entries(inputs).sort(([a], [b]) => a.localeCompare(b))]);
 }

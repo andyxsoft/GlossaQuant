@@ -40,6 +40,8 @@ const FRONTEND_EVENTS: &[&str] = &[
     "alert-monitor-status",
     "alert-triggered",
     "market-authorization-changed",
+    "market-stream-recovered",
+    "market-stream-interrupted",
     "market-cache-error",
     "market-candle",
     "market-quote",
@@ -53,7 +55,11 @@ const FRONTEND_EVENTS: &[&str] = &[
     "workspace-preferences-changed",
 ];
 
+#[path = "browser_windows.rs"]
+mod windows;
+
 struct BrowserAccess {
+    windows: Mutex<windows::Windows>,
     host: String,
     origin: String,
     tickets: Mutex<Vec<(String, Instant)>>,
@@ -70,6 +76,7 @@ struct BrowserSession {
 impl BrowserAccess {
     fn new(host: String, owner: String) -> Self {
         Self {
+            windows: Mutex::default(),
             origin: format!("http://{host}"),
             host,
             tickets: Mutex::new(Vec::new()),
@@ -249,13 +256,21 @@ pub(crate) fn service_port(app: &AppHandle) -> Option<u16> {
 }
 
 pub(crate) fn emit_agent_event(app: &AppHandle, session: String, payload: impl Serialize) -> bool {
+    emit_session_event(app, session, "workbench-agent-request", payload)
+}
+
+pub(crate) fn emit_session_event(
+    app: &AppHandle,
+    session: String,
+    name: &'static str,
+    payload: impl Serialize,
+) -> bool {
     app.try_state::<ServiceEvents>().is_some_and(|events| {
         events
             .sender
             .send(ServiceEvent {
                 session: Some(session),
-                packet: json!({ "name": "workbench-agent-request", "payload": payload })
-                    .to_string(),
+                packet: json!({ "name": name, "payload": payload }).to_string(),
             })
             .is_ok()
     })
@@ -448,7 +463,7 @@ pub(crate) fn start_or_connect(
                 let packet = json!({ "name": name, "payload": payload }).to_string();
                 if matches!(
                     name,
-                    "market-candle" | "market-authorization-changed" | "script-alert-configuration-changed"
+                    "market-candle" | "market-stream-recovered" | "market-authorization-changed" | "script-alert-configuration-changed"
                 ) {
                     let _ = monitor_events.send(packet.clone());
                 }
@@ -633,8 +648,8 @@ async fn exchange_ticket(
 ) -> Result<Response> {
     service.access.validate_request(request, true)?;
     let SessionRequest { ticket } = json_body(request, body, 512).await?;
-    match ticket {
-        Some(ticket) if !service.access.redeem(&ticket) => {
+    match &ticket {
+        Some(ticket) if !service.access.redeem(ticket) => {
             return Err(Error::from_status(StatusCode::FORBIDDEN));
         }
         Some(_) => {}
@@ -642,10 +657,14 @@ async fn exchange_ticket(
             service.access.authorize(request, true)?;
         }
     }
+    let session = service.access.create_session()?;
+    if let Some(ticket) = ticket {
+        service.access.windows.lock().expect("browser window lock").redeemed(&ticket, &session);
+    }
     Ok(Response::builder()
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::CACHE_CONTROL, "no-store")
-        .body(json!({ "session": service.access.create_session()? }).to_string()))
+        .body(json!({ "session": session }).to_string()))
 }
 
 #[derive(Deserialize)]
@@ -667,7 +686,9 @@ async fn invoke(
         args.remove("legacy");
         args.remove("legacyEntries");
     }
-    let result = if command == "create_browser_screen_ticket" {
+    let result = if matches!(command.as_str(), "register_workbench_screen" | "workbench_screen_status" | "reserve_workbench_screen") {
+        windows::handle(service, owner, &command, &args).map_err(Value::String)
+    } else if command == "create_browser_screen_ticket" {
         Ok(json!(service.access.issue_ticket()))
     } else if matches!(
         command.as_str(),

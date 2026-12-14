@@ -1,3 +1,4 @@
+import { canSplitReport, createBacktestSplit } from './backtest-split';
 import type { Dataset } from './data';
 import { backtestDefaults, setPythonQuantityLimits } from './backtest-defaults';
 import { backtestSampleDates, fillBacktestRangeOptions, isBacktestSampleRange, visibleBacktestRange } from './backtest-sample-range';
@@ -6,7 +7,9 @@ import { supertrendBacktestLabels } from './backtest-preset-labels';
 import { createBacktestCsvImport } from './backtest-csv-import';
 import { createBacktestExperiments } from './backtest-experiments';
 import { createBacktestWorkspaceReport } from './backtest-workspace-report';
-import { desktopBridge, invokeResearch, marketPeriodLabel, marketPeriods, marketSelection } from './market-feed';
+import { workbenchHost as desktopBridge } from './workbench-host';
+import { invokeResearch } from './research-client';
+import { marketPeriodLabel, marketPeriods, marketSelection } from './market-feed';
 import type { MarketSelection } from './market-feed';
 import { freezeResearchSample, researchMarketArgs } from './research-coverage';
 import { fillStockSourceOptions, freezeStockHistory, isOnlineStockSource, showStockSourceCoverage, stockSourceCapabilities, stockSourceLabel } from './stock-history';
@@ -17,7 +20,8 @@ import type { StoredRun } from './research-workspace';
 import { createHistoryFilters, historyRunMetadata, type HistoryRun } from './research-history';
 import { createPineEditor } from './pine-editor';
 import { createParameterField } from './parameters';
-import { inspectPineStrategy, maxScriptSize } from './pine';
+import { maxScriptSize } from './pine';
+import { inspectPineStrategy } from './pine-worker-client';
 import type { PineInputValue } from './pine';
 import { parsePineTradeProperties, type PineTradeProperties } from './pine-trade-properties';
 import { pythonRiskFields, pythonRiskKeys, type PythonRiskField } from './python-backtest-execution';
@@ -86,6 +90,7 @@ export interface WorkspaceChartContext {
 
 interface DraftSummary { draft_id: string; revision: number; name: string }
 interface DraftRevision extends DraftSummary {
+  base_run_id?: string;
   source: string;
   parameters: Inputs;
   execution?: { tick_size?: number; trade_properties?: PineTradeProperties; evaluation?: EvaluationRequest };
@@ -207,24 +212,45 @@ export function createIndependentBacktest(options: {
       </form>
       <section class="independent-backtest-content" aria-label="回测详情">
         <div class="independent-backtest-actions"><button type="button" class="button" data-btw="expand" hidden>展开配置</button><button type="button" class="button subtle" data-btw="source-toggle" aria-expanded="false" aria-controls="backtest-source-pane">显示脚本</button><button type="button" class="button" data-btw="rerun" hidden>按原设置复跑</button><button type="button" class="button" data-btw="continue" hidden>用原快照继续研究</button><button type="button" class="button" data-btw="compare" hidden>对照回测</button><button type="button" class="button" data-btw="experiment" hidden>从此报告建立实验</button><button type="button" class="button subtle" data-btw="browser" hidden>在浏览器打开报告</button></div>
-        <section class="independent-backtest-editor" data-btw="editor" aria-label="策略编辑器" hidden>
-          <header><h2 data-i18n>策略编辑器</h2><button type="button" class="button subtle" data-btw="close-editor">返回报告</button></header>
-          <label>策略名称<input data-btw="draft-name" maxlength="80"></label>
-          <div class="independent-backtest-actions"><span id="independent-pine-label" data-i18n>Pine 源码</span><button type="button" class="button subtle" data-btw="open-pine">打开 .pine</button><input type="file" data-btw="pine-file" accept=".pine,.txt,text/plain" hidden></div>
-          <div data-btw="editor-host" data-i18n-ignore></div>
-          <p class="meta" id="independent-pine-status" role="status"></p>
-          <div class="independent-backtest-actions"><button type="button" class="button" data-btw="save-draft">保存草稿</button><button type="button" class="button primary" data-btw="run-draft">保存并回测</button></div>
-        </section>
         <div class="independent-backtest-results" data-btw="results">
           <div data-btw="report"></div>
-          <section class="independent-backtest-source" id="backtest-source-pane" data-btw="source-pane" aria-labelledby="backtest-source-title" hidden>
-            <header><h2 id="backtest-source-title" data-btw="source-title"></h2><span class="meta" data-btw="source-name" data-i18n-ignore></span></header>
-            <pre data-btw="source-code" tabindex="0" aria-labelledby="backtest-source-title" hidden></pre>
-            <p class="meta" data-btw="source-note" data-i18n-ignore hidden></p>
+          <div role="separator" tabindex="0" data-btw="divider" aria-orientation="vertical" aria-controls="backtest-source-pane" hidden></div>
+          <section class="independent-backtest-source" id="backtest-source-pane" data-btw="source-pane" aria-label="Pine" hidden>
+            <p class="meta" data-btw="identity" data-i18n-ignore></p>
+            <div data-btw="original">
+              <header><h2 id="backtest-source-title" data-btw="source-title"></h2><span class="meta" data-btw="source-name" data-i18n-ignore></span></header>
+              <div class="independent-backtest-actions">
+                <button type="button" class="button primary" data-btw="resume" hidden></button>
+                <button type="button" class="button" data-btw="derive" hidden></button>
+              </div>
+              <pre data-btw="source-code" tabindex="0" aria-labelledby="backtest-source-title" hidden></pre>
+              <p class="meta" data-btw="source-note" data-i18n-ignore hidden></p>
+            </div>
+            <section class="independent-backtest-editor" data-btw="editor" aria-label="策略编辑器" hidden>
+              <header>
+                <h2 data-i18n>候选草稿</h2>
+                <p class="meta" id="independent-pine-status" role="status"></p>
+                <button type="button" class="button subtle" data-btw="close-editor">查看原稿</button>
+              </header>
+              <p class="meta" data-btw="candidate-origin" data-i18n-ignore></p>
+              <label>策略名称<input data-btw="draft-name" maxlength="80"></label>
+              <div class="independent-backtest-actions"><span id="independent-pine-label" data-i18n>Pine 源码</span><button type="button" class="button subtle" data-btw="open-pine">打开 .pine</button><input type="file" data-btw="pine-file" accept=".pine,.txt,text/plain" hidden></div>
+              <div data-btw="editor-host" data-i18n-ignore></div>
+              <div class="independent-backtest-actions"><button type="button" class="button" data-btw="save-draft">保存草稿</button><button type="button" class="button primary" data-btw="run-draft">保存并回测</button></div>
+            </section>
           </section>
         </div>
       </section>
     </div>
+    <dialog data-btw="replace-dialog">
+      <form method="dialog">
+        <p data-i18n>替换候选会丢失未保存的修改。</p>
+        <div class="independent-backtest-actions">
+          <button value="cancel" class="button" autofocus data-i18n>继续编辑</button>
+          <button value="discard" class="button" data-i18n>放弃修改并替换</button>
+        </div>
+      </form>
+    </dialog>
     <dialog data-btw="history-dialog" aria-labelledby="independent-history-title">
       <header><h2 id="independent-history-title" data-i18n>历史回测</h2><button type="button" class="button" data-btw="close-history">关闭</button></header>
       <form data-btw="history-form"><label>运行 ID<input data-btw="history-id" maxlength="128" required></label><button class="button primary" type="submit">打开</button></form>
@@ -281,6 +307,10 @@ export function createIndependentBacktest(options: {
   let restoreSetupOnClose: boolean | undefined;
   let editor: ReturnType<typeof createPineEditor> | undefined;
   let loadedSource = '';
+  let candidateOrigin = '';
+  let candidateBase: string | undefined;
+  let dirty = false;
+  const layoutSplit = createBacktestSplit(find('results'), find('divider'), find('source-pane'));
   let inspectPending: Promise<void> = Promise.resolve();
   let lastImportedId = '';
   let availableDates: { first?: string; last?: string } = {};
@@ -322,7 +352,7 @@ export function createIndependentBacktest(options: {
   function markChanged() {
     showProviderNotice();
     changed = true;
-    find('stale').hidden = !run || !find('editor').hidden;
+    find('stale').hidden = !run;
   }
 
   function updateAvailability() {
@@ -337,19 +367,21 @@ export function createIndependentBacktest(options: {
     button('new').disabled = busy;
     button('import').disabled = !desktopBridge || busy;
     button('new-strategy').disabled = !desktopBridge || busy;
-    button('save-draft').disabled = !desktopBridge || busy;
-    button('run-draft').disabled = !desktopBridge || busy;
+    button('save-draft').disabled = button('run-draft').disabled = !desktopBridge || busy || selecting;
     button('open-pine').disabled = busy;
     field('draft-name').disabled = busy;
     editor?.setReadOnly(busy);
-    button('source-toggle').hidden = editing();
-    button('rerun').hidden = !run || !reportOrigin(run) || !find('editor').hidden;
+    button('derive').disabled = button('edit-strategy').disabled = busy || selecting || !desktopBridge;
+    button('close-editor').disabled = busy;
+    button('resume').disabled = busy;
+    button('run').textContent = t(editing() ? '保存并回测' : dirty ? '运行已选配置' : '运行回测');
+    button('rerun').hidden = !run || !reportOrigin(run) || editing();
     button('rerun').disabled = busy || !desktopBridge;
     button('browser').hidden = button('rerun').hidden;
     button('browser').disabled = busy || !desktopBridge;
     button('experiment').hidden = button('rerun').hidden || run?.strategy_kind === 'python';
     button('experiment').disabled = button('rerun').disabled;
-    button('continue').hidden = button('experiment').hidden;
+    button('continue').hidden = button('experiment').hidden || !run?.pine_source;
     button('continue').disabled = button('rerun').disabled;
     button('compare').hidden = button('rerun').hidden;
     button('compare').disabled = button('rerun').disabled;
@@ -367,7 +399,7 @@ export function createIndependentBacktest(options: {
   function renderStrategySource() {
     if (!context) return;
     const configured = activeDraft ?? knownStrategies.get(picker.value) ?? context.strategy;
-    const previewScript = context.preview?.id === run?.id ? context.strategy : undefined;
+    const previewScript = run && !reportOrigin(run) && context.preview?.id === run.id ? context.strategy : undefined;
     const code = run ? run.pine_source ?? previewScript?.source : isPython() ? undefined : configured?.source;
     const template = run?.strategy_kind === 'python' ? run.parameters?.template
       : !run ? (picker.value ? isPython() ? picker.value : undefined : context.python?.template) : undefined;
@@ -375,7 +407,18 @@ export function createIndependentBacktest(options: {
     const displayName = run?.name ?? configured?.name;
     const builtin = previewScript?.builtin || (!run && configured && 'builtin' in configured && configured.builtin);
     const localizedName = builtin && code && displayName ? supertrendBacktestLabels(displayName, code)?.name ?? t(displayName) : displayName;
-    find('source-title').textContent = t(run ? '报告脚本' : '配置脚本');
+    const archived = run && reportOrigin(run) ? run : undefined;
+    find('identity').textContent = archived
+      ? [t('当前报告'), archived.id, archived.draft_revision && 'r' + archived.draft_revision].filter(Boolean).join(' · ')
+      : t(run ? '图表预览' : '配置脚本');
+    find('source-title').textContent = t(archived ? '报告脚本' : run ? '图表预览' : '配置脚本');
+    const origin = candidateBase && candidateBase === archived?.id ? t('源自当前报告')
+      : candidateBase ? t('候选来源') + ' · ' + candidateBase : candidateOrigin;
+    find('candidate-origin').textContent = [origin, t('按当前配置回测')].filter(Boolean).join(' · ');
+    button('derive').hidden = !code || Boolean(python);
+    button('derive').textContent = t(archived ? '派生草稿并编辑' : '复制并编辑');
+    button('resume').hidden = !editor;
+    button('resume').textContent = [t('继续编辑'), field('draft-name').value, dirty ? t('有未保存的编辑') : ''].filter(Boolean).join(' · ');
     find('source-name').textContent = (python && t(python.name)) ?? localizedName ?? '';
     const pre = find('source-code');
     if (pre.textContent !== (code ?? '')) {
@@ -392,13 +435,20 @@ export function createIndependentBacktest(options: {
     const pane = find('source-pane');
     renderStrategySource();
     pane.hidden = !open;
+    const dividerLabel = t('脚本宽度，左右键调整，回车或双击复位');
+    find('divider').setAttribute('aria-label', dividerLabel);
+    find('divider').title = dividerLabel;
+    layoutSplit();
+    updateAvailability();
     const toggle = button('source-toggle');
-    toggle.textContent = t(open ? '收起脚本' : '显示脚本');
+    toggle.textContent = t(open ? '收起脚本' : '显示脚本') + (!open && dirty ? ' · ' + t('有未保存的编辑') : '');
     toggle.setAttribute('aria-expanded', String(open));
+    if (!open && focus) toggle.focus({ preventScroll: true });
     if (open && focus) {
       const code = find('source-code');
       pane.scrollIntoView({ block: 'nearest' });
-      if (!code.hidden) code.focus({ preventScroll: true });
+      if (editing()) editor?.focus();
+      else if (!code.hidden) code.focus({ preventScroll: true });
     }
   }
 
@@ -809,6 +859,7 @@ export function createIndependentBacktest(options: {
     if (!record?.dataset?.candles.length || !record?.result?.strategy) throw new Error(t('该运行缺少可打开的策略报告或行情快照。'));
     closeEditor();
     setRun(record);
+    if (!canSplitReport(find('results'))) setSourcePane(false);
     showMessage('');
   }
 
@@ -851,33 +902,53 @@ export function createIndependentBacktest(options: {
     await openRecord((await task).run_id);
   }
 
-  function editing() { return !find('editor').hidden; }
+  function editing() { return !find('source-pane').hidden && !find('editor').hidden; }
 
   function closeEditor() {
     find('editor').hidden = true;
-    find('results').hidden = false;
-    find('stale').hidden = !changed || !run;
+    find('original').hidden = false;
+    renderStrategySource();
     updateAvailability();
   }
 
-  function editStrategy(copy: boolean) {
-    if (busy || !desktopBridge) return;
+  function resumeEditor() {
+    find('editor').hidden = false;
+    find('original').hidden = true;
+    setSourcePane(true, true);
+  }
+
+  function replaceCandidate(action: () => void) {
+    if (!dirty) return action();
+    const dialog = find<HTMLDialogElement>('replace-dialog');
+    dialog.returnValue = 'cancel';
+    dialog.addEventListener('close', () => {
+      if (dialog.returnValue === 'discard') action();
+      else resumeEditor();
+    }, { once: true });
+    dialog.showModal();
+  }
+
+  function edited() {
+    dirty = true;
+    editorStatus.textContent = t('有未保存的编辑');
+  }
+
+  function editStrategy(selected?: WorkspaceStrategy | DraftRevision, origin?: string) {
     if (!editor) editor = createPineEditor(find('editor-host'), {
       inputId: 'independent-pine-source', labelId: 'independent-pine-label', descriptionId: 'independent-pine-status',
-      onEdit: () => { editorStatus.textContent = t('有未保存的编辑'); }, onRun: () => { void work(saveAndRun); },
+      onEdit: edited, onRun: () => { void work(saveAndRun); },
     });
-    const selected = copy ? activeDraft ?? knownStrategies.get(picker.value) : undefined;
-    editorDraft = copy && activeDraft?.revision === draftHead ? activeDraft : undefined;
-    editorExecution = copy ? activeDraft?.execution : undefined;
+    const draft = selected && 'draft_id' in selected ? selected : undefined;
+    editorDraft = draft && draft.revision === draftHead ? draft : undefined;
+    editorExecution = draft?.execution;
+    candidateBase = draft?.base_run_id;
+    candidateOrigin = origin ?? selected?.name ?? t('新策略草稿');
     loadedSource = selected?.source ?? starter;
     editor.load(loadedSource);
-    field('draft-name').value = selected ? `${selected.name}${editorDraft ? '' : t('（副本）')}`.slice(0, 80) : t('我的策略');
-    find('editor').hidden = false;
-    find('results').hidden = true;
-    find('stale').hidden = true;
-    editorStatus.textContent = editorDraft ? `${t('草稿修订')} · r${editorDraft.revision}` : t('新策略草稿');
-    updateAvailability();
-    editor.focus();
+    dirty = false;
+    field('draft-name').value = selected ? (selected.name + (editorDraft ? '' : t('（副本）'))).slice(0, 80) : t('我的策略');
+    editorStatus.textContent = editorDraft ? t('草稿修订') + ' · r' + editorDraft.revision : t('新策略草稿');
+    resumeEditor();
   }
 
   async function saveDraft() {
@@ -887,20 +958,35 @@ export function createIndependentBacktest(options: {
     if (!name || !nextSource.trim() || nextSource.length > maxScriptSize) throw new Error(t('请填写策略名称和有效长度的 Pine 源码。'));
     // A different source can have different input IDs. Keep saved inputs only for identical source.
     const previous = editorDraft;
-    const saved = previous ? await invokeResearch<DraftRevision>('update_draft', { draft_id: previous.draft_id,
+    const unchanged = previous && previous.name === name && previous.source === nextSource;
+    const saved = unchanged ? previous : previous ? await invokeResearch<DraftRevision>('update_draft', { draft_id: previous.draft_id,
       expected_revision: previous.revision, name, source: nextSource, ...(previous.source === nextSource ? {} : { parameters: {} }) })
       : await invokeResearch<DraftRevision>('create_draft', { name, source: nextSource, ...(editorExecution && { execution: editorExecution }) });
     editorDraft = saved;
+    dirty = false;
     loadedSource = nextSource;
-    editorStatus.textContent = `${t('已保存草稿')} · r${saved.revision}`;
+    editorStatus.textContent = [t('已保存草稿'), 'r' + saved.revision, !unchanged && t('尚未回测')].filter(Boolean).join(' · ');
+    if (unchanged && activeDraft?.draft_id === saved.draft_id && activeDraft.revision === saved.revision) return;
     await refreshStrategies(saved.draft_id);
     await chooseStrategy(saved.revision);
+    if (activeDraft?.draft_id !== saved.draft_id || activeDraft.revision !== saved.revision) {
+      throw new Error(t('无法载入已保存的草稿修订。'));
+    }
     markChanged();
   }
 
   async function saveAndRun() {
+    if (!editing()) return;
     await saveDraft();
-    await runSelected();
+    try {
+      await runSelected();
+      if (editorDraft && run?.draft_id === editorDraft.draft_id && run.draft_revision === editorDraft.revision) {
+        editorStatus.textContent = ['r' + editorDraft.revision, t('已回测'), run.id].join(' · ');
+      }
+    } catch (error) {
+      if (editorDraft) editorStatus.textContent = 'r' + editorDraft.revision + ' · ' + reason(error);
+      throw error;
+    }
   }
 
   function reset(next: WorkspaceChartContext, showCapturedReport = true) {
@@ -1008,7 +1094,7 @@ export function createIndependentBacktest(options: {
       restoreSetupOnClose = setup.hasAttribute('data-collapsed');
       setSetupCollapsed(true);
     }
-    setSourcePane(entry === 'chart');
+    setSourcePane(entry === 'chart' && canSplitReport(find('results')));
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     button('return').focus({ preventScroll: true });
   }
@@ -1110,9 +1196,16 @@ export function createIndependentBacktest(options: {
   button('expand').addEventListener('click', () => { setSetupCollapsed(false); source.focus(); });
   button('import').addEventListener('click', () => importer.open());
   button('guide').addEventListener('click', () => window.dispatchEvent(new Event('workbench-csv-guide')));
-  button('new-strategy').addEventListener('click', () => editStrategy(false));
-  button('edit-strategy').addEventListener('click', () => editStrategy(true));
-  button('close-editor').addEventListener('click', closeEditor);
+  button('new-strategy').addEventListener('click', () => replaceCandidate(() => editStrategy()));
+  button('edit-strategy').addEventListener('click', () => replaceCandidate(() => editStrategy(activeDraft ?? knownStrategies.get(picker.value))));
+  button('resume').addEventListener('click', resumeEditor);
+  button('close-editor').addEventListener('click', () => { closeEditor(); button('resume').focus(); });
+  field('draft-name').addEventListener('input', edited);
+  button('derive').addEventListener('click', () => replaceCandidate(() => {
+    if (run && reportOrigin(run)) void work(() => forkReport(true));
+    else if (run) editStrategy(context.strategy, t('图表预览'));
+    else editStrategy(activeDraft ?? knownStrategies.get(picker.value));
+  }));
   button('open-pine').addEventListener('click', () => field('pine-file').click());
   field('pine-file').addEventListener('change', () => {
     const input = field('pine-file');
@@ -1120,8 +1213,11 @@ export function createIndependentBacktest(options: {
     if (!file || file.size > maxScriptSize * 4 || busy) return;
     void file.text().then(code => {
       if (!editing() || busy || !editor) return;
-      editor.load(code); field('draft-name').value = file.name.replace(/\.[^.]*$/, '').slice(0, 80);
-      editorStatus.textContent = t('有未保存的编辑');
+      replaceCandidate(() => {
+        editor!.load(code);
+        field('draft-name').value = file.name.replace(/\.[^.]*$/, '').slice(0, 80);
+        edited();
+      });
     }).catch(error => { editorStatus.textContent = reason(error); });
   });
   button('save-draft').addEventListener('click', () => { void work(saveDraft); });
@@ -1139,20 +1235,28 @@ export function createIndependentBacktest(options: {
     if (run && reportOrigin(run)) experiments.open(button('experiment'), run);
   });
   button('compare').addEventListener('click', () => { if (run && reportOrigin(run)) options.compare(run); });
-  button('continue').addEventListener('click', () => { void work(async () => {
+  async function forkReport(edit: boolean) {
     const baseline = run;
     if (!baseline || !reportOrigin(baseline) || baseline.strategy_kind === 'python') return;
     const draft = await invokeResearch<DraftRevision>('fork_draft', { base_run_id: baseline.id });
     await refreshStrategies(draft.draft_id);
+    mode.value = 'script';
+    setEvaluationFields(draft.execution?.evaluation);
+    control('tick').value = draft.execution?.tick_size === undefined ? '' : String(draft.execution.tick_size);
     await chooseStrategy(draft.revision);
+    if (activeDraft?.draft_id !== draft.draft_id || activeDraft.revision !== draft.revision) {
+      throw new Error(t('无法载入已保存的草稿修订。'));
+    }
     frozenRun = baseline;
     source.querySelector<HTMLOptionElement>('[value="archive"]')!.hidden = false;
     setSource('archive');
-    setSetupCollapsed(false);
+    if (!edit) setSetupCollapsed(false);
     markChanged();
-    showMessage(t('已从报告派生草稿，回测将使用原冻结快照。'));
-    picker.focus();
-  }); });
+    showMessage(edit ? '' : t('已从报告派生草稿，回测将使用原冻结快照。'));
+    if (edit) editStrategy(activeDraft);
+    else picker.focus();
+  }
+  button('continue').addEventListener('click', () => { void work(() => forkReport(false)); });
   button('prev-history').addEventListener('click', () => { historyOffset = Math.max(0, historyOffset - 20); void listHistory(); });
   button('next-history').addEventListener('click', () => { historyOffset += 20; void listHistory(); });
   find<HTMLFormElement>('history-form').addEventListener('submit', event => { event.preventDefault(); openHistoryRecord(field('history-id').value.trim()); });
@@ -1189,5 +1293,10 @@ export function createIndependentBacktest(options: {
     setSourcePane(!find('source-pane').hidden);
   });
   updateAvailability();
-  return { open, maximize, openFunding, openImport, refreshCsv, isOpen: () => !root.hidden };
+  return { open, maximize, openFunding, openImport, refreshCsv, isOpen: () => !root.hidden,
+    close, choosePane: (tab: Parameters<typeof report.choosePane>[0]) => {
+      if (!canSplitReport(find('results'))) setSourcePane(false);
+      report.choosePane(tab);
+    }, viewState: () => ({ run_id: run?.id ?? null, tab: report.tab(),
+      open: !root.hidden, editing: editing() || dirty, busy, changed }) };
 }

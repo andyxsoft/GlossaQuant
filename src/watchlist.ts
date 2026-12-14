@@ -1,5 +1,6 @@
 import { marketDataSourceState, onMarketDataSourceChange, supportsMarketData } from './market-data-gateway';
-import { desktop, desktopBridge, refreshMarketSymbolNames, searchMarketSymbols, verifyMarketSymbols, type MarketPeriod } from './market-feed';
+import { hasWorkbenchHost as desktop, workbenchHost as desktopBridge } from './workbench-host';
+import { refreshMarketSymbolNames, searchMarketSymbols, verifyMarketSymbols, type MarketPeriod } from './market-feed';
 import { chartTimeLabel, marketClock } from './exchange-time';
 import { chartSearchKey } from './chart-search-keyboard';
 import {
@@ -1405,7 +1406,9 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
     addToWatchlist: add,
     screenerScopes,
     pineScreenerScopes,
+    agentState:groups.agentState, agentReplace:groups.agentReplace,
     researchScopes() {
+      groups.agentState();
       const active = flagFilter === 'list' ? `watchlist:${groups.active().id}` : flagFilter === 'flagged' ? 'flagged' : `flag:${flagFilter}`;
       return { active, scopes: listedScopes() };
     },

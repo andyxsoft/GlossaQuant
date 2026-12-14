@@ -137,8 +137,8 @@ pub fn launch_agent_setup(mut args: impl Iterator<Item = OsString>) -> ! {
         let host = args.next();
         let host = host.as_deref()
             .and_then(std::ffi::OsStr::to_str)
-            .filter(|host| matches!(*host, "codex" | "qoder"))
-            .ok_or("用法：--agent-setup codex|qoder [--data-dir <工作区绝对路径>]")?;
+            .filter(|host| matches!(*host, "codex" | "claude" | "qoder"))
+            .ok_or("用法：--agent-setup codex|claude|qoder [--data-dir <工作区绝对路径>]")?;
         let workspace = selected_workspace(args)?;
         let home = match env::var_os("WORKBENCH_AGENT_HOME") {
             Some(path) => {
@@ -166,6 +166,39 @@ pub async fn research_call(app: AppHandle, method: String, args: Value) -> Resul
     if !matches!(
         method.as_str(),
         "freeze_current"
+            | "list_snapshots"
+            | "get_project_overview"
+            | "get_source_coverage"
+            | "compare_project_results"
+            | "validate_research_task"
+            | "create_research_task"
+            | "list_research_tasks"
+            | "get_research_task"
+            | "start_research_task"
+            | "resume_research_task"
+            | "cancel_research_task"
+            | "compute_factor"
+            | "combine_factors"
+            | "get_factor_series"
+            | "list_factor_series"
+            | "evaluate_factor"
+            | "compare_factors"
+            | "prepare_factor_gate"
+            | "import_event_batch"
+            | "prepare_event_sample"
+            | "run_event_study"
+            | "get_project_event"
+            | "get_run_inputs"
+            | "get_snapshot"
+            | "list_research_projects"
+            | "get_research_project"
+            | "create_research_project"
+            | "revise_research_project"
+            | "link_project_evidence"
+            | "append_project_note"
+            | "set_project_permission"
+            | "set_project_archived"
+            | "collect_project_article"
             | "run_backtest"
             | "rerun_backtest"
             | "list_runs"
@@ -205,6 +238,11 @@ pub async fn research_call(app: AppHandle, method: String, args: Value) -> Resul
     ) {
         return Err("不支持的桌面研究操作。".into());
     }
+    let args = if method == "collect_project_article" {
+        crate::market::news::project_article(&app, args).await?
+    } else {
+        args
+    };
     run_research_task(&app, method, args).await
 }
 
@@ -250,6 +288,18 @@ async fn run_research_task(app: &AppHandle, method: String, args: Value) -> Resu
     let _permit = if matches!(
         method.as_str(),
         "list_history_datasets"
+            | "list_research_projects"
+            | "get_research_project"
+            | "get_project_overview"
+            | "get_project_event"
+            | "get_source_coverage"
+            | "get_research_task"
+            | "list_research_tasks"
+            | "validate_research_task"
+            | "list_factor_series"
+            | "get_factor_series"
+            | "compare_factors"
+            | "compare_project_results"
             | "read_history_dataset"
             | "freeze_history_dataset"
             | "list_csv_datasets"

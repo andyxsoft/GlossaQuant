@@ -3,7 +3,7 @@ import { backtestCsvSamples, backtestCsvTimeZones, readBacktestCsvFile, type Bac
   type BacktestCsvTimeBasis, type BacktestCsvTimeZone } from './backtest-csv';
 import { completeExternalCsvRecords } from './external-csv-records';
 import { onLocaleChange, translateLabel } from './i18n';
-import { desktopBridge } from './market-feed';
+import { workbenchHost as desktopBridge } from './workbench-host';
 
 type CsvCopy = readonly [chinese: string, english: string];
 type IntradayBasis = Exclude<BacktestCsvTimeBasis, 'trading_date'>;

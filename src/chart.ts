@@ -2,9 +2,10 @@ import { chartStyleOptions, type ChartStyle } from './chart-styles';
 import {
   AreaSeries, BarSeries, BaselineSeries, CandlestickSeries, CrosshairMode, HistogramSeries, LineSeries, LineStyle, LineType,
   createChartEx, createSeriesMarkers, type IChartApiBase, type IPaneApi, type IPriceLine, type ISeriesApi, type ISeriesPrimitive, type LineWidth,
-  type SeriesMarker, type Time, type UTCTimestamp,
+  type SeriesMarker, type SeriesType, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import type { Candle, Dataset } from './data';
+import { createLiveIndicators, type LivePreview } from './live-indicators';
 import { canFocusBacktestTrade, createBacktestTradeFocus, type BacktestTradeTarget } from './backtest-trade-focus';
 import { createBarCloseCountdown } from './chart-bar-close-countdown';
 import { createChartCompanyEventLayer } from './chart-company-event-layer';
@@ -31,9 +32,24 @@ import { chartAppearance, chartPalette, onAppearanceChange, pineColor } from './
 
 type NumericSeries = ISeriesApi<'Line'> | ISeriesApi<'Histogram'>;
 type DrawingSeries = NumericSeries | ISeriesApi<'Candlestick'>;
-type VisibleScript = { id: string; name: string; presetId?: string; result: PineResult; placement: Placement; plotStyles?: ChartScriptPlotStyles };
+type VisibleScript = LivePreview & { source?: string; id: string; name: string; presetId?: string; result: PineResult; placement: Placement; plotStyles?: ChartScriptPlotStyles };
 type ScriptReading = Pick<PaneLegendValue, 'series' | 'color'> & { key: string; fallback: '收盘价' | '数值' };
 type ScriptPaneLegend = { pane: IPaneApi<Time>; script: VisibleScript; readings: ScriptReading[] };
+
+interface ScriptLayer {
+  result: PineResult;
+  settings: string;
+  series: DrawingSeries[];
+  overlays: DrawingSeries[];
+  drawings: ISeriesPrimitive<Time>[];
+  candles?: Candle[];
+  pane?: IPaneApi<Time>;
+  legends: ScriptPaneLegend[];
+  warnings: string[];
+  barColors: Map<number, string>;
+  projectionEnd: number;
+  liveTime?: number;
+}
 
 interface FillGradient {
   top_value?: number;
@@ -50,6 +66,12 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 const fillColor = (value: unknown) => pineColor(value, 'transparent');
 const volumeFormatter = () => new Intl.NumberFormat(getLocale(), { notation: 'compact', maximumFractionDigits: 2 });
 const excludeFromAutoScale = () => null;
+
+function sameBarColors(previous: Map<number, string>, next: Map<number, string>) {
+  if (previous.size !== next.size) return false;
+  for (const [time, color] of next) if (previous.get(time) !== color) return false;
+  return true;
+}
 export { chartStyleOptions, readChartStyle, type ChartStyle } from './chart-styles';
 
 function isLineStyle(style: ChartStyle) {
@@ -202,11 +224,13 @@ export function createWorkspaceChart(element: HTMLElement, {
   volume.priceScale().applyOptions({ scaleMargins: { top: 0.79, bottom: 0 } });
   const markers = createSeriesMarkers(price, []);
   let renderedScripts: VisibleScript[] = [];
+  const liveIndicators = createLiveIndicators<VisibleScript>(scripts => render(scripts));
   let renderedStrategy: StrategyResult | undefined;
   let tradeMarkersVisible = false;
   let renderedLegends: ScriptPaneLegend[] = [];
   let volumeLabel = volumeFormatter();
-  let scriptSeries: DrawingSeries[] = [];
+  const scriptLayers = new Map<string, ScriptLayer>();
+  let layersInvalid = false;
   let priceOverlaySeries: DrawingSeries[] = [];
   const scriptPanes = new Map<string, IPaneApi<Time>>();
   let priceDrawings: ISeriesPrimitive<Time>[] = [];
@@ -384,7 +408,7 @@ export function createWorkspaceChart(element: HTMLElement, {
       const main = pane === chart.panes()[0];
       return {
         pane,
-        title: label.name,
+        title: script.preview ? `${label.name} · ${t('未收盘')}` : label.name,
         detail: label.description,
         disclosureId: `indicator:${script.id}`,
         paneControls: paneControls(script.id, pane),
@@ -680,6 +704,7 @@ export function createWorkspaceChart(element: HTMLElement, {
   }
 
   function setData(data: Dataset, { loadHistory = false } = {}) {
+    liveIndicators.reset();
     const changedContext = !data.candles.length || dataset?.name !== data.name || dataset?.interval !== data.interval
       || dataset.marketTradeSessions !== data.marketTradeSessions || dataset.priceBasis !== data.priceBasis
       || dataset.priceBasisSnapshot !== data.priceBasisSnapshot;
@@ -694,6 +719,7 @@ export function createWorkspaceChart(element: HTMLElement, {
     candleTimes = new Set(data.candles.map((bar) => bar.time));
     renderedStrategy = undefined;
     markers.setMarkers([]);
+    layersInvalid = true;
     paintedBarColors.clear();
     paintPrices(data.candles);
     tradeFocus.refresh(candleTimes);
@@ -829,6 +855,7 @@ export function createWorkspaceChart(element: HTMLElement, {
       || previous.marketTradeSessions !== data.marketTradeSessions || previous.hasVolume !== data.hasVolume
       || previous.candles[0]?.time !== bars[0]?.time || bars.at(-1)?.time !== bar.time
       || bars.length !== previous.candles.length + Number(previous.candles.at(-1)?.time !== bar.time)) {
+      layersInvalid = true;
       candleTimes = new Set(bars.map((candle) => candle.time));
       paintPrices(bars);
       tradeFocus.refresh(candleTimes);
@@ -898,6 +925,208 @@ export function createWorkspaceChart(element: HTMLElement, {
     markers.setMarkers(trades.sort((a, b) => Number(a.time) - Number(b.time)));
   }
 
+  function buildLayer(script: VisibleScript, layer: ScriptLayer) {
+    const ignored = new Set<string>();
+    const plotSeries = new Map<string, NumericSeries>();
+    const mainDrawings: Drawing[] = [];
+    const paneDrawings: Drawing[] = [];
+    const mainLabels: ScriptReading[] = [];
+    const subLabels: ScriptReading[] = [];
+    const decorations: { main: boolean; primitive: ISeriesPrimitive<Time> }[] = [];
+    let ownPane: number | undefined;
+    let ownSeries: DrawingSeries | undefined;
+    let count = 0;
+    let hasMainLayer = Boolean(script.result.strategy);
+    const onMain = (plot: Plot) => script.placement === 'main'
+      || (script.placement === 'auto' && (plot.options.overlay || script.result.overlay));
+    const rememberLegend = (main: boolean, key: string, fallback: ScriptReading['fallback'], series: DrawingSeries, color: string) => {
+      (main ? mainLabels : subLabels).push({ key, fallback, series, color });
+      hasMainLayer ||= main;
+    };
+    const addPaneAnchor = (value: number) => {
+      if (!dataset) return;
+      layer.candles = dataset.candles;
+      const pane = ownPane ??= chart.addPane(false).paneIndex();
+      const anchor = chart.addSeries(LineSeries, { lineVisible: false, priceLineVisible: false, lastValueVisible: false,
+        crosshairMarkerVisible: false }, pane);
+      layer.series.push(anchor);
+      anchor.setData(dataset.candles.map((bar) => ({ time: bar.time, value })));
+      return anchor;
+    };
+
+    for (const [name, plot] of Object.entries(script.result.plots)) {
+      const { style = 'style_line', offset, display: plotDisplay, color, linewidth, linestyle, histbase } = plot.options;
+      if (!plot.data.length || plotDisplay === 'none' || plotDisplay === 0 || plotDisplay === 'data_window') continue;
+      if (name.startsWith('__') && plot.data.every((point) => Array.isArray(point.value) && !point.value.length)) continue;
+      const main = onMain(plot);
+      if (style === 'table') {
+        const tables = snapshotTables(plot);
+        if (tables.length) {
+          decorations.push({ main, primitive: tablePrimitive(tables, script.presetId) });
+          count++;
+        }
+        continue;
+      }
+      if (style === 'background') {
+        decorations.push({ main, primitive: backgroundPrimitive(chart, plot) });
+        count++;
+        continue;
+      }
+      if (style === 'barcolor') {
+        hasMainLayer = true;
+        for (const point of plot.data) {
+          const color = point.options ? point.options.color : plot.options.color;
+          if (point.value && typeof color === 'string' && color) layer.barColors.set(seconds(point.time), pineColor(color, 'transparent'));
+        }
+        count++;
+        continue;
+      }
+      const isObject = isDrawingPlot(style);
+      if (dataset && (isObject || style === 'shape' || style === 'char' || style === 'style_circles')) {
+        layer.candles = dataset.candles;
+        const drawings = isObject ? snapshotDrawings(plot, dataset, main) : signalDrawings(plot, dataset, main, colors);
+        (main ? mainDrawings : paneDrawings).push(...drawings);
+        if (drawings.length || !isObject) count++;
+        if (style === 'drawing_polyline') {
+          for (const drawing of drawings) {
+            if (drawing.kind !== 'polyline') continue;
+            for (const point of drawing.points) layer.projectionEnd = Math.max(layer.projectionEnd, point.x);
+          }
+        }
+        continue;
+      }
+      if (offset || plot.data.some((point) => point.options?.offset)) {
+        ignored.add(`${name}（偏移）`);
+        continue;
+      }
+      if (style === 'fill') continue;
+      const autoscaleInfoProvider = main && display.priceOnlyAutoScale ? excludeFromAutoScale : null;
+      if (style === 'candle') {
+        const pane = main ? 0 : (ownPane ??= chart.addPane(false).paneIndex());
+        const series = chart.addSeries(CandlestickSeries, { priceLineVisible: false, lastValueVisible: false, autoscaleInfoProvider }, pane);
+        layer.series.push(series);
+        const data = candlePoints(plot);
+        series.setData(data);
+        rememberLegend(main, name, '收盘价', series, pineColor(color, colors.line));
+        if (!main && !ownSeries && data.some((point) => 'close' in point)) ownSeries = series;
+        if (main) layer.overlays.push(series);
+        count++;
+        continue;
+      }
+      const histogram = style === 'style_histogram' || style === 'style_columns';
+      const broken = style === 'style_linebr';
+      if (!histogram && !broken && !['style_line', 'hline'].includes(style)) {
+        ignored.add(name);
+        continue;
+      }
+      const pane = main ? 0 : (ownPane ??= chart.addPane(false).paneIndex());
+      const preference = script.plotStyles && Object.hasOwn(script.plotStyles, name) ? script.plotStyles[name] : undefined;
+      const editable = preference && editablePlotStyle(plot);
+      const visible = !editable || preference?.visible !== false;
+      const adjustedWidth = editable?.defaultWidth && preference?.width;
+      const options = { color: pineColor(color, colors.line), priceLineVisible: false, lastValueVisible: false, visible, autoscaleInfoProvider };
+      const series = histogram
+        ? chart.addSeries(HistogramSeries, { ...options, base: histbase ?? 0 }, pane)
+        : chart.addSeries(LineSeries, {
+          ...options, lineWidth: adjustedWidth ?? widths[(linewidth ?? 1) - 1] ?? 1,
+          lineStyle: stroke[linestyle ?? 'solid'] ?? LineStyle.Solid, lineVisible: !broken,
+          crosshairMarkerVisible: style !== 'hline',
+        }, pane);
+      layer.series.push(series);
+      const data = plot.data.map((point) => {
+        const time = seconds(point.time);
+        const value = point.value;
+        if (!finite(value)) return { time };
+        return { time, value, color: point.options ? pineColor(point.options.color, 'transparent') : options.color };
+      });
+      series.setData(data);
+      if (visible && style !== 'hline') rememberLegend(main, name, '数值', series, options.color);
+      hasMainLayer ||= main;
+      if (visible) {
+        if (!main && !ownSeries && data.some((point) => point.value !== undefined)) ownSeries = series;
+        if (broken) series.attachPrimitive(brokenLinePrimitive(chart, series, plot));
+        plotSeries.set(name, series);
+      }
+      if (main) layer.overlays.push(series);
+      count++;
+    }
+    for (const [name, plot] of Object.entries(script.result.plots)) {
+      const { style, plot1, plot2, display } = plot.options;
+      if (style !== 'fill' || !plot.data.length || display === 'none' || display === 0) continue;
+      const first = script.result.plots[plot1 ?? ''];
+      const second = script.result.plots[plot2 ?? ''];
+      if (!first || !second || onMain(first) !== onMain(second)) {
+        ignored.add(`${name}（填充边界缺失或分属不同图层）`);
+        continue;
+      }
+      const main = onMain(first);
+      const value = first.data.find((point) => finite(point.value))?.value;
+      const series = plotSeries.get(plot1 ?? '') ?? plotSeries.get(plot2 ?? '')
+        ?? (main ? price : (ownSeries ??= addPaneAnchor(finite(value) ? value : 0)));
+      if (!series) continue;
+      const primitive = band(chart, series, first, second, plot);
+      if (series === price) layer.drawings.push(primitive);
+      else series.attachPrimitive(primitive);
+      hasMainLayer ||= main;
+      count++;
+    }
+    if (dataset && mainDrawings.length) {
+      hasMainLayer = true;
+      const primitive = drawingPrimitive(chart, price, dataset, mainDrawings);
+      const autoscaleInfo = primitive.autoscaleInfo;
+      primitive.autoscaleInfo = (from, to) => display.priceOnlyAutoScale ? null : autoscaleInfo?.(from, to) ?? null;
+      layer.drawings.push(primitive);
+    }
+    if (dataset && paneDrawings.length) {
+      if (!ownSeries) {
+        ownSeries = addPaneAnchor(drawingPrice(paneDrawings[0]));
+      }
+      ownSeries?.attachPrimitive(drawingPrimitive(chart, ownSeries, dataset, paneDrawings));
+    }
+    for (const { main, primitive } of decorations) {
+      if (main) {
+        hasMainLayer = true;
+        layer.drawings.push(primitive);
+      } else (ownSeries ??= addPaneAnchor(0))?.attachPrimitive(primitive);
+    }
+    const { warnings } = layer;
+    if (!count && !script.result.strategy) warnings.push('没有可绘制的输出');
+    if (ignored.size) warnings.push(`未绘制 ${[...ignored].slice(0, 6).join('、')}${ignored.size > 6 ? ' 等' : ''}`);
+    if (hasMainLayer) layer.legends.push({ pane: chart.panes()[0], script, readings: mainLabels });
+    const pane = ownPane === undefined ? undefined : chart.panes()[ownPane];
+    if (pane) {
+      layer.pane = pane;
+      pane.setStretchFactor(1.35);
+      layer.legends.push({ pane, script, readings: subLabels });
+    }
+  }
+
+  // Workers may finish in any order. Keep non-script series (e.g. comparisons)
+  // in their slots and move existing overlays without rewriting their data.
+  function orderOverlays() {
+    if (priceOverlaySeries.length < 2) return;
+    const overlays = new Set<ISeriesApi<SeriesType>>(priceOverlaySeries);
+    const current = chart.panes()[0].getSeries();
+    let index = 0;
+    const ordered = current.map(series => overlays.has(series) ? priceOverlaySeries[index++] : series);
+    if (ordered.every((series, i) => series === current[i])) return;
+    ordered.forEach((series, i) => {
+      if (series.seriesOrder() !== i) series.setSeriesOrder(i);
+    });
+  }
+
+  // The price series only supports appending primitives. Keep the longest
+  // prefix already in order, detaching removed or displaced primitives only.
+  function syncDrawings(next: ISeriesPrimitive<Time>[]) {
+    let retained = 0;
+    for (const primitive of priceDrawings) {
+      if (primitive === next[retained]) retained++;
+      else price.detachPrimitive(primitive);
+    }
+    for (let i = retained; i < next.length; i++) price.attachPrimitive(next[i]);
+    priceDrawings = next;
+  }
+
   function render(scripts: VisibleScript[], { pendingIndicators = false } = {}) {
     renderedScripts = scripts;
     const scale = chart.timeScale();
@@ -906,194 +1135,58 @@ export function createWorkspaceChart(element: HTMLElement, {
     let projectionEnd = last;
     const notes = new Map<string, string[]>();
     const scriptLegends: ScriptPaneLegend[] = [];
+    const drawings: ISeriesPrimitive<Time>[] = [];
     const barColors = new Map<number, string>();
     indicatorPaneLayout.beforeRender();
     scriptPanes.clear();
-    for (const primitive of priceDrawings) price.detachPrimitive(primitive);
-    priceDrawings = [];
-    for (const series of scriptSeries) chart.removeSeries(series);
-    scriptSeries = [];
     priceOverlaySeries = [];
 
-    for (const script of scripts) {
-      const ignored = new Set<string>();
-      const plotSeries = new Map<string, NumericSeries>();
-      const mainDrawings: Drawing[] = [];
-      const paneDrawings: Drawing[] = [];
-      const mainLabels: ScriptReading[] = [];
-      const subLabels: ScriptReading[] = [];
-      const decorations: { main: boolean; primitive: ISeriesPrimitive<Time> }[] = [];
-      let ownPane: number | undefined;
-      let ownSeries: DrawingSeries | undefined;
-      let count = 0;
-      let hasMainLayer = Boolean(script.result.strategy);
-      const onMain = (plot: Plot) => script.placement === 'main'
-        || (script.placement === 'auto' && (plot.options.overlay || script.result.overlay));
-      const rememberLegend = (main: boolean, key: string, fallback: ScriptReading['fallback'], series: DrawingSeries, color: string) => {
-        (main ? mainLabels : subLabels).push({ key, fallback, series, color });
-        hasMainLayer ||= main;
-      };
-      const addPaneAnchor = (value: number) => {
-        if (!dataset) return;
-        const pane = ownPane ??= chart.addPane(false).paneIndex();
-        const anchor = chart.addSeries(LineSeries, { lineVisible: false, priceLineVisible: false, lastValueVisible: false,
-          crosshairMarkerVisible: false }, pane);
-        anchor.setData(dataset.candles.map((bar) => ({ time: bar.time, value })));
-        scriptSeries.push(anchor);
-        return anchor;
-      };
-
-      for (const [name, plot] of Object.entries(script.result.plots)) {
-        const { style = 'style_line', offset, display: plotDisplay, color, linewidth, linestyle, histbase } = plot.options;
-        if (!plot.data.length || plotDisplay === 'none' || plotDisplay === 0 || plotDisplay === 'data_window') continue;
-        if (name.startsWith('__') && plot.data.every((point) => Array.isArray(point.value) && !point.value.length)) continue;
-        const main = onMain(plot);
-        if (style === 'table') {
-          const tables = snapshotTables(plot);
-          if (tables.length) {
-            decorations.push({ main, primitive: tablePrimitive(tables, script.presetId) });
-            count++;
-          }
-          continue;
-        }
-        if (style === 'background') {
-          decorations.push({ main, primitive: backgroundPrimitive(chart, plot) });
-          count++;
-          continue;
-        }
-        if (style === 'barcolor') {
-          hasMainLayer = true;
-          for (const point of plot.data) {
-            const color = point.options ? point.options.color : plot.options.color;
-            if (point.value && typeof color === 'string' && color) barColors.set(seconds(point.time), pineColor(color, 'transparent'));
-          }
-          count++;
-          continue;
-        }
-        const isObject = isDrawingPlot(style);
-        if (dataset && (isObject || style === 'shape' || style === 'char' || style === 'style_circles')) {
-          const drawings = isObject ? snapshotDrawings(plot, dataset, main) : signalDrawings(plot, dataset, main, colors);
-          (main ? mainDrawings : paneDrawings).push(...drawings);
-          if (drawings.length || !isObject) count++;
-          if (style === 'drawing_polyline') {
-            for (const drawing of drawings) {
-              if (drawing.kind !== 'polyline') continue;
-              for (const point of drawing.points) projectionEnd = Math.max(projectionEnd, point.x);
-            }
-          }
-          continue;
-        }
-        if (offset || plot.data.some((point) => point.options?.offset)) {
-          ignored.add(`${name}（偏移）`);
-          continue;
-        }
-        if (style === 'fill') continue;
-        const autoscaleInfoProvider = main && display.priceOnlyAutoScale ? excludeFromAutoScale : null;
-        if (style === 'candle') {
-          const pane = main ? 0 : (ownPane ??= chart.addPane(false).paneIndex());
-          const series = chart.addSeries(CandlestickSeries, { priceLineVisible: false, lastValueVisible: false, autoscaleInfoProvider }, pane);
-          const data = candlePoints(plot);
-          series.setData(data);
-          rememberLegend(main, name, '收盘价', series, pineColor(color, colors.line));
-          if (!main && !ownSeries && data.some((point) => 'close' in point)) ownSeries = series;
-          scriptSeries.push(series);
-          if (main) priceOverlaySeries.push(series);
-          count++;
-          continue;
-        }
-        const histogram = style === 'style_histogram' || style === 'style_columns';
-        const broken = style === 'style_linebr';
-        if (!histogram && !broken && !['style_line', 'hline'].includes(style)) {
-          ignored.add(name);
-          continue;
-        }
-        const pane = main ? 0 : (ownPane ??= chart.addPane(false).paneIndex());
-        const preference = script.plotStyles && Object.hasOwn(script.plotStyles, name) ? script.plotStyles[name] : undefined;
-        const editable = preference && editablePlotStyle(plot);
-        const visible = !editable || preference?.visible !== false;
-        const adjustedWidth = editable?.defaultWidth && preference?.width;
-        const options = { color: pineColor(color, colors.line), priceLineVisible: false, lastValueVisible: false, visible, autoscaleInfoProvider };
-        const series = histogram
-          ? chart.addSeries(HistogramSeries, { ...options, base: histbase ?? 0 }, pane)
-          : chart.addSeries(LineSeries, {
-            ...options, lineWidth: adjustedWidth ?? widths[(linewidth ?? 1) - 1] ?? 1,
-            lineStyle: stroke[linestyle ?? 'solid'] ?? LineStyle.Solid, lineVisible: !broken,
-            crosshairMarkerVisible: style !== 'hline',
-          }, pane);
-        const data = plot.data.map((point) => {
-          const time = seconds(point.time);
-          const value = point.value;
-          if (!finite(value)) return { time };
-          return { time, value, color: point.options ? pineColor(point.options.color, 'transparent') : options.color };
-        });
-        series.setData(data);
-        if (visible && style !== 'hline') rememberLegend(main, name, '数值', series, options.color);
-        hasMainLayer ||= main;
-        if (visible) {
-          if (!main && !ownSeries && data.some((point) => point.value !== undefined)) ownSeries = series;
-          if (broken) series.attachPrimitive(brokenLinePrimitive(chart, series, plot));
-          plotSeries.set(name, series);
-        }
-        scriptSeries.push(series);
-        if (main) priceOverlaySeries.push(series);
-        count++;
-      }
-      for (const [name, plot] of Object.entries(script.result.plots)) {
-        const { style, plot1, plot2, display } = plot.options;
-        if (style !== 'fill' || !plot.data.length || display === 'none' || display === 0) continue;
-        const first = script.result.plots[plot1 ?? ''];
-        const second = script.result.plots[plot2 ?? ''];
-        if (!first || !second || onMain(first) !== onMain(second)) {
-          ignored.add(`${name}（填充边界缺失或分属不同图层）`);
-          continue;
-        }
-        const main = onMain(first);
-        const value = first.data.find((point) => finite(point.value))?.value;
-        const series = plotSeries.get(plot1 ?? '') ?? plotSeries.get(plot2 ?? '')
-          ?? (main ? price : (ownSeries ??= addPaneAnchor(finite(value) ? value : 0)));
-        if (!series) continue;
-        const primitive = band(chart, series, first, second, plot);
-        series.attachPrimitive(primitive);
-        hasMainLayer ||= main;
-        if (series === price) priceDrawings.push(primitive);
-        count++;
-      }
-      if (dataset && mainDrawings.length) {
-        hasMainLayer = true;
-        const primitive = drawingPrimitive(chart, price, dataset, mainDrawings);
-        const autoscaleInfo = primitive.autoscaleInfo;
-        primitive.autoscaleInfo = (from, to) => display.priceOnlyAutoScale ? null : autoscaleInfo?.(from, to) ?? null;
-        price.attachPrimitive(primitive);
-        priceDrawings.push(primitive);
-      }
-      if (dataset && paneDrawings.length) {
-        if (!ownSeries) {
-          ownSeries = addPaneAnchor(drawingPrice(paneDrawings[0]));
-        }
-        ownSeries?.attachPrimitive(drawingPrimitive(chart, ownSeries, dataset, paneDrawings));
-      }
-      for (const { main, primitive } of decorations) {
-        const series = main ? price : (ownSeries ??= addPaneAnchor(0));
-        series?.attachPrimitive(primitive);
-        if (main) {
-          hasMainLayer = true;
-          priceDrawings.push(primitive);
-        }
-      }
-      const warnings = [];
-      if (!count && !script.result.strategy) warnings.push('没有可绘制的输出');
-      if (ignored.size) warnings.push(`未绘制 ${[...ignored].slice(0, 6).join('、')}${ignored.size > 6 ? ' 等' : ''}`);
-      notes.set(script.id, warnings);
-      if (hasMainLayer) scriptLegends.push({ pane: chart.panes()[0], script, readings: mainLabels });
-      const pane = ownPane === undefined ? undefined : chart.panes()[ownPane];
-      if (pane) {
-        scriptPanes.set(script.id, pane);
-        pane.setStretchFactor(1.35);
-        scriptLegends.push({ pane, script, readings: subLabels });
-      }
+    // Worker results are immutable. Snapshot the small editable settings, not
+    // the plots, because a style change can happen without a new calculation.
+    const wanted = new Map(scripts.map(s => [s.id, {
+      result: s.result, liveTime: s.livePoint?.time, settings: JSON.stringify([s.name, s.presetId, s.placement, s.plotStyles]),
+    }]));
+    for (const [id, layer] of scriptLayers) {
+      const next = wanted.get(id);
+      // Live ticks between batches only affect shapes and pane anchors
+      // positioned against the presented candles, not ordinary Pine lines.
+      if (!layersInvalid && next && layer.result === next.result && layer.settings === next.settings
+        && (layer.liveTime === undefined || layer.liveTime === next.liveTime)
+        && (!layer.candles || layer.candles === dataset?.candles)) continue;
+      for (const series of layer.series) chart.removeSeries(series);
+      scriptLayers.delete(id);
     }
+    // A draw error must not leave a half-built layer eligible for reuse.
+    layersInvalid = true;
+    for (const script of scripts) {
+      let layer = scriptLayers.get(script.id);
+      if (!layer) {
+        layer = {
+          ...wanted.get(script.id)!, series: [], overlays: [], drawings: [],
+          legends: [], warnings: [], barColors: new Map(), projectionEnd: 0,
+        };
+        scriptLayers.set(script.id, layer);
+        buildLayer(script, layer);
+      }
+      priceOverlaySeries.push(...layer.overlays);
+      drawings.push(...layer.drawings);
+      if (layer.pane) scriptPanes.set(script.id, layer.pane);
+      const point = script.livePoint;
+      if (point) {
+        const line = layer.legends.flatMap(legend => legend.readings).find(reading => reading.key === point.name);
+        if (line) (line.series as NumericSeries).update({ time: point.time as UTCTimestamp, value: point.value, color: line.color });
+        layer.liveTime = point.time;
+      }
+      for (const legend of layer.legends) scriptLegends.push(legend.script === script ? legend : { ...legend, script });
+      notes.set(script.id, layer.warnings);
+      for (const [time, color] of layer.barColors) barColors.set(time, color);
+      projectionEnd = Math.max(projectionEnd, layer.projectionEnd);
+    }
+    orderOverlays();
+    syncDrawings(drawings);
+    layersInvalid = false;
 
-    if (dataset && (paintedBarColors.size || barColors.size)) {
+    if (dataset && !sameBarColors(paintedBarColors, barColors)) {
       paintedBarColors = barColors;
       if (priceStyle === 'candles' || priceStyle === 'hollow-candles') paintRawCandles(dataset.candles);
       if (priceStyle === 'bars') ohlc.setData(dataset.candles.map((bar) => coloredBar(bar, barColors)));
@@ -1129,6 +1222,7 @@ export function createWorkspaceChart(element: HTMLElement, {
     paintMarketPrice();
     paintVolume();
     showMarketLegends();
+    layersInvalid = true;
     render(renderedScripts);
     setStrategyTrades(renderedStrategy);
   });
@@ -1159,7 +1253,12 @@ export function createWorkspaceChart(element: HTMLElement, {
   }
 
   return {
-    chart, paneLegends, setData, updateCandle, render, setStrategyTrades, setPriceStyle, setTimeAxes, setDisplayPreferences,
+    chart, paneLegends, setData, updateCandle, setStrategyTrades, setPriceStyle, setTimeAxes, setDisplayPreferences,
+    render(scripts: VisibleScript[], { pendingIndicators = false, confirmed }: { pendingIndicators?: boolean; confirmed?: Dataset } = {}) {
+      liveIndicators.bind(pendingIndicators ? undefined : confirmed, scripts);
+      return render(scripts, { pendingIndicators });
+    },
+    previewCandle: liveIndicators.update,
     canFocusBacktestTrade: (target: BacktestTradeTarget) => canFocusBacktestTrade(target, candleTimes),
     focusBacktestTrade(target: BacktestTradeTarget) {
       if (!canFocusBacktestTrade(target, candleTimes)) return false;
@@ -1176,6 +1275,8 @@ export function createWorkspaceChart(element: HTMLElement, {
     navigate: navigation.run, refreshNavigation: navigation.refresh, cancelChartNavigation: navigation.cancel,
     setCompanyEventSymbol: (symbol?: string) => companyEvents?.setSymbol(symbol),
     dismissCompanyEvent: () => companyEvents?.dismiss(),
+    agentPanes: { list: indicatorPaneLayout.list, focus: indicatorPaneLayout.toggleFocused,
+      collapse: indicatorPaneLayout.toggleCollapsed, restore: indicatorPaneLayout.restoreFocus },
     restoreIndicatorPanePreferences(preferences: IndicatorPanePreferences) {
       indicatorPaneLayout.restore(preferences);
       showScriptLegends();
@@ -1245,6 +1346,7 @@ export function createWorkspaceChart(element: HTMLElement, {
       };
     },
     destroy() {
+      liveIndicators.reset();
       tradeFocus.clear();
       baselineHeight.destroy();
       hlcArea.destroy();

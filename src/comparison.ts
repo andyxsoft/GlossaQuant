@@ -6,10 +6,9 @@ import type { ComparisonElements } from './comparison-controls';
 import { alignComparisonCloses, buildComparisonSeries, type ComparisonPoint } from './comparison-series';
 import type { Candle, Dataset } from './data';
 import { getLocale, onLocaleChange, t } from './i18n';
-import {
-  cachedMarket, desktop, marketError, marketPeriodSeconds, marketSelection, refreshMarketSymbolNames, sameMarketSelection,
-  syncComparisonMarket, type MarketSelection,
-} from './market-feed';
+import { hasWorkbenchHost as desktop } from './workbench-host';
+import { cachedMarket, marketError, marketPeriodSeconds, marketSelection, refreshMarketSymbolNames,
+  sameMarketSelection, syncComparisonMarket, type MarketSelection } from './market-feed';
 import { exactSymbol, type SymbolItem } from './symbols';
 import { onProviderSymbolNamesChange, symbolDisplayName } from './symbol-display-name';
 import { onAppearanceChange } from './theme';

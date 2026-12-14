@@ -14,13 +14,6 @@ pub(crate) enum MarketRegion {
 }
 
 impl MarketRegion {
-    fn preference(self) -> &'static str {
-        match self {
-            Self::Global => "global",
-            Self::Mainland => "mainland",
-        }
-    }
-
     pub(crate) fn sdk_region(self) -> &'static str {
         match self {
             Self::Global => "hk",
@@ -41,19 +34,46 @@ impl MarketRegion {
             Self::Mainland => "wss://openapi-quote.longbridge.cn/v2",
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum RouteMode {
+    #[default]
+    Auto,
+    Global,
+    Mainland,
+}
+
+impl RouteMode {
+    pub(crate) fn initial(self) -> MarketRegion {
+        match self {
+            Self::Mainland => MarketRegion::Mainland,
+            _ => MarketRegion::Global,
+        }
+    }
+
+    fn preference(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Global => "global",
+            Self::Mainland => "mainland",
+        }
+    }
 
     pub(crate) fn load(directory: &Path) -> rusqlite::Result<Self> {
         let value = workspace_preferences::read_market_region(directory)?;
         Ok(match value.as_deref() {
             Some("mainland") => Self::Mainland,
-            _ => Self::Global,
+            Some("global") => Self::Global,
+            _ => Self::Auto,
         })
     }
 }
 
 #[derive(Serialize)]
 pub(crate) struct MarketRegionSettings {
-    selected: MarketRegion,
+    selected: RouteMode,
     active: MarketRegion,
 }
 
@@ -65,9 +85,9 @@ pub(crate) async fn get_market_region(
     state: State<'_, MarketState>,
 ) -> Result<MarketRegionSettings, String> {
     let directory = crate::platform::app_directory(&app).map_err(|_| SETTINGS_ERROR)?;
-    let active = state.region;
+    let active = state.routes.active();
     async_runtime::spawn_blocking(move || {
-        let selected = MarketRegion::load(&directory).map_err(|_| SETTINGS_ERROR)?;
+        let selected = RouteMode::load(&directory).map_err(|_| SETTINGS_ERROR)?;
         Ok(MarketRegionSettings { selected, active })
     })
     .await
@@ -78,14 +98,17 @@ pub(crate) async fn get_market_region(
 pub(crate) async fn set_market_region(
     app: AppHandle,
     state: State<'_, MarketState>,
-    region: MarketRegion,
+    region: RouteMode,
 ) -> Result<MarketRegionSettings, String> {
     let directory = crate::platform::app_directory(&app).map_err(|_| SETTINGS_ERROR)?;
-    let active = state.region;
+    let active = state.routes.active();
     async_runtime::spawn_blocking(move || {
         workspace_preferences::write_market_region(&directory, region.preference())
             .map_err(|_| SETTINGS_ERROR)?;
-        Ok(MarketRegionSettings { selected: region, active })
+        Ok(MarketRegionSettings {
+            selected: region,
+            active,
+        })
     })
     .await
     .map_err(|_| SETTINGS_ERROR)?
@@ -94,6 +117,16 @@ pub(crate) async fn set_market_region(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_fixed_region_remains_fixed_and_auto_round_trips() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(RouteMode::load(root.path()).unwrap(), RouteMode::Auto);
+        for mode in [RouteMode::Global, RouteMode::Mainland, RouteMode::Auto] {
+            workspace_preferences::write_market_region(root.path(), mode.preference()).unwrap();
+            assert_eq!(RouteMode::load(root.path()).unwrap(), mode);
+        }
+    }
 
     #[test]
     fn stored_region_selects_matching_rest_quote_and_oauth_hosts() {
@@ -106,10 +139,16 @@ mod tests {
             if let Some(saved) = saved {
                 workspace_preferences::write_market_region(root.path(), saved).unwrap();
             }
-            let region = MarketRegion::load(root.path()).unwrap();
+            let region = RouteMode::load(root.path()).unwrap().initial();
             assert_eq!(region, expected);
-            assert_eq!(region.api_url(), format!("https://openapi.longbridge.{tld}"));
-            assert_eq!(region.quote_url(), format!("wss://openapi-quote.longbridge.{tld}/v2"));
+            assert_eq!(
+                region.api_url(),
+                format!("https://openapi.longbridge.{tld}")
+            );
+            assert_eq!(
+                region.quote_url(),
+                format!("wss://openapi-quote.longbridge.{tld}/v2")
+            );
             assert_eq!(region.sdk_region(), sdk);
         }
     }

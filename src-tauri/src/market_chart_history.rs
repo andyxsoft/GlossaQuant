@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    sync::Arc,
+    sync::{atomic::{AtomicBool, Ordering}, Arc},
     time::{Duration, Instant},
 };
 
@@ -44,6 +44,7 @@ fn recent(at: Instant, result: &PageResult) -> bool {
 pub(super) struct ChartHistory {
     quotes: QuoteContext,
     pages: Arc<Mutex<HashMap<PageKey, Page>>>,
+    transport_failed: Arc<AtomicBool>,
 }
 
 impl ChartHistory {
@@ -51,7 +52,12 @@ impl ChartHistory {
         Self {
             quotes,
             pages: Arc::default(),
+            transport_failed: Arc::default(),
         }
+    }
+
+    pub(super) fn take_network_failure(&self) -> bool {
+        self.transport_failed.swap(false, Ordering::AcqRel)
     }
 
     pub(super) async fn page(
@@ -96,6 +102,9 @@ impl ChartHistory {
         }
         let result =
             request_history_page(&self.quotes, key, forward, anchor, count, adjustment).await;
+        if result.as_ref().is_err_and(|error| error == super::routing::HISTORY_FAILURE) {
+            self.transport_failed.store(true, Ordering::Release);
+        }
         *entry = Some((Instant::now(), result.clone()));
         result
     }

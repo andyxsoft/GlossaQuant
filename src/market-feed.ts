@@ -1,14 +1,13 @@
+import { routeEnvironment } from './market-environment';
 import { browserScreen } from './browser-screen';
 import { marketDataSourceState, MarketDataUnavailable } from './market-data-gateway';
-import { workspaceStorage } from './workspace-storage';
 import type { Candle, MarketTradeSessions } from './data';
 import { aggregateMarketPeriod } from './aggregate-market-period';
 import { getLocale, t } from './i18n';
-import { isCustomMarketPeriod, marketPeriodSeconds, normalizeMarketPeriod, sourceMarketPeriod, type MarketPeriod } from './market-periods';
+import { isCustomMarketPeriod, marketPeriodSeconds, sourceMarketPeriod, type MarketPeriod } from './market-periods';
 import { hasProviderSymbolName, rememberProviderSymbolNames } from './symbol-display-name';
 import type { SymbolItem, SymbolMarket } from './symbols';
-import { workbenchPreferences } from './workbench-preferences';
-import { marketReconnectEvent, nativeWorkbenchHost, workbenchHost } from './workbench-host';
+import { marketReconnectEvent, workbenchHost } from './workbench-host';
 
 export type { MarketTradeSessions } from './data';
 export {
@@ -28,6 +27,8 @@ export interface MarketSourceSnapshot {
 }
 
 export interface MarketSnapshot {
+  // Identifies the confirmed raw window, before custom-period aggregation.
+  version?: string;
   candles: Candle[];
   current?: Candle;
   cached: number;
@@ -110,58 +111,9 @@ export interface MarketQuoteSubscription {
 }
 
 const native = workbenchHost;
-export { native as desktopBridge };
-const selectionKey = 'local-indicator-workbench.market.v1';
 const historyLimit = 720;
 
-export const desktop = Boolean(native);
-
-export function setNativeLocale(locale: string) {
-  return nativeWorkbenchHost?.core.invoke<void>('set_workbench_locale', { locale });
-}
-
-export async function saveNativeChartExport(file: Blob, name: string) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return native!.core.invoke<string>('save_chart_export', { name, bytes: Array.from(bytes) });
-}
-
-export function invokeResearch<T>(method: string, args: Record<string, unknown>) {
-  if (!native) return Promise.reject(new Error('请在桌面 App 使用本地回测存档。'));
-  return native.core.invoke<T>('research_call', { method, args });
-}
-
-export function supportsFullMarketSession({ symbol, period }: MarketSelection): boolean {
-  return symbol.endsWith('.US') && marketPeriodSeconds(period) < 86_400;
-}
-
-export function sameMarketSelection(first?: MarketSelection, second?: MarketSelection): boolean {
-  return first?.symbol === second?.symbol && first?.period === second?.period
-    && (first?.tradeSessions ?? 'intraday') === (second?.tradeSessions ?? 'intraday');
-}
-
-export function marketSelection(symbol: string, period: string, tradeSessions?: MarketTradeSessions): MarketSelection {
-  const normalized = symbol.trim().toUpperCase().replace(/^0+(?=[1-9]\d*\.HK$)/, '');
-  if (!/^\.?[A-Z0-9][A-Z0-9.-]{0,22}\.(US|HK|SH|SZ|SG)$/.test(normalized)) {
-    throw new Error('请输入带市场后缀的长桥标的，例如 AAPL.US、700.HK 或 600519.SH。');
-  }
-  const timeframe = normalizeMarketPeriod(period);
-  if (!timeframe) throw new Error('请选择有效的 K 线周期。');
-  const selection = { symbol: normalized, period: timeframe };
-  return tradeSessions && supportsFullMarketSession(selection) ? { ...selection, tradeSessions } : selection;
-}
-
-export function lastMarketSelection(): MarketSelection {
-  try {
-    const value = JSON.parse(workspaceStorage.getItem(selectionKey) ?? 'null');
-    if (typeof value?.symbol === 'string' && typeof value?.period === 'string') return marketSelection(value.symbol, value.period);
-  } catch { /* A stale preference can be replaced by the default. */ }
-  const { symbol, chartPeriod } = workbenchPreferences();
-  return { symbol, period: chartPeriod || '5m' };
-}
-
-export function rememberMarket({ symbol, period }: MarketSelection) {
-  try { workspaceStorage.setItem(selectionKey, JSON.stringify({ symbol, period })); } catch { /* The current session can still use the selection. */ }
-}
+export { lastMarketSelection, marketSelection, rememberMarket, sameMarketSelection, supportsFullMarketSession } from './market-selection';
 
 export function sourceMarketSelection(selection: MarketSelection) {
   return { ...selection, period: sourceMarketPeriod(selection.period) };
@@ -181,10 +133,27 @@ function nextSelectionRevision() {
   return selectionRevision;
 }
 
-function requestMarketSnapshot(command: string, selection: MarketSelection, limit: number) {
+type WindowReply = MarketSnapshot & { reused?: number };
+type HistoryReady = number | { revision: number; snapshot: WindowReply };
+
+function restoreWindow({ reused, ...snapshot }: WindowReply, limit: number, base?: MarketSnapshot): MarketSnapshot {
+  if (reused === undefined) return snapshot;
+  const prior = base?.source?.candles ?? base?.candles;
+  if (!prior || !base?.version || !Number.isInteger(reused) || reused <= 0 || reused > prior.length
+    || reused + snapshot.candles.length > limit || !snapshot.version
+    || (snapshot.candles.length > 0 && prior.at(-1)!.time >= snapshot.candles[0].time)) {
+    throw new Error('行情窗口不匹配，请重新同步。');
+  }
+  const candles = reused === prior.length && !snapshot.candles.length
+    ? prior : prior.slice(-reused).concat(snapshot.candles);
+  return { ...snapshot, candles };
+}
+
+function requestMarketSnapshot(command: string, selection: MarketSelection, limit: number, revision?: number, base?: MarketSnapshot) {
   const args = { ...selection, limit };
   if (command === 'sync_market') {
-    return native!.core.invoke<MarketSnapshot>(command, { ...args, selectionRevision: nextSelectionRevision() });
+    return native!.core.invoke<WindowReply>(command, { ...args, selectionRevision: revision, baseVersion: base?.version })
+      .then(reply => restoreWindow(reply, limit, base));
   }
   const key = [marketDataSourceState().source, command, selection.symbol, selection.period, selection.tradeSessions ?? 'intraday', limit].join(':');
   const pending = snapshotRequests.get(key);
@@ -194,9 +163,13 @@ function requestMarketSnapshot(command: string, selection: MarketSelection, limi
   return request;
 }
 
-async function marketSnapshot(command: string, selection: MarketSelection, preserveSource = false): Promise<MarketSnapshot> {
-  if (!isCustomMarketPeriod(selection.period)) return requestMarketSnapshot(command, selection, historyLimit);
-  const raw = await requestMarketSnapshot(command, sourceMarketSelection(selection), 1000);
+async function marketSnapshot(command: string, selection: MarketSelection, preserveSource = false, revision?: number, base?: MarketSnapshot): Promise<MarketSnapshot> {
+  if (!isCustomMarketPeriod(selection.period)) return requestMarketSnapshot(command, selection, historyLimit, revision, base);
+  const raw = await requestMarketSnapshot(command, sourceMarketSelection(selection), 1000, revision, base?.source ? base : undefined);
+  return aggregateSnapshot(selection, raw, preserveSource);
+}
+
+function aggregateSnapshot(selection: MarketSelection, raw: MarketSnapshot, preserveSource: boolean) {
   const { candles, current } = aggregateMarketPeriod(selection.symbol, selection.period).snapshot(raw.candles, raw.current);
   return { ...raw, candles: candles.slice(-historyLimit), current,
     source: preserveSource ? { candles: raw.candles, current: raw.current } : undefined };
@@ -206,8 +179,25 @@ export function cachedMarket(selection: MarketSelection, preserveSource = false)
   return marketSnapshot('read_market_cache', selection, preserveSource);
 }
 
-export function syncMarket(selection: MarketSelection) {
-  return marketSnapshot('sync_market', selection, true);
+export function syncMarket(selection: MarketSelection, onHistoryReady?: (update?: MarketSnapshot) => void, base?: MarketSnapshot) {
+  const revision = nextSelectionRevision();
+  const listening = onHistoryReady && native!.event.listen<HistoryReady>('market-history-ready', ({ payload }) => {
+    if ((typeof payload === 'number' ? payload : payload?.revision) !== revision || revision !== selectionRevision) return;
+    // Both updates refer to the immutable window captured at invocation.
+    // Losing or receiving this event twice cannot affect the final merge.
+    let preview: MarketSnapshot | undefined;
+    if (typeof payload !== 'number') {
+      try {
+        const custom = isCustomMarketPeriod(selection.period);
+        const raw = restoreWindow(payload.snapshot, custom ? 1000 : historyLimit, base);
+        preview = custom ? aggregateSnapshot(selection, raw, true) : raw;
+      } catch { /* Fall back to a cache read. */ }
+    }
+    onHistoryReady(preview);
+  }).catch(() => undefined);
+  return marketSnapshot('sync_market', selection, true, revision, base).finally(() => {
+    void listening?.then(stop => stop?.());
+  });
 }
 
 export function syncComparisonMarket(selection: MarketSelection, preserveSource = false) {
@@ -314,7 +304,31 @@ export function listenMarket(onCandle: (update: MarketUpdate) => void) {
 }
 
 export function listenMarketReconnect(reload: () => void) {
-  return browserScreen ? native?.event.listen(marketReconnectEvent, reload) : undefined;
+  if (!native) return;
+  const listeners = [native.event.listen('market-stream-recovered', reload)];
+  if (browserScreen) listeners.push(native.event.listen(marketReconnectEvent, reload));
+  return Promise.all(listeners).then(stops => () => stops.forEach(stop => stop()));
+}
+
+export function monitorMarketNetwork(interrupted: () => void) {
+  if (!native) return;
+  const check = (recover: boolean) => {
+    if (marketDataSourceState().source !== 'longbridge') return;
+    void native!.core.invoke('market_health', {
+      environment: routeEnvironment(), refresh: navigator.onLine, recover,
+    }).catch(() => { /* The native worker continues even if the view disconnects. */ });
+  };
+  let timer: number | undefined;
+  const changed = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => check(navigator.onLine), 500);
+  };
+  window.addEventListener('online', changed);
+  window.addEventListener('offline', changed);
+  window.addEventListener('languagechange', () => check(false));
+  (navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener('change', changed);
+  if (browserScreen) void native.event.listen(marketReconnectEvent, () => check(true)).catch(() => {});
+  void native.event.listen('market-stream-interrupted', interrupted).catch(() => {});
 }
 
 export function listenMarketCache(onError: (message: string) => void) {

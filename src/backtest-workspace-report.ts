@@ -190,7 +190,7 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
     const precision = candlePrecision(tick, candles);
     priceSeries!.applyOptions({ priceFormat: { type: 'price', precision, minMove: 10 ** -precision } });
     priceSeries!.setData(candles.map(({ time, open, high, low, close }: Candle) => ({ time, open, high, low, close })));
-    priceChart.timeScale().applyOptions({ timeVisible: interval < 86400, secondsVisible: interval < 60 });
+    priceChart.timeScale().applyOptions({ timeVisible: interval < 86400, secondsVisible: interval < 60, lockVisibleTimeRangeOnResize: true });
     priceChart.timeScale().fitContent();
   }
 
@@ -345,7 +345,7 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
   localize();
   choosePane(tab);
 
-  return { pause: replay.pause, set(run?: StoredRun) {
+  return { pause: replay.pause, choosePane, tab: () => tab, set(run?: StoredRun) {
     if (run === active) return;
     const changed = run?.id !== active?.id;
     active = run;

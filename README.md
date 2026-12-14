@@ -12,6 +12,8 @@
   <strong aria-current="page">English</strong> · <a href="readme/README.zh-CN.md">简体中文</a> · <a href="readme/README.zh-TW.md">繁體中文</a> · <a href="readme/README.ja.md">日本語</a> · <a href="readme/README.ko.md">한국어</a>
 </p>
 
+[Install](#run-glossaquant-in-your-browser) · [Research projects](docs/projects.md) · [Agent setup](docs/agent.md) · [Documentation](docs/README.md)
+
 ## Feature comparison
 
 | Workflow | GlossaQuant | TradingView | Backtrader<br><sub>open source</sub> | Freqtrade<br><sub>open source</sub> |
@@ -245,6 +247,14 @@ Use **Stock screener** to filter Longbridge stocks by price, change, market cap,
 
 Use **Price alerts** for threshold conditions on an individual symbol, **Watchlist alerts** for members of a list or group, and **Script alerts** for supported Pine conditions, calls, or simulated fills. The local workbench service monitors saved rules while it is running, including after the browser window closes. Reopen the alert panels to review the rules and trigger history.
 
+## Research projects
+
+Keep Pine revisions, frozen data, factors, event sources and reports together. Open a project in the installed workbench to inspect its evidence or resume the same task after a disconnect.
+
+> Study FOMC statements on SPY.US daily bars. Compare long-only and short-only Supertrend on the same sample with entries unrestricted, inside and outside the event window. Show missing dates and link the saved reports.
+
+[Research projects and recovery](docs/projects.md)
+
 ## Backtest and cross-check with three engines
 
 | Engine | What to use it for |
@@ -284,8 +294,7 @@ Use MCP to select saved market data from Longbridge, Tencent, Yahoo Finance, or 
 
 | Client | Setup |
 | --- | --- |
-| Codex, Qoder | Choose the client under **Settings → Agent access**. Run the generated command to install the Skills, then register the MCP server using its output. |
-| Claude Code | Register the installed workbench as a local STDIO MCP server and load the repository's Skills under `.claude/skills/`. [MCP setup](https://code.claude.com/docs/en/mcp) · [Skills setup](https://code.claude.com/docs/en/skills) |
+| Codex, Claude Code, Qoder | Choose the client under **Settings → Agent access**. Run the generated command to install the Skills, then register the MCP server using its output. |
 | DeepSeek Harness | Use the project's `skills/` and configure the Harness MCP client with the workbench's local STDIO command. [MCP setup](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills setup](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
 
 For manual MCP setup, use the **installed workbench executable** as the command and `--research-mcp` as its first argument. Add `--data-dir` and the absolute workspace path when using a separate workspace. Chart control requires permission in the current workbench view. Your agent provider may charge for model usage.
@@ -295,6 +304,8 @@ Try asking your agent
 > Write a Pine EMA crossover strategy. Save 5/13 and 8/21 as separate drafts, run both on the same frozen data, and compare return, drawdown, trade count, and fees.
 
 [Workbench Skill](skills/quant-workbench/SKILL.md) · [Pine authoring Skill](skills/pine-script-authoring/SKILL.md) · [Backtest Skill](skills/quant-backtest-run/SKILL.md) · [Backtest audit Skill](skills/quant-backtest-audit/SKILL.md)
+
+[Project](skills/quant-project/SKILL.md) · [Data](skills/quant-data/SKILL.md) · [Factor research](skills/quant-factor-research/SKILL.md) · [Task planning](skills/quant-research-planning/SKILL.md) · [Research report](skills/quant-research-report/SKILL.md)
 
 ## How the local workbench fits together
 

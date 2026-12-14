@@ -1,12 +1,15 @@
 import type { Dataset } from './data';
+import { projectAction, label as projectLabel } from './project-view';
 import type { ResearchEvaluation } from './backtest-performance';
 import { getLocale, t, type Locale } from './i18n';
-import { desktop, desktopBridge, invokeResearch } from './market-feed';
+import { hasWorkbenchHost as desktop, workbenchHost as desktopBridge } from './workbench-host';
+import { invokeResearch } from './research-client';
 import type { PineInputValue, PineResult, StrategyResult } from './pine';
 import { freezeResearchSample, type ResearchCoverage, type ResearchFreezeSample } from './research-coverage';
 import { createHistoryFilters, historyRunMetadata, type HistoryRun } from './research-history';
 
 interface RunSummary extends HistoryRun {
+  event_input?: { mode: 'inside' | 'outside' | 'off'; event_hash: string };
   draft_id?: string;
   draft_revision?: number;
   base_run_id?: string;
@@ -136,7 +139,7 @@ export function createResearchWorkspace(
         meta.textContent = historyRunMetadata(run);
         action.append(name, meta);
         action.addEventListener('click', () => { input.value = run.id; void openRun(run.id); });
-        item.append(action);
+        item.append(action,projectAction({name:run.name,target:{kind:'run',id:run.id}}));
         return item;
       }));
     } catch (failure) {
@@ -235,6 +238,7 @@ export function createResearchWorkspace(
   }
 
   return {
+    getRun,
     update(working: boolean, run: StoredRun | undefined, canSave: boolean) {
       if (!desktop) return;
       workspaceBusy = working;
@@ -253,9 +257,13 @@ export function createResearchWorkspace(
       leave.disabled = working;
       leave.hidden = !run;
       context.hidden = !run;
+      const gate = run?.event_input?.mode;
+      const gateText = gate === 'inside' ? projectLabel('仅窗口内', 'Inside') : gate === 'outside' ? projectLabel('仅窗口外', 'Outside') : projectLabel('关闭过滤', 'Off');
       context.textContent = run ? [run.name, `运行 ${run.id}`, run.engine,
+        gate ? projectLabel('事件开仓 · ', 'Event entry · ') + gateText : '',
         run.draft_revision === undefined ? '' : t('草稿修订 {revision}', { revision: run.draft_revision })].filter(Boolean).join(' · ') : '';
       context.title = run ? [`快照 ${run.snapshot_id}`, run.draft_id,
+        run.event_input?.event_hash,
         run.base_run_id ? t('基线运行 {id}', { id: run.base_run_id }) : ''].filter(Boolean).join(' · ') : '';
       find('stored-run-badge').hidden = !run;
     },

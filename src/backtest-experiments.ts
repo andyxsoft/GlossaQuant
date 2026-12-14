@@ -1,5 +1,6 @@
 import { getLocale, onLocaleChange, t, translateChrome } from './i18n';
-import { invokeResearch } from './market-feed';
+import { invokeResearch } from './research-client';
+import { projectAction } from './project-view';
 import { createParameterField } from './parameters';
 import type { PineInputValue } from './pine';
 import type { StoredRun } from './research-workspace';
@@ -75,6 +76,8 @@ export function createBacktestExperiments(root: HTMLElement, openReport: (id: st
   const name = find<HTMLInputElement>('name');
   const variants = find('variants');
   const close = button('close');
+  const attach = document.createElement('span');
+  button('read').after(attach);
   type Group = { kind: 'parameters' | 'costs'; title: HTMLInputElement; inputs?: ReturnType<typeof createParameterField>[]; row: HTMLFieldSetElement };
   let groups: Group[] = [];
   let record: StoredRun | undefined;
@@ -119,6 +122,7 @@ export function createBacktestExperiments(root: HTMLElement, openReport: (id: st
 
   function render(experiment: Experiment) {
     active = experiment;
+    attach.replaceChildren(projectAction({name:experiment.name,target:{kind:'experiment',id:experiment.experiment_id}}));
     find('results').hidden = false;
     find('name-display').textContent = experiment.name;
     find('progress').textContent = [
@@ -256,7 +260,7 @@ export function createBacktestExperiments(root: HTMLElement, openReport: (id: st
     });
   });
 
-  function command(method: string, args = {}) {
+  function command(method: 'advance_experiment' | 'get_experiment' | 'retry_experiment_failures' | 'set_experiment_stopped', args = {}) {
     const id = active?.experiment_id;
     if (id) void work(async () => render(await invokeResearch<Experiment>(method, { experiment_id: id, ...args })));
   }

@@ -1,5 +1,5 @@
 import { getLocale, t } from './i18n';
-import { invokeResearch } from './market-feed';
+import { invokeResearch } from './research-client';
 import type { MarketDataSource } from './market-data-gateway';
 import { sampleBounds } from './research-sample';
 

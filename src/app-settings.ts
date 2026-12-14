@@ -1,10 +1,12 @@
 import './app-settings.css';
+import { browserScreen } from './browser-screen';
 import { backtestDefaults, bindPythonDefaultFields, readBacktestDefaults, saveBacktestDefaults } from './backtest-defaults';
 import { readBacktestPresets, saveBacktestPresets } from './backtest-presets';
 import { fillBacktestRangeOptions } from './backtest-sample-range';
 import { chartStyleOptions } from './chart-styles';
 import { getLocalePreference, onLocaleChange, setLocale, t } from './i18n';
-import { desktop, desktopBridge, marketSelection } from './market-feed';
+import { hasWorkbenchHost as desktop, workbenchHost as desktopBridge } from './workbench-host';
+import { marketSelection } from './market-feed';
 import { marketPeriodLabel, marketPeriods, type NativeMarketPeriod } from './market-periods';
 import { createMarketRegionSettings, createSettingsDiagnostics, createSettingsNotifications, createSettingsStorage, type SettingsMarketState } from './settings-services';
 import { bindSoftwareUpdates } from './software-update';
@@ -262,6 +264,22 @@ function bindAgentSettings() {
   const host = selectElement('agent-settings-host');
   const command = input('agent-setup-command');
   const control = input('agent-control-enabled');
+  const follow = input('agent-follow-windows');
+  const scopes = ['watchlist','screener','alerts'].map(name=>({name,box:input('agent-action-'+name)}));
+  for(const {box} of scopes) box.addEventListener('change', async()=>{
+    for(const item of scopes) item.box.disabled=true;
+    const actions=Object.fromEntries(scopes.map(item=>[item.name,item.box.checked]));
+    try { await bridge.core.invoke('set_agent_actions',{actions}); }
+    catch { box.checked=!box.checked; status('无法更改本机 Agent 控制状态。'); }
+    finally { updateConnection(); }
+  });
+  find('agent-follow-windows-setting').hidden = !browserScreen;
+  follow.addEventListener('change', async () => {
+    follow.disabled = true;
+    try { follow.checked = await bridge.core.invoke<boolean>('set_agent_window_scope', { enabled: follow.checked }); }
+    catch { follow.checked = false; status('无法更改本机 Agent 控制状态。'); }
+    finally { follow.disabled = !control.checked; }
+  });
   const copy = find<HTMLButtonElement>('copy-agent-command');
   const status = (message: string) => markStatus('agent-settings-status', message);
   let setupCommands: Record<string, string> = {};
@@ -274,6 +292,12 @@ function bindAgentSettings() {
     copy.disabled = !command.value;
   }
   function updateConnection() {
+    for (const {box} of scopes) {
+      box.disabled=!connection;
+      if(!connection) box.checked=false;
+    }
+    follow.disabled = !connection;
+    if (!connection) follow.checked = false;
     find('agent-settings-connection').textContent = connection === undefined ? '—'
       : t(connection ? '已授权当前界面' : '未授权当前界面');
   }
@@ -282,12 +306,14 @@ function bindAgentSettings() {
     status('');
     try {
       const info = await bridge!.core.invoke<{
-        enabled: boolean; workspaceDirectory: string | null; setupCommands: Record<string, string>;
+        enabled: boolean; access?: {actions:Record<string,boolean>}; followNewWindows?: boolean; workspaceDirectory: string | null; setupCommands: Record<string, string>;
         versions: { mcp_version: string; contract_version: number; skill_bundle_version: string };
       }>('agent_control_info', {});
       setupCommands = info.setupCommands;
       updateCommand();
       control.checked = info.enabled;
+      for(const {box,name} of scopes) box.checked=Boolean(info.access?.actions[name]);
+      follow.checked = Boolean(info.followNewWindows);
       connection = info.enabled;
       updateConnection();
       find('agent-settings-workspace').textContent = info.workspaceDirectory ?? '—';

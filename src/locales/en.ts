@@ -443,6 +443,8 @@ const messages = {
   '已到最早可用的 K 线': 'Earliest available bar reached',
   '已达到图表 K 线数量上限': 'Chart bar limit reached',
   '历史行情加载失败，可继续拖动重试': 'Could not load history. Drag again to retry.',
+  '模块加载失败，请重试。': 'This tool could not load. Please try again.',
+  '行情窗口不匹配，请重新同步。': 'The market data window changed. Sync again.',
   '长桥行情尚未连接，当前仅显示已缓存的历史 K 线。': 'Longbridge is disconnected. Only cached history is available.',
   '本地缓存 · 等待连接': 'Cached prices · Awaiting connection',
   '长桥行情未连接': 'Longbridge disconnected',

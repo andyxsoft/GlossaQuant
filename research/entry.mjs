@@ -7,6 +7,16 @@ import { onlineBatchPattern, onlineHistorySources } from './history-library.mjs'
 import { independentEngines } from './independent-engines.mjs';
 import { pythonRiskFields, pythonRiskKeys } from '../src/python-backtest-execution.ts';
 import { getInstallation, setupAgent } from './agent-setup.mjs';
+import { workspaceTools } from './workspace-tools.mjs';
+import { projectTools } from './project-contract.mjs';
+import { researchTools } from './project-research.mjs';
+import { factorTools } from './factor-operations.mjs';
+import { outputFor, recovery } from './mcp-output.mjs';
+import { projectId } from './project-contract.mjs';
+import { eventTools, eventBinding, gateMode, eventInput } from './events/service.mjs';
+import { viewTools, viewTarget } from './view-tools.mjs';
+import { createMarketTasks } from './market-tasks.mjs';
+import { runMarketBacktest, strategyParameters } from './agent-backtest.mjs';
 import { callDesktop, DesktopError, desktopAvailability } from './agent-desktop.mjs';
 import { pineIsolationProfile, runResearchSandbox } from './execution-sandbox.mjs';
 import { createScriptAlertMonitor } from '../src/script-alerts';
@@ -113,9 +123,9 @@ function startAlertMonitor() {
           for (const frame of frames) {
             if (!frame.startsWith('data: ')) continue;
             const { name, payload } = JSON.parse(frame.slice(6));
-            if (name === 'market-candle') live.push(payload);
+            if (name === 'market-candle') await live.push(payload);
             if (name === 'script-alert-configuration-changed') { live.refresh(); monitor.refresh(); }
-            if (name === 'monitor-stream-gap' || name === 'market-authorization-changed') live.reset(true);
+            if (name === 'monitor-stream-gap' || name === 'market-stream-recovered' || name === 'market-authorization-changed') live.reset(true);
           }
         }
       } catch (error) {
@@ -185,16 +195,77 @@ const experimentId = z.string().max(96);
 const experimentRequest = z.strictObject({
   request_id: z.string().min(1).max(96), name: strategyName, draft_id: draftId, revision,
   snapshot_id: snapshotId.optional(), evaluation: evaluationWindow.nullable().optional(),
-  parameter_sets: z.array(z.strictObject({name: strategyName, inputs: pineParameters})).min(1).max(12),
+  event_sample:eventBinding.optional(),
+  parameter_sets: z.array(z.strictObject({name: strategyName, inputs: pineParameters,entry_gate:gateMode.optional()})).min(1).max(12),
   cost_cases: z.array(z.strictObject({name: strategyName, tick_size: z.number().positive().optional(),
     trade_properties: tradeProperties.pick({commission_type: true, commission_value: true, slippage: true}).optional()})).min(1).max(12),
 });
 const slot = z.number().int().min(0).max(3);
 const scriptId = z.string().min(1).max(128).regex(/^[a-zA-Z0-9:_-]+$/);
 const scriptKind = z.enum(['indicator', 'strategy']);
+const instrumentQuery = z.string().trim().min(1).max(100);
+const market = z.enum(['US', 'HK', 'CN', 'SG']).optional();
+const sampleFields = {
+  period: period.optional().describe('K 线周期。天级、日线传 1D，周线 1W，月线 1M，分钟用小写 m。'),
+  provider: z.enum(['longbridge', ...onlineHistorySources]).optional(),
+  trade_sessions: tradeSessions,
+  range: z.enum(['1M', '3M', '6M', '1Y', '3Y']).optional().describe('回测长度。用户未指定时省略，沿用在线回测设置。'),
+  from: z.iso.date().optional(), through: z.iso.date().optional(),
+};
+function validDates({ range, from, through }) {
+  return (!from && !through) || Boolean(from && through && !range && from <= through);
+}
+const dateError = '日期须成对指定，from 和 through 均包含，不能和 range 同传。';
+const taskId=z.string().regex(/^[A-Za-z0-9:_-]{1,128}$/);
+const taskArgs=z.strictObject({request_id:taskId});
+const listingChoice = z.strictObject({symbol, catalog_version:z.string().regex(/^[0-9.-]{1,40}$/),
+  previous_symbol:symbol.optional()}).optional().describe('回传已选择的代码、目录版本及跨市场时的原代码，变更时重新选择。');
+const projectResearch=researchTools(experimentRequest.omit({request_id:true}).extend({snapshot_id:snapshotId}));
 const desktopTools = {
+  get_project_context:{description:'只读授权窗口当前打开的项目、版本、分区及固定资产。closed 时没有隐含项目。',inputSchema:z.strictObject({target:viewTarget}),annotations:{readOnlyHint:true,openWorldHint:false}},
+  open_project:{description:'在已授权页打开指定研究项目和分区。先取 get_workbench_views 的 target。保留未保存编辑。',inputSchema:z.strictObject({project_id:projectId,target:viewTarget.unwrap(),section:z.enum(['activity','scripts','datasets','materials','factors','studies','links','notes','signals','tasks']).optional()}),annotations:{destructiveHint:false,openWorldHint:false}},
+  ...viewTools,
+  ...workspaceTools,
+  resolve_market_symbol: {
+    description: '按证券代码、名称、别名或市场查找证券。「这个」等代词需先重新读取 get_workbench_views，若当前 active_slot 与前文图槽指向不同公司，先问选哪张。纠正市场时传上一完整代码和目标 market，例如 query=9988.HK、market=US。非唯一精确命中返回候选。标的名称中的做多或做空保留在 query 中。',
+    inputSchema: z.strictObject({ query: instrumentQuery, market }),
+    annotations: {openWorldHint: true, readOnlyHint: true},
+  },
+  prepare_market_sample: {
+    description: '在授权窗口按已确认的完整代码补齐并冻结在线行情，返回 snapshot_id、实际覆盖和默认值。自定义日期 from、through 均含。可用同一快照运行多种策略。',
+    inputSchema: z.strictObject({ symbol, selection: listingChoice, target: viewTarget, ...sampleFields }).refine(validDates, dateError),
+    annotations: {openWorldHint: true, destructiveHint: false},
+  },
+  run_market_backtest: {
+    description: '普通在线回测入口。已有事件或因子条件时，仅提供 event_input、snapshot_id、draft_id、revision 及可选 evaluation、parameters、trade_properties、tick_size，按固定快照离线执行，返回 run_id，不开窗。审批被拒绝时停止写入，不得用全部缓存替代默认区间。使用唯一 request_id 支持断线查询和去重，background=true 必须带此字段，本地 MCP 进程退出后可显式恢复。解析标的、按设置准备真实行情、运行 Pine、打开冻结图和报告。策略四选一：strategy 为库名称或 ID，name + source 是新策略，draft_id + revision 为已有修订，base_run_id 继承原策略和设置。用户纠正为美股，可只传 base_run_id 和 market=US。例：symbol=3倍中国做多, strategy=超级趋势, direction=short, period=1D，省略回测长度。需授权工作台。检查 status、实际覆盖、entries 和 report_opened。',
+    inputSchema: z.strictObject({
+      event_input:eventInput.optional(),snapshot_id:snapshotId.optional(),evaluation:evaluationWindow.nullable().optional(),
+      request_id:taskId.optional(), background:z.boolean().optional(),
+      symbol: instrumentQuery.optional(), market, selection: listingChoice, target: viewTarget, ...sampleFields,
+      base_run_id: runId.min(1).optional().describe('沿用指定 Pine 运行，按目标市场、标的或周期重新取数。原运行不变。'),
+      strategy: z.string().trim().min(1).max(160).optional(),
+      name: strategyName.min(1).optional(), source: pineSource.optional(),
+      draft_id: draftId.min(1).optional(), revision: revision.optional(),
+      direction: z.enum(['long', 'short', 'both']).optional().describe('仅做多、仅做空、双向。省略沿用策略。自编 Pine 须已实现该方向。'),
+      parameters: pineParameters.optional().describe('输入 ID、唯一标题或唯一整数周期简称（快线、慢线、ATR），只覆盖给定字段。'),
+      trade_properties: tradeProperties.optional(), tick_size: z.number().positive().optional(),
+      open_report: z.boolean().optional().describe('默认打开运行归档，保留原工作图。'),
+    }).refine(validDates, dateError).refine(args =>
+      args.event_input ? Boolean(args.snapshot_id && args.draft_id && args.revision && Object.keys(args).every(k=>['draft_id','revision','snapshot_id','evaluation','parameters','trade_properties','tick_size','event_input'].includes(k)))
+      : args.snapshot_id===undefined && args.evaluation===undefined &&
+      (!args.background || args.request_id) && (args.symbol || args.base_run_id) && [args.strategy, args.source, args.draft_id, args.base_run_id].filter(value => value !== undefined).length === 1
+      && (args.source !== undefined) === (args.name !== undefined)
+      && (args.draft_id !== undefined) === (args.revision !== undefined),
+    '请选择一项：strategy、name 和 source、draft_id 和 revision、base_run_id。除继承旧运行外必须提供 symbol。'),
+    annotations: {openWorldHint: true, destructiveHint: false},
+  },
+  return_to_chart: {
+    description: '退出指定的当前回测归档，恢复原工作图。用 get_chart_workspace 核对当前 run_id。',
+    inputSchema: z.strictObject({run_id: runId, target: viewTarget}),
+    annotations: {openWorldHint: false, destructiveHint: false},
+  },
   get_chart_workspace: {
-    description: '读取 App 工作图、图槽编号、标的及脚本实例。需在 App 开启 Agent 本机控制。',
+    description: '本轮指代图表时先读当前状态，active_slot 与上文冲突要先问。读取 App 工作图、图槽编号、标的、脚本实例、归档和在线回测默认值。需在 App 开启 Agent 本机控制。',
     inputSchema: z.strictObject({}),
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
@@ -219,8 +290,8 @@ const desktopTools = {
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
   set_chart_market: {
-    description: '切换 App 指定工作图的标的和周期，主图 slot 为 0。沿用工作图联动，行情由 App 加载。',
-    inputSchema: z.strictObject({slot, symbol: z.string().min(4).max(40), period, trade_sessions: tradeSessions}),
+    description: '切换 App 指定工作图的标的和周期，主图 slot 为 0。每轮跨市场纠正先重新读图。若「这个」的当前 active_slot 与前文图槽不同且未指定公司，必须先问选哪张。传 target 和 expected_symbol 防止改错图。沿用联动，submitted 后用 get_chart_workspace 复查代码、周期和 data_ready。',
+    inputSchema: z.strictObject({slot, symbol, selection: listingChoice, target: viewTarget, expected_symbol: symbol.optional(), period, trade_sessions: tradeSessions}),
     annotations: {openWorldHint: true, destructiveHint: false},
   },
   list_pine_scripts: {
@@ -240,7 +311,7 @@ const desktopTools = {
   },
   set_chart_script: {
     description: '在指定图槽显示库脚本（action=show，script_id 为库 ID）或隐藏实例（action=hide，script_id 为实例 ID）。可选 hide_instance_id 指定显示成功后同图需要隐藏的旧实例。',
-    inputSchema: z.strictObject({slot, action: z.enum(['show', 'hide']), script_id: scriptId, hide_instance_id: scriptId.optional()}),
+    inputSchema: z.strictObject({slot, target: viewTarget, action: z.enum(['show', 'hide']), script_id: scriptId, hide_instance_id: scriptId.optional()}),
     annotations: {openWorldHint: false, destructiveHint: false},
   },
   import_tradingview_script: {
@@ -250,11 +321,21 @@ const desktopTools = {
   },
   open_run: {
     description: '在 App 打开已归档运行的冻结回测报告。',
-    inputSchema: z.strictObject({run_id: runId}),
+    inputSchema: z.strictObject({run_id: runId, target: viewTarget}),
     annotations: {openWorldHint: false, destructiveHint: false},
   },
 };
+const taskTools = {
+  get_market_backtest_task:{description:'按工作区请求号只读查询单次回测进度、产物与结果，不会续跑。',inputSchema:taskArgs,annotations:{readOnlyHint:true,openWorldHint:false}},
+  list_market_backtest_tasks:{description:'只读分页查看当前工作区的单次回测。多项匹配时让用户选择。',inputSchema:z.strictObject({limit,offset}),annotations:{readOnlyHint:true,openWorldHint:false}},
+  stop_market_backtest_task:{description:'请求在当前阶段结束后停止单次任务，保留产物。',inputSchema:taskArgs,annotations:{destructiveHint:false,openWorldHint:false}},
+  resume_market_backtest_task:{description:'用户明确要求继续时，按原请求和已固定证据领取剩余阶段。需要更换授权页时显式提交新 target。',inputSchema:z.strictObject({request_id:taskId,background:z.boolean().optional(),target:viewTarget}),annotations:{destructiveHint:false,openWorldHint:true}},
+};
 const tools = {
+  ...projectTools,
+  ...projectResearch, ...factorTools,
+  ...eventTools,
+  ...taskTools,
   get_workbench_capabilities: {
     description: '查看当前工作台的安装与文档位置、研究工作区、可用工具和桌面连接状态。',
     inputSchema: z.strictObject({}),
@@ -306,6 +387,7 @@ const tools = {
     description: '在冻结快照上运行 Pine v5/v6 strategy()。可覆盖仓位、资金、费用、滑点、保证金与止盈止损，返回 run_id。',
     inputSchema: z.strictObject({
       snapshot_id: snapshotId,
+      event_input:eventInput.optional(),
       source: pineSource,
       name: strategyName.optional(),
       parameters: pineParameters.optional(),
@@ -355,6 +437,7 @@ const tools = {
   run_draft_backtest: {
     description: '回测指定草稿修订。有基线才可省略 snapshot_id。默认沿用修订的交易配置。可替换当次输入组及覆盖交易参数，返回相对修订的覆盖变化。',
     inputSchema: z.strictObject({draft_id: draftId, revision, snapshot_id: snapshotId.optional(),
+      event_input:eventInput.optional(),
       parameters: pineParameters.optional(), tick_size: z.number().positive().nullable().optional(),
       trade_properties: tradeProperties.optional(), evaluation: evaluationWindow.nullable().optional()}),
     annotations: {openWorldHint: false, destructiveHint: false},
@@ -406,7 +489,7 @@ const tools = {
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
   get_run_equity: {
-    description: '按 run_id 分页读取归档逐根净值，返回图表 K 线时间、时间口径和币种。offset 从零起。',
+    description: '按 run_id 分页读取归档逐根净值，返回图表 K 线时间、时间口径和币种。offset 从零起，limit 每页最多 100，下一页从 equity.offset + equity.items.length 开始，到 equity.total 停止。',
     inputSchema: z.strictObject({run_id: runId, limit, offset}),
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
@@ -470,6 +553,10 @@ const tools = {
 };
 
 const toolGroups = {
+  research_projects: Object.keys(projectTools),
+  research_tasks:Object.keys(projectResearch), factors:Object.keys(factorTools),
+  event_research: Object.keys(eventTools),
+  market_tasks: Object.keys(taskTools),
   samples: ['inspect_market_coverage', 'freeze_snapshot', 'list_history_datasets', 'freeze_history_dataset',
     'list_snapshots', 'get_snapshot'],
   drafts: ['inspect_pine_strategy', 'create_draft', 'fork_draft', 'update_draft', 'get_draft', 'list_drafts', 'list_draft_revisions'],
@@ -487,20 +574,36 @@ function message(error) {
 
 async function startMcp(dispatch, executable) {
   const installation = await getInstallation(executable);
+  const desktop = (method, args) => callDesktop(dataDir, method, args, method === 'prepare_market_sample' ? 48_000 : undefined);
+  const inspect = source => executePine({source},'inspect');
+  const tasks = createMarketTasks({dataDir, desktop, dispatch, inspect,
+    service: publication => createResearchService({dataDir,executePine,publication})});
   const server = new McpServer({name: 'quant-workbench', version: agentContract.mcp_version}, {
-    instructions: '本机量化工作台。用 get_workbench_capabilities 发现各场景工具。实际行情从本机缓存或已保存的行情批次冻结，也可复用指定 snapshot_id。Pine 参数 ID 可先静态检查。回测报告用 run_id 核对实际样本、输入和成本。只有用户接受合成样本时使用 demo。研究工具可在界面关闭时使用，工作图与脚本库须在界面开启本机控制。',
+    instructions: '本机量化工作台。用 get_workbench_capabilities 发现各场景工具。一句话在线回测优先 run_market_backtest，按意图区分标的名称和交易方向，省略未指定的区间。自定义规则由客户端编写 Pine 再提交。离线研究用本机缓存、已保存批次或指定 snapshot_id。Pine 参数 ID 可先静态检查。回测报告用 run_id 核对实际样本、输入和成本。只有用户接受合成样本时使用 demo。研究工具可在界面关闭时使用，工作图与脚本库须在界面开启本机控制。',
     maxToolInputElements: 300,
   });
   for (const [method, config] of Object.entries({ ...tools, ...desktopTools })) {
-    server.registerTool(method, config, async (args) => {
+    server.registerTool(method, {...config,outputSchema:outputFor(method)}, async (args) => {
       try {
         let result;
         if (method === 'get_workbench_capabilities') {
           result = { ...agentContract, research_available: true, desktop: await desktopAvailability(dataDir),
+            research_projects: await dispatch('project_permissions').then(p=>({version:2,...p})).catch(()=>({available:false})),
             research_tools: Object.keys(tools).filter((name) => name !== method), desktop_tools: toolGroups.desktop,
+            workflows:{project:['get_project_context','get_project_overview','get_source_coverage'],tasks:['validate_research_task','create_research_task','start_research_task','get_research_task','resume_research_task'],factor:['compute_factor','combine_factors','evaluate_factor','prepare_factor_gate'],event:['prepare_event_sample','run_event_study','create_research_task'],score_to:'exclusive',max_task_cases:96},
             tool_groups: toolGroups, history_sources: historySources, installation, workspace_directory: dataDir };
+        } else if (method==='run_market_backtest' && args.event_input) {
+          const draft=await dispatch('get_draft',{draft_id:args.draft_id,revision:args.revision});
+          const {inputs}=await inspect(draft.source);
+          const {parameters}=strategyParameters(draft,inputs,args.parameters);
+          const summary=await dispatch('run_workspace_draft_backtest',{...args,parameters});
+          result={...summary,status:'completed',report_opened:false,route:'frozen_event'};
+        } else if (method === 'run_market_backtest') {
+          result = args.request_id ? await tasks.start(args) : await runMarketBacktest(args, { desktop, dispatch, inspect });
+        } else if (Object.hasOwn(taskTools,method)) {
+          result = await tasks[method.split('_')[0]](args);
         } else if (Object.hasOwn(desktopTools, method)) {
-          result = await callDesktop(dataDir, method, args);
+          result = await desktop(method, args);
         } else if (method === 'inspect_pine_strategy') {
           result = await executePine(args, 'inspect');
         } else {
@@ -510,9 +613,10 @@ async function startMcp(dispatch, executable) {
         const structuredContent = result ?? { verification: null };
         return {structuredContent, content: [{type: 'text', text: JSON.stringify(structuredContent)}]};
       } catch (error) {
-        const content = [{type: 'text', text: message(error)}];
-        const code = error instanceof DesktopError ? error.code : 'research_error';
-        return {isError: true, structuredContent: { code, message: content[0].text }, content};
+        const code = error instanceof DesktopError ? error.code : error.projectCode ?? 'research_error';
+        const structuredContent = { code, message: message(error), ...recovery(code), ...error.progress };
+        const text = error.progress ? JSON.stringify(structuredContent) : structuredContent.message;
+        return {isError: true, structuredContent, content: [{ type: 'text', text }]};
       }
     });
   }
@@ -534,7 +638,7 @@ if (mode === 'agent-setup' && dataDir) {
   process.stderr.write('量化工作台研究服务需要受支持的本机启动参数。\n');
   process.exitCode = 1;
 } else {
-  const dispatch = createResearchService({dataDir, executePine, independent: independentEngines(dataDir)});
+  const dispatch = createResearchService({dataDir, actor:mode==='mcp'?'agent':'host', executePine, independent: independentEngines(dataDir)});
   if (mode === 'mcp') {
     const [executable] = args;
     await startMcp(dispatch, executable);

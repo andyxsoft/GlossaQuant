@@ -58,6 +58,8 @@ const labels = {
   sampleMismatch: ['冻结行情内容不同', 'Frozen market data differs'], symbolMismatch: ['交易标的不同', 'Instruments differ'],
   sampleUnavailable: ['无法核实行情快照', 'Frozen market data cannot be verified'],
   scoringMismatch: ['绩效计分区间不同', 'Scoring windows differ'],
+  eventMismatch: ['事件样本或版本不同', 'Event snapshots differ'],
+  gate: ['事件开仓过滤', 'Entry gate'], gateOff: ['关闭过滤','Off'], gateIn: ['仅窗口内','Inside only'], gateOut: ['仅窗口外','Outside only'],
   periodMismatch: ['K 线周期不同', 'Bar timeframes differ'], policyMismatch: ['行情来源或调整口径不同', 'Market-data policies differ'],
   timeBasisMismatch: ['K 线时间口径不同', 'Bar time conventions differ'], sessionsMismatch: ['交易时段不同', 'Trading sessions differ'],
   currencyMismatch: ['记账币种不同', 'Accounting currencies differ'], currencyMissing: ['记账币种无法核实', 'Accounting currency is unavailable'],
@@ -100,9 +102,11 @@ const labelsByBlocker: Record<string, Label> = {
   data_hash_mismatch: 'sampleMismatch', symbol_mismatch: 'symbolMismatch', period_mismatch: 'periodMismatch',
   policy_mismatch: 'policyMismatch', time_basis_mismatch: 'timeBasisMismatch', trade_sessions_mismatch: 'sessionsMismatch',
   currency_mismatch: 'currencyMismatch', currency_unavailable: 'currencyMissing', sample_unavailable: 'sampleUnavailable', scoring_window_mismatch: 'scoringMismatch',
+  event_input_mismatch: 'eventMismatch',
 };
 const recordLabels: Record<RecordKind, Label> = { entries: 'entries', exits: 'exits', open_trades: 'openTrades', equity: 'equity' };
 const fieldLabels: Record<string, Label> = {
+  entry_gate: 'gate',
   initial_capital: 'initialCapital', initialCapital: 'initialCapital', commission_type: 'commissionType', commissionType: 'commissionType',
   commission_value: 'commissionValue', commissionValue: 'commissionValue', process_orders_on_close: 'processOrdersOnClose',
   processOrdersOnClose: 'processOrdersOnClose', calc_on_order_fills: 'calcOnOrderFills', calcOnOrderFills: 'calcOnOrderFills',
@@ -113,6 +117,7 @@ const fieldLabels: Record<string, Label> = {
   engine: 'engine', strategy_kind: 'strategyKind', warmup_bars: 'warmupBars',
 };
 const enumValueLabels: Record<string, Label> = { percent: 'commissionPercent', cash_per_order: 'cashPerOrder', cash_per_contract: 'cashPerUnit',
+  inside: 'gateIn', outside: 'gateOut', off: 'gateOff',
   fixed: 'fixedQty', cash: 'cashQty', percent_of_equity: 'equityQty' };
 const metricLabels: [string, Label, 'currency' | 'count' | 'percent'][] = [
   ['initial_capital', 'initialCapital', 'currency'], ['final_equity', 'finalEquity', 'currency'], ['realized_profit', 'realizedProfit', 'currency'],

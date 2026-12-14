@@ -70,9 +70,13 @@ export async function executePine(data: PineRequest): Promise<PineResult> {
   const { source, syntax, declaration } = scriptSource;
   const requests = readPineMarketRequests(scriptSource);
   const { dataset, tickSize, tradeProperties } = data;
+  if (data.preview && (declaration !== 'indicator' || data.confirmedBars)) {
+    throw new Error('盘中图表预览仅适用于指标。');
+  }
+  const forming = data.realtimeAlert === true || data.preview === true;
   const csv = dataset.source === 'csv';
   const timeframe = dataset.pineTimeframe ?? localTimeframe(dataset.interval);
-  const market = requests.length || tickSize !== undefined || csv ? new LocalPineMarket(dataset, timeframe, tickSize) : undefined;
+  const market = requests.length || tickSize !== undefined || csv ? new LocalPineMarket(dataset, timeframe, tickSize, forming) : undefined;
   const usesMarketRequests = Boolean(requests.length && market?.longbridge);
   const protectedRun = declaration === 'strategy' || data.confirmedBars === true || data.realtimeAlert === true;
   if (requests.length && declaration === 'strategy' && !market?.longbridge) {
@@ -85,14 +89,14 @@ export async function executePine(data: PineRequest): Promise<PineResult> {
   const script = new Indicator(source);
   const inputs = applyInputs(script, data.inputs);
   const readAlerts = preparePineAlerts(engine, script, declaration === 'indicator',
-    data.confirmedBars === true, data.realtimeAlert === true);
+    data.confirmedBars === true, forming);
   if (requests.length && market?.longbridge) prepareConfirmedMarketRequests(script, market, protectedRun);
   if (declaration === 'strategy') {
     for (const [name, value] of Object.entries(tradeProperties ?? {})) {
       if (!pineRiskFields.some((field) => field === name)) script.prop[name] = value;
     }
     const { context, strategy } = await runStrategy(engine, script, dataset.candles, syntax, usesMarketRequests,
-      csv && tickSize === undefined, data.warmupBars, tradeProperties);
+      csv && tickSize === undefined, data.warmupBars, tradeProperties, data.entryGate);
     if (tickSize !== undefined) strategy.tickSize = tickSize;
     if (market?.warnings.size) strategy.warnings = [...market.warnings, ...strategy.warnings];
     return { overlay: Boolean(context.strategy?.config.overlay), plots: context.plots, inputs, strategy,

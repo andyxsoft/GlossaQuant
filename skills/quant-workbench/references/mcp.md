@@ -1,12 +1,12 @@
-# Codex 与量化工作台 MCP 使用手册
+# Codex、Claude Code 与量化工作台 MCP 使用手册
 
 [安装与更新](#安装与更新) · [任务示例](#任务示例) · [工具与参数](#工具与参数) · [故障排查](#故障排查)
 
 ## 安装与更新
 
-1. 在同一台电脑安装量化工作台，并进入 **设置 → Agent 接入**。选择 Codex，将生成的 Skill 安装命令复制到终端。Windows 使用 PowerShell。首次安装会把四个 Skill 放到 `~/.agents/skills/`。Qoder 使用 `~/.qoder/skills/`。输出会列出安装、已是当前版本或冲突的文件。
-2. 按输出执行 MCP 注册命令。已有同名连接时，用 `codex mcp get quant_workbench` 查看其命令与参数。App 更新且路径未变时可沿用连接。路径变更时，在 Codex 的 MCP 设置中更新该条连接，或移除旧注册后执行新命令。项目内开发会话也可使用项目配置所指向的构建产物。
-3. 新开 Codex 会话，调用 `get_workbench_capabilities`。读取 `installation.executable`、`installation.docs_directory` 和 `workspace_directory` 确认程序、文档和数据。对照 App 设置中的 `mcp_version`、`contract_version` 与 `skill_bundle_version`。随包 Skill 版本表示工作台所带资料的版本。独立引擎用 `get_research_engines` 检查。
+1. 在同一台电脑安装量化工作台，并进入 **设置 → Agent 接入**。选择客户端，将生成的 Skill 安装命令复制到终端。Windows 使用 PowerShell。Codex 首次安装会把九个 Skill 放到 `~/.agents/skills/`。Claude Code 使用 `~/.claude/skills/`，Qoder 使用 `~/.qoder/skills/`。输出会列出安装、已是当前版本或冲突的文件。
+2. 按输出执行 MCP 注册命令。已有同名连接时，用 `codex mcp get quant_workbench` 或 `claude mcp get quant_workbench` 查看其命令与参数。App 更新且路径未变时可沿用连接。路径变更时，在 Codex 的 MCP 设置中更新该条连接，或移除旧注册后执行新命令。项目内开发会话也可使用项目配置所指向的构建产物。
+3. 新开客户端会话，调用 `get_workbench_capabilities`。读取 `installation.executable`、`installation.docs_directory` 和 `workspace_directory` 确认程序、文档和数据。对照 App 设置中的 `mcp_version`、`contract_version` 与 `skill_bundle_version`。随包 Skill 版本表示工作台所带资料的版本。独立引擎用 `get_research_engines` 检查。
 4. 如需手动配置，使用 STDIO。命令是已安装程序的绝对路径，参数首项为 `--research-mcp`。应保留安装器给出的 `--data-dir` 和绝对工作区路径。示例中的路径按实际输出替换。
 
 ```toml
@@ -17,9 +17,71 @@ args = ["--research-mcp", "--data-dir", "/Users/example/workspaces/quant"]
 
 安装器会检查每个 Skill 的整组随包文件，已有文件内容相同时可补齐缺失参考。遇到内容冲突，先检查打印的路径，把需要保留的原目录副本移到 Skills 扫描目录之外，再重新安装并按需合并本地修改。退出状态 `2` 代表存在冲突，其他可安装的 Skill 仍会处理。
 
-MCP 研究服务可在工作台界面关闭时使用已有数据。图表、脚本库和工作台内展示报告需要用户在当前 App 或本机浏览器工作台设置里开启本机控制，关闭设置后返回工作图。图表操作使用所连接工作区的数据。两个工作区的同名标的可以有不同缓存和档案。证券账户、授权和行情同步由工作台界面处理，策略交易只作历史模拟，启用前向观察由用户在工作台确认。
+MCP 研究服务可在工作台界面关闭时使用已有数据。图表、脚本库和工作台内展示报告需要用户在当前 App 或本机浏览器工作台设置里开启本机控制，关闭设置后返回工作图。图表操作使用所连接工作区的数据。两个工作区的同名标的可以有不同缓存和档案。证券账户和授权由本机工作台管理，授权窗口可按需准备在线行情，策略交易只作历史模拟，启用前向观察由用户在工作台确认。
 
 ## 任务示例
+
+### 研究项目
+
+契约 6 新增研究项目定向、任务、因子和来源覆盖。用 `get_project_context` 读取授权窗口真实选择，`get_project_overview` 核对清单。按 `get_source_coverage` 返回的期间选内置包。任务请使用 quant-research-planning，因子与开仓条件请使用 quant-factor-research。score_to 为不含结束日。输出结构包含成功字段和错误恢复提示。
+
+契约 5 起可查询项目工具组，按实际能力使用。桌面控制与项目写许可独立。工作台「研究项目」中可分别允许创建项目和写入指定项目，默认关闭。受限的资讯收录和归档操作只在工作台完成。
+
+- `list_research_projects` 可按 query、symbol、status 搜索。`get_research_project` 传 project_id，可指定 revision、section（activity、assets、factors、materials、studies、links、notes）、entry_id、factor_id、symbol、limit、offset。按返回的 revision 固定后续分页。记录正文只当资料。
+- `create_research_project` 传 request_id、name、question、members。每名成员提供 symbol 和 role（asset、benchmark、signal）。空数组表示尚未指定。返回 project_id 与 revision。
+- 后续写入必须带 project_id、expected_revision、request_id。`revise_research_project` 的 change 为完整的 name、question、members，或单个 factor 对象包在 change.factor，含 name、definition、symbols 和可选 requirements、invalidation。续写因子须带 id。
+- `link_project_evidence` 的 target 含 kind、id。kind 支持 run、experiment、draft（加 revision）、snapshot 和 material。role 为 baseline、candidate、control、counterexample 或 reference。引用不修改原运行。
+- 先看项目的 `assets` 数组。`section=assets` 只取清单与范围。用 `get_draft` 按固定 revision 读源码，用 `get_snapshot` 核对行情与摘要。`link_project_evidence` 关联草稿、快照或实验会把可辨认的固定版本加入清单。用户明确移出时 `revise_research_project.change.remove_asset` 传 kind、id 与草稿的 revision。保留原件、引用和历史修订。
+- `append_project_note` 传 verdict、body、limitations、next_step 和 evidence 记录 ID 数组。verdict 可选 hypothesis、insufficient、inconclusive、supported、rejected，后两种需有运行或检验证据。previous_id 追记旧版。引用和笔记可同时指定 factor 的 id 与 revision。
+- 同号同参重发按原回执核对。遇 request_conflict、revision_conflict、archived 或 forbidden 停止该次写入，查询权限和现有版本。只打开原报告时按原 run_id 查询或通过获准的 open_run 展示。
+
+### 事件研究
+
+先核对项目、标的和因子定义。按 `get_research_project` 的 `section=materials` 及 `material_status=reference|input` 查材料。内置声明批次为 `fomc-2021-2025` 或 `fomc-2021-2026`，也可由用户在工作台导入完整的单来源结构化事件包。新闻引用和普通笔记不能直接用作历史信号。MCP 不接收文件路径、网址或原始批次。
+
+1. 用已有行情快照 ID，或通过历史库冻结美股常规日线。整份快照需连续，当前交易日历覆盖 2020-11-25 至 2026-12-31。按明确的接入环境选择 `mainland` 或 `global`。已导入批次沿用其区域。两个选项均读取本机材料。
+2. `prepare_event_sample` 和 `run_event_study` 每次写入都带 project_id、expected_revision 和独立 request_id。第一次再传 snapshot_id、batch_id、factor（id 和 revision）、region、width（1–10 个收盘）、visibility。内置包用 `published` 模拟。仅在每版同时有 received_at 和 ready_at 时可用 `received` 回放，按三者最晚时刻。以返回的 revision 更新下一次写入的 expected_revision。
+3. `run_event_study` 再传 event_snapshot_id 与日期 score_from、score_to（不含结束日）。按同一窗口分别检验开发和留出。读取 result、delayed、skipped。用 `get_project_event` 传 project_id、entry_id、series、offset、limit。样本 ID 查 records 或 bars，检验记录 ID 查 rows、delay 或 skipped。统计描述配对差值与局限，禁止把绝对变动当作方向收益。
+4. 取冻结样本返回的 project_id、event_snapshot_id 和 event_hash 三项作为 `create_experiment.event_sample`。每组 parameter_sets 均提供 name、inputs 和 entry_gate（off、inside 或 outside），其余参数见实验章节。单次 `run_backtest` 或 `run_draft_backtest` 把三项加 mode 作为 event_input。只支持收盘判定、下一开盘成交的单次市价 entry。拒绝反手时允许平掉旧仓。观察与独立引擎复验暂不可用。
+5. 在项目关联 experiment，逐项 `advance_experiment`。检查 `get_run_inputs` 的 event_input、event_signals 和 `get_report` 的逐笔交易。按原 ID 复跑用 `rerun_backtest`，禁止用普通草稿替代丢失的事件输入。证据数组填本项目检验与引用的 entry_id。仅问原因时只读现有记录和运行，勿自动新增任何档案。
+
+### 窗口与视图（契约 4）
+
+- 「另开一窗」用 `open_workbench_window`，「左右对比」在本页改 `layout`，「右下图铺满」按 `position` 找 `slot` 再 `focus`，「放大 RSI」找该图独立 `pane_id`，「最近 50 根」用 `range`，都不改变周期。多处同名时只问位置或参数。主图叠加没有独立窗格。系统全屏需要用户操作。
+- 先读 `get_workbench_views`。写入带当前 `page_id`、`expected_view_revision` 和唯一 `request_id`。开窗传 `screen:"next"` 或指定 1–4，随后用原请求号查询。弹窗被拦请用户点击页面按钮，等待目标页接手。目标屏未就绪或未授权时停在这一步。核对屏号与前台状态，后续切图、加脚本和打开报告带新页的 `target`。切勿在老窗口兜底。
+- 只放大原报告用 `set_workbench_view` 的 `report`，逐笔看 `trades`。用户说「缩回去」用最新 `restore_id` 还原一层，「恢复刚才所有临时视图」用 `scope:"session"`。说「回工作图」先收起全页，再对当前归档用 `return_to_chart`。不重跑。界面锁定或手动改动后重读，避免覆盖编辑。
+
+`get_workbench_views({})` 返回当前授权页、可用操作、前台状态、实际图槽、窗格、面板及报告。三图和窄屏以实际位置为准。以下写入都带上述三个字段。超时先查询，原样重试复用请求号。切图、切脚本、展示和退出报告的可选 `target` 只含页 ID 和预期版本。
+
+| 工具或 set_workbench_view 的 action.kind | 参数和限制 |
+| --- | --- |
+| open_workbench_window | 同屏复用，最多四屏。按 request_id 查询 window_request。ready、foreground、授权分别核实。只有用户预先同意时，本次会话由任务新开的窗口才可直接接手。已开窗口、复制页与刷新后的页面需要另行核实。 |
+| layout / link | mode 为 single、columns、rows、grid。只联动代码传 symbol=true、period=false、range=false、crosshair=false。和手动修改一样保存。 |
+| focus / pane | 两者带 slot。pane 还传 pane_id 与 state（focused、collapsed、expanded）。 |
+| panel | panel 为 watchlist、indicators、pine 或 backtest。visible 控制显隐，显示时可指定 fraction（0.1–0.9）。仅 backtest 可设 position 为 left、right、bottom。以实际尺寸、互斥和 limited 为准。 |
+| range / report | 前者传 slot 和 bars（1–30000）。后者可传 tab 为 performance、trades 或 details。 |
+| restore_workbench_view | restore_id 与 scope（last 或 session）。临时还原不撤销脚本、行情、已保存的布局或联动设置。 |
+
+### 口语回测和接续操作
+
+客户端理解整句话，工作台只接受结构化参数。例如「三倍做多中国，用超级趋势做空，看看日 K」调用 `run_market_backtest`。
+
+```json
+{"symbol":"三倍做多中国","strategy":"超级趋势","direction":"short","period":"1D"}
+```
+
+- 名称中的「做多」属于证券。工具通过目录、自选和在线搜索核实代码，不凭相似度选首项。「美股阿里」可传 `symbol:"阿里"` 和 `market:"US"`。若仍有歧义，展示名称、市场与代码。策略用可运行的 strategy 类型。通称「超级趋势」选择工作台 Supertrend 回测，指定作者、原版或个人版本时先查库并使用精确 ID。
+- 周期和长度分别为 `period` 和 `range`。最近三个月的 15 分钟线传 `period:"15m",range:"3M"`。可选长度为 1M、3M、6M、1Y、3Y，也可改传 `from` 和 `through`（均为 YYYY-MM-DD，含终日）。缺省读在线回测设置，全部可用数据按在线表单取近一年。默认时段为常规，指定美股盘中全时段用 `trade_sessions:"all"`。显式 `provider` 可选 longbridge、tencent、yahoo。禁止悄悄更换行情源、复权或改用模拟行情。
+- 「把 ATR 改成 14」可以传 `parameters:{"ATR 周期":14}`。新规则由客户端写完整 Pine，使用 `name` 与 `source` 替代 `strategy`。继续修改用 `draft_id` 和 `revision`。该工具的参数按字段覆盖原草稿，可传唯一输入标题或 ID。指定方向绑定标准方向输入。无方向开关的库策略会返回 `needs_strategy`，由客户端根据原脚本另写候选。提交的自编源码或草稿须自行实现方向，平台核验实际成交，方向不符会保留诊断运行并停止展示。
+- 「刚才那份换周线」传 `base_run_id` 和 `period:"1W"`，由平台派生草稿，沿用标的、原始源码、参数、费用和原请求日期。用 `get_run_inputs` 复核。换周期重新准备行情，同样本只调参数可用已有快照。仅问上次结果直接读取报告。只要数字可传 `open_report:false`。
+- 先看 `status`，再读请求值、实际覆盖、交易统计、费用和警告。不要把请求区间当成实际日期。封存结果后展示失败用 `open_run`。错误的 `stage` 及已产生的 ID 可用于恢复。旧服务缺少工具时，使用下方独立接口或说明如何恢复授权。
+
+### 接着上一轮说「我要美股」
+
+1. 识别用户在纠正哪个对象。如果前一轮正等待选择阿里巴巴的市场，直接用 `query:"阿里巴巴", market:"US"` 消歧并继续。若上一轮已经切到港股，读取工作图或原运行的实际代码。只有无法确定是哪个图槽或公司时才追问。
+2. 工作图场景先调用 `resolve_market_symbol({"query":"9988.HK","market":"US"})`。唯一对应 BABA.US 时，保持原槽和周期。例如 `set_chart_market({"slot":0,"expected_symbol":"9988.HK","symbol":"BABA.US","period":"1D"})`。用 `get_chart_workspace` 检查目标图表的 symbol、period、data_ready 和联动图槽。提交成功与 K 线已显示分别汇报。用户手动换图导致 chart_changed 时先复核，不能删去校验重试。
+3. 归档回测场景使用 `run_market_backtest({"base_run_id":"<实际运行 ID>","market":"US"})`，无需用户重述条件。检查新的 symbol、snapshot_id、run_id 和策略参数。缺少可验证的整日日期时必须明确区间。跨市场只保留兼容时段。仅需看原报告时不重跑。
+4. 无已知发行人对应关系时可用公司名再查，避免猜测不同交易单位、币种或同名公司。用户清楚指出市场后不再询问已经确定的条件。更正只作用于所指任务，不写入永久市场偏好。
 
 ### 无缓存试跑
 
@@ -49,7 +111,7 @@ plot(slow, "Slow")
 
 - 普通长桥行情先用 `inspect_market_coverage` 检查，例如 `{"symbol":"AAPL.US","period":"5m","from":"2025-03-03","to":"2025-03-08","trade_sessions":"intraday"}`。需要已确认缓存时将同样参数交给 `freeze_snapshot`。核对实际覆盖、缺口和警告。长桥盘中样本查看 `intraday_coverage`，日历已验证和整日缺失为零仍可能有盘中疑似缺口。研究范围不足时按实际覆盖报告，或由用户在工作台补数后重查。
 - 本机 CSV 用 `list_history_datasets({"source":"csv","query":"700.HK"})`，长桥前复权用 `{"source":"longbridge","price_basis":"forward","query":"700.HK"}`，已保存的腾讯或 Yahoo Finance 日线分别用 `"tencent"` 或 `"yahoo"`。比对标的、周期、时段、价格口径、文件声明来源和批次，复制所选条目的完整 `ref` 给 `freeze_history_dataset`，可同时传 `from`、`to`。同一个标的的多来源数据分别冻结。
-- 同一批量实验优先复用已存在的 `snapshot_id`。用 `get_snapshot` 查实际来源、覆盖与指纹。只知道大致是哪次冻结时用 `list_snapshots`，可用 `include_candles:true` 分页核对原始 K 线。若要复跑整个旧实验，用 `rerun_backtest`，返回一个新 `run_id`，使用归档设置和本机当前引擎版本。
+- 用 `list_snapshots` 找摘要，再以 `get_snapshot` 传 `include_candles:true` 分页核查。单次复跑 `rerun_backtest` 接受 run_id，返回当前引擎生成的新运行。恢复未完成实验先读取 `get_experiment` 再逐项推进。批量重做请按原固定输入新建计划，保留原档案。
 
 ### Pine 编写、优化与成本测试
 
@@ -153,7 +215,11 @@ plot(slow, "Slow")
 | `get_observation_eligibility` | `run_id`。返回观察的资格、市场范围和生效输入，或受阻原因。 |
 | `list_watchlist_scopes`、`read_watchlist` | 分页查询授权 App 的自选范围及标的。读取标的时可选 `scope_id`。 |
 | `read_screener_result`、`list_observations` | 分页查询授权 App 的筛选结果或观察状态，筛选需要 `kind:"stock"` 或 `"pine"`。 |
-| `get_chart_workspace`、`set_chart_market` | 读取当前模式及图槽，或提交 `slot`、`symbol`、`period` 与可选 `trade_sessions`。 |
+| `resolve_market_symbol` | `query` 证券代码、名称或别名，可指定 `market` 为 US、HK、CN 或 SG。未唯一命中返回候选。 |
+| `prepare_market_sample` | `symbol` 完整代码，可带周期、区间、时段与在线来源。通过授权窗口按需准备并冻结行情。 |
+| `run_market_backtest` | `symbol` 名称或代码，库策略、新 Pine、指定草稿或 `base_run_id` 四选一。继承旧运行时可省略 symbol。默认打开冻结图和报告。 |
+| `return_to_chart` | `run_id` 必须与当前归档一致。返回原工作图。 |
+| `get_chart_workspace`、`set_chart_market` | 读取当前模式及图槽，或提交 `slot`、`symbol`、`period` 与可选 `trade_sessions`、`expected_symbol`。 |
 | `list_pine_scripts`、`get_pine_script` | 按可选 `query`、`kind` 分页查询，或按 `script_id` 读取库条目。 |
 | `save_pine_indicator`、`import_tradingview_script` | 新候选提交 `name` 与 `source`，公开发布导入提交 `url`。 |
 | `set_chart_script`、`open_run` | 用 `slot`、`action`、`script_id` 切换实例，或用 `run_id` 打开回测报告。 |
@@ -178,3 +244,26 @@ plot(slow, "Slow")
 | 草稿修订冲突 | 用 `get_draft` 读取最新版本，按用户意图合并后提交新的 `expected_revision`。已经固定的修订可以继续从原快照运行。 |
 | `research_error` 或参数校验失败 | 根据附带消息检查 ID、日期、实际 Pine 输入、数据根数或样本兼容性。限制资源时缩小区间或简化 Pine。 |
 | 引擎不可用或独立复验不支持 | 用 `get_research_engines` 查看原因。可继续读原报告、做同引擎复跑或用已提供证据核对明确的指标。 |
+
+## 断线、停止和继续
+
+有 `market_tasks` 工具组时，单次 `run_market_backtest` 带唯一 `request_id`。用户希望先做其他事时加 `background:true`。后台执行依托该 MCP 进程，进程退出后任务可能中断，租约到期后可查。不要承诺关机后仍在计算。
+
+- 「刚才跑到哪了」只调用 `get_market_backtest_task`。不知道请求号先 `list_market_backtest_tasks`，多项匹配只问一次。已保存的 ID、阶段、错误、实际日期和 result 比对话记忆可靠。
+- 「停一下」用 `stop_market_backtest_task`，stopping 表示当前步骤还在收尾。保留已完成产物。只有「接着跑」才用 `resume_market_backtest_task`。授权页变化时请用户在新页授权并核实 target 后再继续。needs_review 需要检查证据，不能直接覆盖。
+- 重试相同任务沿用原请求号和输入，条件变化用新号。完成后读取 result，核对方向、成交、数据覆盖和成本。展示失败只用 `open_run` 打开已有 run_id。旧版不支持任务查询时先查运行、草稿与快照。批量实验使用独立的 experiment_id。
+
+## 自选、筛选和提醒
+
+`get_workbench_capabilities` 的 `desktop.actions` 分别列出 watchlist、screener、alerts。用户在工作台 **设置 → Agent 接入** 分别勾选。切换页面后重新确认。只有查询授权时照常读已有结果。预览、启动扫描和准备提醒使用新的 request_id，target 用刚读到的 page_id 和 expected_view_revision。
+
+| 用户的话 | 调用和核对 |
+| --- | --- |
+| 「把它加到科技组」 | `list_watchlist_scopes` 查列表和 sections，重名时问列表。给 `preview_watchlist_change` 传 scope_id、可选 section_id、operation 和完整代码数组 symbols。核对 added、removed、existing、skipped 和受影响提醒。用原 request_id 和 preview_id 调 `apply_watchlist_change`，已存在不移动。移除、批量等待用户在页面确认，再用同一对 ID 查回执。拒绝或过期重新读成员，不能清空。 |
+| 「刚才筛了什么」→「照刚才的再筛」 | 先 `read_screener_result`，只读最后完成时间与条件。重跑前重新读 `get_workbench_views`，调用 `start_screener` 时传新 request_id、target 和 scan。scan 传 kind 和 previous_id。按 scan_id 调 `get_screener_scan`，用 limit、offset 分页。用户停止才调 `cancel_screener`。区分未完成、失败和无匹配。 |
+| 「在科技自选筛美股」 | 股票扫描传 kind=stock、scope_id、market 与 filters。市场选 US、HK、CN。只有明确全市场才用 scope_id=market。每条筛选用 key 加 min/max 或 signal。prevclose 为价格，prevchg 为百分数，marketcap 为亿，balance 为万。 |
+| 「拿 RSI 看这一组」 | Pine 扫描传 kind=pine、scope_id、script_id、period 和可选 refresh。最新最多 500 根已确认常规时段 K 线。给出数值与实际时间，按用户阈值选择，逐只区分 ok、warmup、noData 和 error。缓存警告要说明。 |
+| 「突破就提醒我」 | 先确定对象、阈值、方向和频率，只问缺项。`prepare_alert` 传 frequency（once 或 repeating）和 alert。condition 可取 crossesAbove、crossesBelow、above、below。price 的 threshold 是原价并带 symbol，watchlist 是百分数并带 scope_id 和可选 section_id，script 用主图 instance_id 和 alert_plots 中的 plot，按已收盘值判断。通知沿用本机设置。 |
+| 「刚才那个提醒设好了吗」 | `get_alert_request` 传原 request_id。pending_confirmation 仅表示页面待确认。取消、过期、撤权不新建规则，existing 复用原规则。核实 rule_id 和 enabled，不能替用户点确认、开启盘中监控、前向观察或交易。 |
+
+保留本次已完成的结果窗口即可继续自选修改或提醒候选。其他弹窗和手工编辑仍会阻止写入。确认界面保留两分钟。预览、扫描回执在当前页面存放，重开后通过成员、最后可查结果和已有规则复核，不重放写入。

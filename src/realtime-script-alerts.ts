@@ -1,8 +1,9 @@
+import { prepareLivePlot } from './live-plot';
 import type { Candle, Dataset } from './data';
 import type { MarketSelection } from './market-feed';
 import type { PineInputValue, PineResult } from './pine';
 import {
-  alertDataset, observeScriptAlert, type ScriptAlertCommit, type ScriptAlertEvent,
+  alertDataset, observePlotUpdate, observeScriptAlert, type ScriptAlertCommit, type ScriptAlertEvent,
   type ScriptAlertMonitorState, type ScriptAlertObservation, type ScriptAlertRule,
 } from './script-alerts';
 
@@ -25,6 +26,7 @@ interface WatchedRule {
   rule: ScriptAlertRule;
   previous?: ScriptAlertObservation;
   firedAt?: number;
+  tail?: { prefix: Candle[]; plot: ReturnType<typeof prepareLivePlot> };
 }
 
 interface Feed {
@@ -47,8 +49,17 @@ export function createRealtimeScriptAlertMonitor(options: LiveMonitorOptions) {
   let syncing = false;
   let syncRequested = false;
   let observing = false;
+  // The monitor has a single stream reader. Suspend it at the high-water mark
+  // instead of throwing away crossings and restarting every market's baseline.
+  let backpressure: Promise<void> | undefined;
+  let resumeReader: (() => void) | undefined;
+  function resume() {
+    resumeReader?.();
+    resumeReader = undefined;
+    backpressure = undefined;
+  }
   let scopeRequested = false;
-  const waiting: { feed: Feed; update: CandleUpdate }[] = [];
+  const waiting: { feed: Feed; rules: Feed['rules']; update: CandleUpdate }[] = [];
 
   function publishStatus() {
     options.onStatus(subscriptionFailed || Array.from(feeds.values()).some(({ failed }) => failed)
@@ -106,7 +117,7 @@ export function createRealtimeScriptAlertMonitor(options: LiveMonitorOptions) {
     }
   }
 
-  async function observe(feed: Feed, update: CandleUpdate) {
+  async function observe(feed: Feed, rules: Feed['rules'], update: CandleUpdate) {
     const { candle, confirmed } = update;
     if (feed.last && (candle.time < feed.last.candle.time
       || candle.time === feed.last.candle.time && feed.last.confirmed)) return;
@@ -120,26 +131,52 @@ export function createRealtimeScriptAlertMonitor(options: LiveMonitorOptions) {
       feed.history = warmup(feed.market);
       throw new Error('Missing live alert history');
     }
-    history = history.filter(({ time }) => time < candle.time);
+    if (history.length && history[history.length - 1].time >= candle.time) {
+      history = history.filter(({ time }) => time < candle.time);
+      feed.history = Promise.resolve(history);
+    }
     if (!history.length) throw new Error('Missing live alert warmup bars');
-    const dataset = alertDataset(feed.market, [...history, candle]);
+    let dataset: Dataset | undefined;
     const runs = new Map<string, Promise<PineResult>>();
     let incomplete = false;
-    for (const watched of feed.rules.values()) {
+    // A refresh can replace just one rule while older ticks are queued.
+    // Preserve the other rules' ordering without replaying history into a new revision.
+    for (const watched of rules.values()) {
+      if (feed.rules.get(watched.rule.id) !== watched) continue;
       if (feeds.get(marketKey(feed.market)) !== feed) return;
       const { rule, previous, firedAt } = watched;
       if (firedAt === candle.time) continue;
       try {
-        const key = JSON.stringify([rule.source, rule.inputs]);
-        let running = runs.get(key);
-        if (!running) {
-          running = options.run(dataset, rule.source, rule.inputs, confirmed);
-          runs.set(key, running);
-        }
         const sameBar = previous?.barTime === candle.time;
-        const [observation] = observeScriptAlert(dataset.candles, await running, rule.condition,
-          history.at(-1)?.time ?? 0, sameBar && rule.condition.kind === 'plot' ? previous : undefined);
-        if (!observation || feeds.get(marketKey(feed.market)) !== feed) return;
+        let observation: ScriptAlertObservation | undefined;
+        if (sameBar && rule.condition.kind === 'plot' && !Object.keys(rule.inputs).length) {
+          // Anchor the shortcut to an actual isolated Pine evaluation on this
+          // bar. A mismatch, missing warm-up or changed prefix falls back.
+          if (watched.tail?.prefix !== history) {
+            const plot = prepareLivePlot(history, rule.source);
+            const matches = plot && plot.name === rule.condition.plot && feed.last
+              && plot.value(feed.last.candle.close) === previous.value;
+            watched.tail = { prefix: history, plot: matches ? plot : undefined };
+          }
+          const plot = watched.tail.plot;
+          if (plot) {
+            const value = plot.value(candle.close);
+            if (Number.isFinite(value)) observation = observePlotUpdate(candle.time, value, rule.condition, previous.value);
+          }
+        }
+        if (!observation) {
+          const key = JSON.stringify([rule.source, rule.inputs]);
+          let running = runs.get(key);
+          dataset ??= alertDataset(feed.market, [...history, candle]);
+          if (!running) {
+            running = options.run(dataset, rule.source, rule.inputs, confirmed);
+            runs.set(key, running);
+          }
+          [observation] = observeScriptAlert(dataset.candles, await running, rule.condition,
+            history.at(-1)?.time ?? 0, sameBar && rule.condition.kind === 'plot' ? previous : undefined);
+        }
+        if (feeds.get(marketKey(feed.market)) !== feed) return;
+        if (!observation || feed.rules.get(rule.id) !== watched) continue;
         const baseline = !previous;
         const matched = observation.matched && (!sameBar || !previous?.matched);
         if (baseline || !sameBar || matched) {
@@ -175,10 +212,11 @@ export function createRealtimeScriptAlertMonitor(options: LiveMonitorOptions) {
       while (item) {
         const { feed, update } = item;
         if (feeds.get(marketKey(feed.market)) === feed) {
-          try { await observe(feed, update); }
+          try { await observe(feed, item.rules, update); }
           catch { feed.failed = true; }
           publishStatus();
         }
+        if (waiting.length <= maximumBufferedUpdates / 2) resume();
         item = waiting.shift();
       }
     } finally {
@@ -189,6 +227,7 @@ export function createRealtimeScriptAlertMonitor(options: LiveMonitorOptions) {
   function reset(connected: boolean) {
     if (feeds.size) subscriptionFailed = true;
     waiting.length = 0;
+    resume();
     feeds = new Map();
     streamOpen = connected;
     publishStatus();
@@ -201,12 +240,11 @@ export function createRealtimeScriptAlertMonitor(options: LiveMonitorOptions) {
     push(update: CandleUpdate) {
       const feed = feeds.get(marketKey(update));
       if (!feed?.rules.size) return;
-      if (waiting.length >= maximumBufferedUpdates) {
-        reset(true);
-        return;
-      }
-      waiting.push({ feed, update });
+      waiting.push({ feed, rules: feed.rules, update });
       void drain();
+      if (waiting.length >= maximumBufferedUpdates) {
+        return backpressure ??= new Promise<void>(resolve => { resumeReader = resolve; });
+      }
     },
   };
 }

@@ -1,3 +1,4 @@
+import { compileDirectory, listingBundle } from './listing-directory';
 import { workspaceStorage } from './workspace-storage';
 import { marketSelection } from './market-feed';
 import { isSymbolAssetKind, listedExchange, type ListedExchange, type SymbolAssetKind } from './symbol-search-facets';
@@ -17,7 +18,7 @@ export interface SymbolItem {
 export type SymbolMarket = 'all' | 'US' | 'HK' | 'CN' | 'SG';
 
 const watchlistKey = 'local-indicator-workbench.watchlist.v1';
-const watchlistsKey = 'local-indicator-workbench.watchlists.v2';
+export const watchlistsKey = 'local-indicator-workbench.watchlists.v2';
 const recentSymbolsKey = 'local-indicator-workbench.recent-symbols.v1';
 const recentSymbolsLimit = 36;
 
@@ -66,11 +67,15 @@ export const defaultWatchlist: readonly SymbolItem[] = [
   { symbol: 'GOOGL.US', assetKind: 'stock', name: 'Alphabet A 类', aliases: ['谷歌', 'Google', 'Alphabet Class A'] },
   { symbol: 'AAPL.US', assetKind: 'stock', name: '苹果', exchange: 'NASDAQ', aliases: ['蘋果', 'Apple', '苹果公司'] },
   { symbol: 'META.US', assetKind: 'stock', name: 'Meta Platforms', aliases: ['脸书', 'Facebook'] },
-  { symbol: 'YINN.US', assetKind: 'fund', name: '富时中国三倍做多 ETF', aliases: ['富时中国 50', 'Direxion Daily FTSE China Bull 3X'] },
+  { symbol: 'YINN.US', assetKind: 'fund', name: '富时中国三倍做多 ETF', aliases: ['富时中国 50', 'Direxion Daily FTSE China Bull 3X',
+    '三倍中国做多', '三倍做多中国', '中国三倍做多', '做多中国三倍', '三倍做多富时中国', '三倍富时中国做多'] },
 ];
 
 export const symbolCatalog: readonly SymbolItem[] = [
   ...defaultWatchlist,
+  ...['NIO.US','9866.HK','NIO.SG'].map(symbol=>({symbol, name:'蔚来', aliases:['蔚來','NIO Inc.'], assetKind:'stock' as const})),
+  { symbol: 'YANG.US', assetKind: 'fund', name: '富时中国三倍做空 ETF', aliases: ['富时中国 50', 'Direxion Daily FTSE China Bear 3X',
+    '三倍中国做空', '三倍做空中国', '中国三倍做空', '做空中国三倍', '三倍做空富时中国', '三倍富时中国做空'] },
   { symbol: 'MSFT.US', assetKind: 'stock', name: '微软', aliases: ['微軟', 'Microsoft'] },
   { symbol: 'TSLA.US', assetKind: 'stock', name: '特斯拉', aliases: ['Tesla'] },
   { symbol: 'AMZN.US', assetKind: 'stock', name: '亚马逊', aliases: ['Amazon'] },
@@ -82,6 +87,7 @@ export const symbolCatalog: readonly SymbolItem[] = [
   { symbol: 'QQQ.US', assetKind: 'fund', name: '纳斯达克 100 ETF', exchange: 'NASDAQ', aliases: ['纳指 ETF', 'Invesco QQQ', 'Nasdaq 100 ETF'] },
   { symbol: '3690.HK', assetKind: 'stock', name: '美团', aliases: ['美團', 'Meituan'] },
   { symbol: '1810.HK', assetKind: 'stock', name: '小米集团', aliases: ['小米', 'Xiaomi'] },
+  { symbol: 'JD.US', assetKind: 'stock', name: '京东集团', aliases: ['京东', 'JD.com'] },
   { symbol: '9618.HK', assetKind: 'stock', name: '京东集团', aliases: ['京东', 'JD.com'] },
   { symbol: '1211.HK', assetKind: 'stock', name: '比亚迪股份', aliases: ['比亚迪', 'BYD'] },
   { symbol: '388.HK', assetKind: 'stock', name: '香港交易所', aliases: ['港交所', 'HKEX'] },
@@ -141,6 +147,11 @@ export function resolveSymbolQuery(input: string): SymbolSearchQuery {
 
 const knownSymbols = new Map(symbolCatalog.map((item) => [item.symbol, item]));
 
+export const listingDirectory = compileDirectory(listingBundle,symbolCatalog);
+export function relatedListings(symbol:string, market:SymbolMarket):SymbolItem[] {
+  return market==='all' ? [] : listingDirectory.peers(symbol,market).flatMap(code=>knownSymbols.get(code) ?? []);
+}
+
 export function mergeSymbols(...groups: ReadonlyArray<readonly SymbolItem[]>): SymbolItem[] {
   const bySymbol = new Map<string, SymbolItem>();
   for (const group of groups) {
@@ -164,7 +175,7 @@ export function mergeSymbols(...groups: ReadonlyArray<readonly SymbolItem[]>): S
 }
 
 function searchText(value: string): string {
-  return value.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+  return value.normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/3倍/g, '三倍');
 }
 
 function normalizedSearchTerm(value: string) {

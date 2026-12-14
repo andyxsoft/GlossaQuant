@@ -9,12 +9,12 @@ use std::{
 };
 
 use longbridge::{
-    httpclient::{HttpClient, HttpClientConfig},
+    httpclient::{HttpClient, HttpClientConfig, HttpClientError},
     quote::{
         AdjustType, Candlestick, Period, PushEvent, PushEventDetail, QuoteContext, TradeSession,
         TradeSessions,
     },
-    Config, Language, PushCandlestickMode, ScreenerContext,
+    Config, Language, PushCandlestickMode, QuoteTransport, ScreenerContext,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{async_runtime, AppHandle, Emitter, State};
@@ -27,6 +27,8 @@ use tokio::{
 
 use crate::market_region::MarketRegion;
 
+#[path = "market_routing.rs"]
+pub(super) mod routing;
 #[path = "market_auth.rs"]
 mod auth;
 #[path = "market_cache.rs"]
@@ -57,6 +59,10 @@ pub(super) mod news;
 pub(super) mod pine_screener;
 #[path = "market_prepare_history.rs"]
 pub(super) mod prepare_history;
+#[path = "market_delta.rs"]
+mod delta;
+#[path = "market_pull.rs"]
+mod pull;
 #[path = "market_profile.rs"]
 pub(super) mod profile;
 #[path = "market_screener.rs"]
@@ -120,7 +126,7 @@ impl From<TradeSession> for CandleTradeSession {
     }
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 pub struct Candle {
     time: i64,
     open: f64,
@@ -134,6 +140,10 @@ pub struct Candle {
 
 #[derive(Serialize)]
 pub struct MarketSnapshot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reused: Option<usize>,
     candles: Vec<Candle>,
     cached: usize,
     fetched: usize,
@@ -345,7 +355,8 @@ fn month_after(date: Date, months: u8) -> Option<Date> {
 
 #[derive(Default)]
 pub struct MarketState {
-    pub(crate) region: MarketRegion,
+    pub(crate) routes: routing::Routes,
+    socket_slot: Arc<Mutex<()>>,
     session: Mutex<Option<MarketSession>>,
     alert_connect_attempt: Mutex<Option<Instant>>,
     chart_requests: Mutex<secondary::ChartRequests>,
@@ -358,8 +369,8 @@ pub struct MarketState {
 }
 
 impl MarketState {
-    pub(crate) fn new(region: MarketRegion) -> Self {
-        Self { region, ..Self::default() }
+    pub(crate) fn new(mode: crate::market_region::RouteMode) -> Self {
+        Self { routes: routing::Routes::new(mode), ..Self::default() }
     }
 
     async fn session(&self) -> tokio::sync::MutexGuard<'_, Option<MarketSession>> {
@@ -376,6 +387,7 @@ impl MarketState {
 
 struct MarketSession {
     quotes: QuoteContext,
+    pulls: QuoteContext,
     screener: ScreenerContext,
     screener_http: Option<HttpClient>,
     push_is_open: Arc<AtomicBool>,
@@ -414,6 +426,8 @@ fn snapshot(
     warning: Option<String>,
 ) -> MarketSnapshot {
     MarketSnapshot {
+        version: None,
+        reused: None,
         candles: rows.into_iter().map(|row| row.candle).collect(),
         cached,
         fetched,
@@ -483,9 +497,19 @@ fn make_session(
     path: PathBuf,
     config: MarketConfig,
     state: &MarketState,
+    socket_slot: tokio::sync::OwnedMutexGuard<()>,
 ) -> MarketSession {
     let screener = ScreenerContext::new(Arc::new(config.quote.clone().language(Language::ZH_CN)));
-    let (quotes, receiver) = QuoteContext::new(Arc::new(config.quote));
+    let (quotes, receiver) = QuoteContext::new(Arc::new(config.quote.clone()));
+    // SDK 5.7 processes socket commands serially. Only use the HTTP-only
+    // context for REST-backed history and quote reads, never for subscriptions.
+    let pulls = if env::var_os("LONGBRIDGE_QUOTE_TRANSPORT").is_some()
+        || env::var_os("LONGPORT_QUOTE_TRANSPORT").is_some()
+    {
+        quotes.clone()
+    } else {
+        QuoteContext::new(Arc::new(config.quote.quote_transport(QuoteTransport::Http))).0
+    };
     let push_is_open = Arc::new(AtomicBool::new(true));
     let quote_subscriptions =
         live_quotes::QuoteSubscriptionSession::new(quotes.clone(), push_is_open.clone());
@@ -495,9 +519,11 @@ fn make_session(
         app.clone(),
         path,
         receiver,
+        socket_slot,
         fences,
         push_is_open.clone(),
         PushRouting {
+            routes: state.routes.clone(),
             quote_watch: state.quote_watch.clone(),
             candle_feeds: candle_feeds.clone(),
             sequence: state.candle_sequence.clone(),
@@ -505,7 +531,8 @@ fn make_session(
     ));
     live_quotes::restore_quote_watch(app, state.quote_watch.clone(), quote_subscriptions.clone());
     MarketSession {
-        chart_history: chart_history::ChartHistory::new(quotes.clone()),
+        chart_history: chart_history::ChartHistory::new(pulls.clone()),
+        pulls,
         quote_snapshots: Arc::default(),
         quotes,
         screener,
@@ -524,13 +551,18 @@ async fn market_session<'a>(
     let mut guard = state.session().await;
     if guard.is_none() {
         let directory = data_directory(app)?;
-        let config = cached_config(&directory, state.region).await?;
+        state.routes.start().await;
+        let config = cached_config(&directory, state.routes.active()).await?;
+        let slot = timeout(Duration::from_millis(500), state.socket_slot.clone().lock_owned())
+            .await.map_err(|_| "上一次长桥行情连接正在释放，稍后会重试。")?;
         *guard = Some(make_session(
             app,
             directory.join("market.sqlite3"),
             config,
             state,
+            slot,
         ));
+        state.routes.monitor(app);
     }
     Ok(guard)
 }
@@ -632,6 +664,7 @@ pub(crate) async fn alert_quote_session(
 }
 
 struct PushRouting {
+    routes: routing::Routes,
     quote_watch: Arc<live_quotes::QuoteWatch>,
     candle_feeds: secondary::CandleFeeds,
     sequence: Arc<StdMutex<u64>>,
@@ -641,6 +674,7 @@ async fn drain_pushes(
     app: AppHandle,
     path: PathBuf,
     mut receiver: mpsc::UnboundedReceiver<PushEvent>,
+    _socket_slot: tokio::sync::OwnedMutexGuard<()>,
     mut fences: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
     open: Arc<AtomicBool>,
     routing: PushRouting,
@@ -666,6 +700,10 @@ async fn drain_pushes(
                 None => break,
             },
         };
+        if !open.load(Ordering::Relaxed) {
+            break;
+        }
+        routing.routes.received();
         let push = match event.detail {
             PushEventDetail::Candlestick(push) => push,
             PushEventDetail::Quote(quote) => {
@@ -712,6 +750,16 @@ async fn drain_pushes(
         );
     }
     open.store(false, Ordering::Relaxed);
+    // The last SDK clone can belong to an in-flight query or monitor.
+    // Keep the exclusive slot until the SDK core drops its push sender.
+    await_socket_shutdown(receiver, _socket_slot).await;
+}
+
+async fn await_socket_shutdown(
+    mut receiver: mpsc::UnboundedReceiver<PushEvent>,
+    _slot: tokio::sync::OwnedMutexGuard<()>,
+) {
+    while receiver.recv().await.is_some() {}
 }
 
 fn market_error(error: longbridge::Error) -> String {
@@ -720,6 +768,16 @@ fn market_error(error: longbridge::Error) -> String {
         Some(301604) => "长桥账户没有该市场的 OpenAPI 行情权限".into(),
         Some(301606 | 301607 | 429002) => "长桥请求达到限制，稍后再试".into(),
         _ => "长桥行情请求失败，请检查授权、证券代码和网络。".into(),
+    }
+}
+
+// HTTP history can finish before the socket's first handshake. The SDK
+// caches this profile after connecting, so warm switches make no extra call.
+async fn ensure_quote_socket(quotes: &QuoteContext) -> Result<(), String> {
+    match timeout(REQUEST_TIMEOUT, quotes.quote_level()).await {
+        Err(_) => Err(routing::SOCKET_FAILURE.into()),
+        Ok(Err(error)) if routing::network_error(&error) => Err(routing::SOCKET_FAILURE.into()),
+        Ok(result) => result.map(|_| ()).map_err(market_error),
     }
 }
 
@@ -760,21 +818,60 @@ async fn request_history_page(
     count: usize,
     adjustment: AdjustType,
 ) -> Result<Vec<Candlestick>, String> {
-    timeout(
-        REQUEST_TIMEOUT,
-        quotes.history_candlesticks_by_offset(
-            &key.symbol,
-            key.period.sdk,
-            adjustment,
-            forward,
-            anchor,
-            count.min(MAX_LIMIT),
-            key.trade_sessions.sdk(),
-        ),
-    )
+    read_history_with_retry(|| async {
+        let _slot = pull::acquire(pull::Pull::History).await;
+        quotes
+            .history_candlesticks_by_offset(
+                &key.symbol,
+                key.period.sdk,
+                adjustment,
+                forward,
+                anchor,
+                count.min(MAX_LIMIT),
+                key.trade_sessions.sdk(),
+            )
+            .await
+    })
     .await
-    .map_err(|_| "长桥历史行情连接超时")?
-    .map_err(market_error)
+}
+
+// History pages are idempotent. Retry transient transport errors only, inside
+// the original deadline. Each attempt reserves its own process-wide quota.
+fn transient_history_error(error: &longbridge::Error) -> bool {
+    let longbridge::Error::HttpClient(error) = error else {
+        return false;
+    };
+    match error {
+        HttpClientError::RequestTimeout => true,
+        HttpClientError::Http(error) => error.0.is_timeout() || error.0.is_connect(),
+        HttpClientError::BadStatus(status)
+        | HttpClientError::UnexpectedHttpResponse { status, .. } => status.is_server_error(),
+        _ => false,
+    }
+}
+
+async fn read_history_with_retry<T, F>(
+    mut read: impl FnMut() -> F,
+) -> Result<T, String>
+where
+    F: std::future::Future<Output = Result<T, longbridge::Error>>,
+{
+    let start = Instant::now();
+    timeout(REQUEST_TIMEOUT, async {
+        match read().await {
+            Err(error) if transient_history_error(&error) => {
+                chart_timing("history_retry", start);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                read().await
+            }
+            result => result,
+        }
+    })
+    .await
+    .map_err(|_| routing::HISTORY_FAILURE)?
+    .map_err(|error| {
+        if transient_history_error(&error) { routing::HISTORY_FAILURE.into() } else { market_error(error) }
+    })
 }
 
 fn save_history(
@@ -794,14 +891,21 @@ fn save_history(
     cache.save(key, &rows)
 }
 
+fn history_page(cursor: Option<i64>, limit: usize) -> (bool, Option<i64>, usize) {
+    match cursor {
+        Some(last) => (true, Some(last + 60), MAX_LIMIT),
+        None => (false, None, limit.saturating_add(1).min(MAX_LIMIT)),
+    }
+}
+
 async fn fill_missing(
+    rows: &[StoredCandle],
     history: &chart_history::ChartHistory,
     cache: &mut Cache,
     key: &MarketKey,
     limit: usize,
 ) -> Result<(usize, Option<Candle>, Option<String>), String> {
     let now = OffsetDateTime::now_utc();
-    let rows = cache.read(key, limit)?;
     if !rows.is_empty() && recently_checked(cache, key, limit, now)? {
         return Ok((0, None, None));
     }
@@ -813,9 +917,8 @@ async fn fill_missing(
         let mut cursor = last.source_time;
         // Forward pages cover a stale cache without fetching the same historical prefix again.
         for page in 0..4 {
-            let next = history
-                .rows_from_offset(key, true, Some(cursor + 60), MAX_LIMIT)
-                .await?;
+            let (forward, anchor, count) = history_page(Some(cursor), limit);
+            let next = history.rows_from_offset(key, forward, anchor, count).await?;
             let next: Vec<_> = next
                 .into_iter()
                 .filter(|row| row.source_time > cursor)
@@ -832,15 +935,14 @@ async fn fill_missing(
             }
         }
     } else {
-        let latest = history
-            .rows_from_offset(key, false, None, limit.saturating_add(1))
-            .await?;
+        let (forward, anchor, count) = history_page(None, limit);
+        let latest = history.rows_from_offset(key, forward, anchor, count).await?;
         fetched += save_history(cache, key, latest, now, &mut current)?;
     }
 
-    let rows = cache.read(key, limit)?;
-    if rows.len() < limit {
-        if let Some(first) = rows.first() {
+    if rows.len() + fetched < limit {
+        let rows = cache.read(key, limit)?;
+        if let Some(first) = rows.first().filter(|_| rows.len() < limit) {
             let earlier = history
                 .rows_from_offset(key, false, Some(first.source_time - 60), limit - rows.len())
                 .await?;
@@ -881,7 +983,7 @@ pub async fn read_market_cache(
     async_runtime::spawn_blocking(move || {
         let rows = Cache::open(&path)?.read(&key, limit.clamp(1, MAX_LIMIT))?;
         let cached = rows.len();
-        Ok(snapshot(rows, cached, 0, false, None, None))
+        Ok(snapshot(rows, cached, 0, false, None, None).for_chart(&key, None, &[]))
     })
     .await
     .map_err(|_| "行情缓存读取任务已中断")?
@@ -939,7 +1041,7 @@ pub async fn sync_comparison_market(
     // Comparison reads share the enabled chart session and have no subscription or authorization lifecycle.
     let history = existing_chart_history(&state).await;
     let synchronization = match history {
-        Some(history) => fill_missing(&history, &mut cache, &key, limit)
+        Some(history) => fill_missing(&original, &history, &mut cache, &key, limit)
             .await
             .map(|(fetched, _, warning)| (fetched, warning)),
         None => Err("长桥行情尚未连接。连接后可继续补齐对比行情。".into()),
@@ -948,6 +1050,100 @@ pub async fn sync_comparison_market(
 }
 
 const CHART_SELECTION_CHANGED: &str = "主图标的或周期已切换。";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupChart {
+    symbol: String,
+    period: String,
+    limit: usize,
+    trade_sessions: Option<ChartTradeSessions>,
+}
+
+fn chart_timing(stage: &'static str, started: Instant) {
+    if env::var_os("WORKBENCH_MARKET_TIMINGS").is_some() {
+        eprintln!("chart_timing {stage} {}", started.elapsed().as_millis());
+    }
+}
+
+// Prime the very same first page as fill_missing. Never advance a cache
+// cursor, request another page or own a subscription on behalf of a preview.
+async fn prime_chart_page(
+    path: PathBuf,
+    history: chart_history::ChartHistory,
+    chart: StartupChart,
+) -> Result<(), String> {
+    let key = MarketKey::parse_chart(
+        &chart.symbol,
+        &chart.period,
+        chart.trade_sessions.unwrap_or_default(),
+    )?;
+    let limit = chart.limit.clamp(1, MAX_LIMIT);
+    let (forward, anchor, count) = {
+        let cache = Cache::open(&path)?;
+        let last = cache.latest_stored(&key)?;
+        if last.is_some() && recently_checked(&cache, &key, limit, OffsetDateTime::now_utc())? {
+            return Ok(());
+        }
+        history_page(last.map(|row| row.source_time), limit)
+    };
+    history.rows_from_offset(&key, forward, anchor, count).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn warm_market_stream(
+    app: AppHandle,
+    state: State<'_, MarketState>,
+    chart: Option<StartupChart>,
+    environment: Option<routing::Environment>,
+) -> Result<(), String> {
+    state.routes.set_environment(environment);
+    let start = Instant::now();
+    let (binding, history) = {
+        let guard = market_session(&app, &state).await?;
+        let session = guard.as_ref().expect("market session initialized");
+        (session.quote_subscriptions.clone(), session.chart_history.clone())
+    };
+    chart_timing("session", start);
+    if let Some(chart) = chart {
+        let path = data_directory(&app)?.join("market.sqlite3");
+        async_runtime::spawn(async move {
+            let result = prime_chart_page(path, history, chart).await;
+            chart_timing(if result.is_ok() { "first_page" } else { "page_error" }, start);
+        });
+    }
+    // Don't occupy a loopback HTTP connection for the whole handshake.
+    // Chart and watchlist requests await the same initialization and own
+    // the user-visible connection status.
+    async_runtime::spawn(async move {
+        let result = binding.connect().await;
+        chart_timing(if result.is_ok() { "socket" } else { "socket_error" }, start);
+    });
+    Ok(())
+}
+
+async fn prepare_chart_socket(
+    state: &MarketState,
+    binding: &live_quotes::QuoteSubscriptionSession,
+    retire_previous: bool,
+) -> Result<(), String> {
+    let started = Instant::now();
+    let result = binding.connect().await;
+    chart_timing(if result.is_ok() { "wait_socket" } else { "wait_error" }, started);
+    result?;
+    if retire_previous {
+        // Only release obsolete feeds here. Starting a new feed before its
+        // history is filled could move the cache cursor past a gap.
+        let requests = state.chart_requests.lock().await;
+        let guard = state.session().await;
+        if let Some(session) = guard.as_ref() {
+            let scope = requests.sources(&session.candle_feeds);
+            secondary::prune_feeds(session, &scope).await;
+        }
+    }
+    Ok(())
+}
 
 #[tauri::command]
 pub async fn sync_market(
@@ -958,6 +1154,7 @@ pub async fn sync_market(
     limit: usize,
     trade_sessions: Option<ChartTradeSessions>,
     selection_revision: Option<u64>,
+    base_version: Option<String>,
     view: Option<String>,
 ) -> Result<MarketSnapshot, String> {
     let key = MarketKey::parse_chart(&symbol, &period, trade_sessions.unwrap_or_default())?;
@@ -966,37 +1163,73 @@ pub async fn sync_market(
     let mut cache = Cache::open(&path)?;
     let original = cache.read(&key, limit)?;
     let cached = original.len();
-    let (history, mut cancelled) = {
+    let (history, binding, mut cancelled, priority) = {
         let mut requests = state.chart_requests.lock().await;
         let cancelled = requests
             .begin_primary(view.as_deref(), Some(key.clone()), selection_revision)
             .ok_or(CHART_SELECTION_CHANGED)?;
         match market_session(&app, &state).await {
-            Ok(guard) => (
-                guard
-                    .as_ref()
-                    .expect("market session initialized")
-                    .chart_history
-                    .clone(),
-                cancelled,
-            ),
+            Ok(guard) => {
+                let session = guard.as_ref().expect("market session initialized");
+                (
+                    session.chart_history.clone(),
+                    session.quote_subscriptions.clone(),
+                    cancelled,
+                    session.quote_subscriptions.prioritize_chart(),
+                )
+            }
             Err(error) if cached > 0 => {
-                return Ok(snapshot(original, cached, 0, false, None, Some(error)));
+                return Ok(snapshot(original, cached, 0, false, None, Some(error))
+                    .for_chart(&key, base_version.as_deref(), &[]));
             }
             Err(error) => return Err(error),
         }
     };
-    let filled = tokio::select! {
+    let pull_history = async {
+        let started = Instant::now();
+        let result = fill_missing(&original, &history, &mut cache, &key, limit).await;
+        chart_timing(if result.is_ok() { "fill" } else { "fill_error" }, started);
+        // A client with a verified window can paint the committed suffix
+        // directly. Older clients and non-overlapping windows re-read locally.
+        if let (Some(revision), Ok((fetched @ 1.., _, _))) = (selection_revision, &result) {
+            const READY: &str = "market-history-ready";
+            let delta = base_version.as_deref()
+                .filter(|_| *fetched < limit)
+                .and_then(|base| {
+                    let rows = cache.read(&key, limit).ok()?;
+                    let count = rows.len();
+                    let update = snapshot(rows, count, 0, false, None, None)
+                        .for_chart(&key, Some(base), &original);
+                    update.reused.map(|_| update)
+                });
+            let payload = match delta {
+                Some(update) => serde_json::json!({ "revision": revision, "snapshot": update }),
+                None => serde_json::Value::from(revision),
+            };
+            if let Some(owner) = view {
+                crate::browser_service::emit_session_event(&app, owner, READY, payload);
+            } else {
+                let _ = app.emit(READY, payload);
+            }
+        }
+        result
+    };
+    let (filled, connected) = tokio::select! {
         biased;
         _ = &mut cancelled => return Err(CHART_SELECTION_CHANGED.into()),
-        result = fill_missing(&history, &mut cache, &key, limit) => result,
+        result = async {
+            tokio::join!(pull_history, prepare_chart_socket(&state, &binding, cached > 0))
+        } => result,
     };
     let (fetched, current, mut warning) = match filled {
         Ok(result) => result,
         Err(error) if !cache.read(&key, limit)?.is_empty() => (0, None, Some(error)),
         Err(error) => return Err(error),
     };
-    let requested = {
+    let subscription = Instant::now();
+    let requested = if let Err(error) = connected {
+        Err(error)
+    } else {
         let requests = state.chart_requests.lock().await;
         if cancelled.try_recv() != Err(tokio::sync::oneshot::error::TryRecvError::Empty) {
             return Err(CHART_SELECTION_CHANGED.into());
@@ -1012,6 +1245,8 @@ pub async fn sync_market(
             Err("长桥行情连接已关闭，请重新同步。".into())
         }
     };
+    chart_timing(if requested.is_ok() { "subscribe" } else { "subscribe_error" }, subscription);
+    drop(priority);
     let (subscribed, current) = match requested {
         Ok(streaming) => (
             true,
@@ -1031,7 +1266,7 @@ pub async fn sync_market(
     }
     Ok(snapshot(
         rows, cached, fetched, subscribed, current, warning,
-    ))
+    ).for_chart(&key, base_version.as_deref(), &original))
 }
 
 #[tauri::command]
@@ -1062,8 +1297,9 @@ pub(crate) async fn release_browser_view(
     }
     requests.remove_browser(owner);
     state.quote_watch.replace(Some(owner), Vec::new());
-    let _ = live_quotes::reconcile_quote_watch(app, state).await;
     secondary::reconcile_existing(state, &requests).await;
+    drop(requests);
+    let _ = live_quotes::reconcile_quote_watch(app, state).await;
 }
 
 #[tauri::command]
@@ -1080,7 +1316,7 @@ pub async fn authorize_market(
     let reused = if reuse_saved == Some(true) && client_id.trim().is_empty() {
         let directory = data_directory(&app)?;
         let _session = state.session.lock().await;
-        match cached_config(&directory, state.region).await {
+        match cached_config(&directory, state.routes.active()).await {
             Ok(_) => true,
             Err(error) if error == NEED_AUTH => false,
             Err(error) => return Err(error),
@@ -1089,7 +1325,7 @@ pub async fn authorize_market(
         false
     };
     if !reused {
-        auth::authorize(client_id, state.region).await?;
+        auth::authorize(client_id, state.routes.mode.initial()).await?;
     }
     let _requests = state.chart_requests.lock().await;
     let mut session = state.session.lock().await;
@@ -1107,6 +1343,51 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[tokio::test]
+    async fn history_retries_transport_once_but_never_retries_authorization_or_quota() {
+        for recover in [true, false] {
+            let mut attempts = 0;
+            let result = read_history_with_retry(|| {
+                attempts += 1;
+                std::future::ready(if recover && attempts == 2 {
+                    Ok(42)
+                } else {
+                    Err(HttpClientError::RequestTimeout.into())
+                })
+            })
+            .await;
+            assert_eq!(attempts, 2);
+            assert_eq!(result.ok(), recover.then_some(42));
+        }
+        for error in [
+            HttpClientError::InvalidAccessToken,
+            HttpClientError::OpenApi { code: 429002, message: String::new(), trace_id: String::new() },
+            HttpClientError::OpenApi { code: 301604, message: String::new(), trace_id: String::new() },
+        ] {
+            let mut once = Some(error);
+            let result = read_history_with_retry(|| {
+                std::future::ready(Err::<(), _>(once.take().unwrap().into()))
+            })
+            .await;
+            assert!(result.is_err());
+        }
+    }
+
+    #[test]
+    fn startup_and_regular_sync_share_a_bounded_first_page() {
+        assert_eq!(history_page(None, 720), (false, None, 721));
+        assert_eq!(history_page(None, MAX_LIMIT), (false, None, MAX_LIMIT));
+        assert_eq!(history_page(Some(3600), 720), (true, Some(3660), MAX_LIMIT));
+        let database = tempfile::tempdir().unwrap();
+        let cache = Cache::open(&database.path().join("market.sqlite3")).unwrap();
+        let key = MarketKey::parse("700.HK", "1h").unwrap();
+        let now = OffsetDateTime::now_utc();
+        cache.mark_sync(&key, now.unix_timestamp(), 720).unwrap();
+        assert!(recently_checked(&cache, &key, 720, now).unwrap());
+        assert!(!recently_checked(&cache, &key, 721, now).unwrap());
+        assert!(!recently_checked(&cache, &key, 720, now + time::Duration::seconds(30)).unwrap());
+    }
 
     #[test]
     fn extra_native_periods_round_trip_through_sdk_codes() {
@@ -1283,7 +1564,7 @@ mod tests {
         let key = MarketKey::parse("AAPL.US", "1D").unwrap();
         {
             let mut cache = Cache::open(&database).unwrap();
-            let (fetched, _, _) = fill_missing(&chart_history::ChartHistory::new(quotes.clone()), &mut cache, &key, 8).await.unwrap();
+            let (fetched, _, _) = fill_missing(&cache.read(&key, 8).unwrap(), &chart_history::ChartHistory::new(quotes.clone()), &mut cache, &key, 8).await.unwrap();
             let saved = cache.read(&key, 8).unwrap();
             assert_eq!(saved.len(), 8);
             assert!(fetched >= saved.len());
@@ -1291,12 +1572,12 @@ mod tests {
                 .windows(2)
                 .all(|pair| pair[0].source_time < pair[1].source_time));
             assert_eq!(
-                fill_missing(&chart_history::ChartHistory::new(quotes.clone()), &mut cache, &key, 8).await.unwrap().0,
+                fill_missing(&cache.read(&key, 8).unwrap(), &chart_history::ChartHistory::new(quotes.clone()), &mut cache, &key, 8).await.unwrap().0,
                 0
             );
             cache.mark_sync(&key, 0, 8).unwrap();
             assert_eq!(
-                fill_missing(&chart_history::ChartHistory::new(quotes.clone()), &mut cache, &key, 8).await.unwrap().0,
+                fill_missing(&cache.read(&key, 8).unwrap(), &chart_history::ChartHistory::new(quotes.clone()), &mut cache, &key, 8).await.unwrap().0,
                 0
             );
             let subscribed = timeout(

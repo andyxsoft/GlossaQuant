@@ -1,6 +1,6 @@
 import { version } from '../package.json';
 import { onLocaleChange, t } from './i18n';
-import { desktopBridge } from './market-feed';
+import { workbenchHost as desktopBridge } from './workbench-host';
 
 type UpdateStatus = {
   current: string;

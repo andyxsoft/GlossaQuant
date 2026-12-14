@@ -7,6 +7,7 @@ use tauri::{async_runtime, AppHandle, Emitter};
 const DATABASE: &str = "workspace-preferences.sqlite3";
 const MARKET_REGION: &str = "native.longbridge-region";
 const ERROR: &str = "无法访问本机工作区设置。";
+static WRITE_ORDER: Mutex<()> = Mutex::new(());
 const MAX_VALUES: usize = 8 * 1024 * 1024;
 type Preferences = BTreeMap<String, String>;
 type Updates = BTreeMap<String, Option<String>>;
@@ -132,9 +133,33 @@ pub async fn load_workspace_preferences(
     .map_err(|_| ERROR)?
 }
 
+const LISTS:&str="local-indicator-workbench.watchlists.v2";
+
+fn compare_lists(db:&mut Connection, expected:Option<&str>, value:&str) -> rusqlite::Result<bool> {
+    let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let current:Option<String>=tx.query_row("SELECT value FROM workspace_preferences WHERE name=?1",
+        [LISTS],|row|row.get(0)).optional()?;
+    if current.as_deref()!=expected { return Ok(false); }
+    tx.execute("INSERT INTO workspace_preferences(name,value) VALUES(?1,?2)
+        ON CONFLICT(name) DO UPDATE SET value=excluded.value",params![LISTS,value])?;
+    tx.commit()?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn compare_watchlists(app: AppHandle, expected:Option<String>, value:String) -> Result<bool,String> {
+    if value.len()>MAX_VALUES || !allowed(LISTS) {return Err(ERROR.into());}
+    let root=crate::platform::app_directory(&app).map_err(|_| ERROR)?;
+    async_runtime::spawn_blocking(move || {
+        let _write=WRITE_ORDER.lock().map_err(|_| ERROR)?;
+        let ok=open(&root).and_then(|mut db| compare_lists(&mut db,expected.as_deref(),&value)).map_err(|_|ERROR)?;
+        if ok {let _=app.emit("workspace-preferences-changed",BTreeMap::from([(LISTS,Some(value))]));}
+        Ok(ok)
+    }).await.map_err(|_|ERROR)?
+}
+
 #[tauri::command]
 pub async fn save_workspace_preferences(app: AppHandle, updates: Updates) -> Result<(), String> {
-    static WRITE_ORDER: Mutex<()> = Mutex::new(());
     if updates.keys().any(|key| !allowed(key))
         || updates.values().flatten().map(String::len).sum::<usize>() > MAX_VALUES
     {
@@ -193,4 +218,15 @@ mod tests {
         assert!(!allowed(MARKET_REGION));
         assert!(!load(&mut open(root.path()).unwrap(), None).unwrap().contains_key(MARKET_REGION));
     }
+}
+
+#[test]
+fn watchlist_compare_rejects_concurrent_changes() {
+    let mut db=Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE workspace_preferences(name TEXT PRIMARY KEY, value TEXT NOT NULL);").unwrap();
+    assert!(compare_lists(&mut db,None,"one").unwrap());
+    assert!(!compare_lists(&mut db,None,"stale").unwrap());
+    assert!(compare_lists(&mut db,Some("one"),"two").unwrap());
+    assert!(!compare_lists(&mut db,Some("one"),"lost").unwrap());
+    assert_eq!(load(&mut db,None).unwrap()[LISTS],"two");
 }

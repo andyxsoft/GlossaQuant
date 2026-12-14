@@ -1,7 +1,17 @@
-# GlossaQuant documentation
+# GlossaQuant documentation · 文档中心
 
-- [Runtime architecture and research workflow](architecture.md)
-- [Agent setup and installed paths · 智能体接入与安装位置](agent.md)
-- [Built-in indicators and example strategies](indicators/README.md)
-- [內建指標與範例策略](indicators/README.zh-TW.md) · [内置指标与示例策略](indicators/README.zh-CN.md)
-- [내장 지표와 예제 전략](indicators/README.ko.md) · [組み込み指標とサンプル戦略](indicators/README.ja.md)
+[Install and run · 安装与运行](../README.md) · [简体中文](../readme/README.zh-CN.md) · [繁體中文](../readme/README.zh-TW.md) · [日本語](../readme/README.ja.md) · [한국어](../readme/README.ko.md)
+
+## Start a study · 开始研究
+
+| Goal · 目标 | Guide · 指南 |
+| --- | --- |
+| Compare Supertrend entries around FOMC announcements · 复现议息事件研究 | [Research projects · 项目入门](projects.md) |
+| Set up MCP and confirm the active workspace · 安装 Skill 并核对权限 | [Agent setup · 接入指南](agent.md) |
+| Check how data, scripts and results fit together · 了解数据流与复现条件 | [Architecture and workflow · 运行架构](architecture.md) |
+
+The guides above ship with the workbench. The installation links at the top refer to the source repository. For a local installation, use the Agent access settings to check the active data directory.
+
+## Indicators and example strategies · 指标与示例策略
+
+[English](indicators/README.md) · [简体中文](indicators/README.zh-CN.md) · [繁體中文](indicators/README.zh-TW.md) · [日本語](indicators/README.ja.md) · [한국어](indicators/README.ko.md)

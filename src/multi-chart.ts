@@ -17,7 +17,7 @@ import { createChartPriceScaleControl } from './chart-price-scale-control';
 import { chartSearchKey } from './chart-search-keyboard';
 import { chartRangeBounds, chartRangePeriods, type ChartRangePreset } from './chart-range';
 import { createChartRangeControl } from './chart-range-control';
-import { loadChartRangeHistory, readChartHistoryPage } from './chart-range-history';
+import { loadChartRangeHistory, loadEarlierPage, type HistoryPageState } from './chart-range-history';
 import { tradeSessionLabels } from './chart-sessions';
 import { bindChartStyleControl } from './chart-style-control';
 import { createChartTableView } from './chart-table-view';
@@ -36,12 +36,10 @@ import { bindMarketExchangeStatus, type MarketExchangeStatusSource } from './mar
 import { withSecondarySessionDefault } from './multi-chart-data';
 import { createPeriodCatalog, createPeriodSelector, type PeriodCatalog } from './period-selector';
 import { onProviderSymbolNamesChange } from './symbol-display-name';
-import {
-  demoPeriodGroups, desktop, isCustomMarketPeriod, marketError, marketPeriodGroups, marketPeriodLabel,
+import { hasWorkbenchHost as desktop } from './workbench-host';
+import { demoPeriodGroups, isCustomMarketPeriod, marketError, marketPeriodGroups, marketPeriodLabel,
   marketPeriodSeconds, marketPeriodTimeframe, marketSelection, normalizeMarketPeriod, sameMarketSelection,
-  refreshMarketSymbolNames, supportsFullMarketSession, type MarketPeriod, type MarketSelection,
-  type MarketUpdate,
-} from './market-feed';
+  refreshMarketSymbolNames, supportsFullMarketSession, type MarketPeriod, type MarketSelection, type MarketUpdate } from './market-feed';
 
 type WorkspaceView = ReturnType<typeof createWorkspaceChart>;
 type DrawingTools = ReturnType<typeof createChartTools>;
@@ -217,7 +215,7 @@ interface SecondarySlot {
   peer: MultiChartPeer;
   presented?: MarketSelection;
   load?: AbortController;
-  history: { pending?: AbortController; exhausted?: boolean; retryAt?: number; status?: string; warning?: string };
+  history: HistoryPageState;
   indicators?: AbortController;
   phase: LoadPhase;
   warning?: string;
@@ -1603,7 +1601,11 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
     void Promise.resolve().then(() => {
       if (!indicators.signal.aborted) return options.onDataset?.(slot.number, slot.view, data, indicators.signal);
     }).then(() => {
-      if (!indicators.signal.aborted) afterRender?.();
+      if (indicators.signal.aborted) return;
+      if (!replaying && !isDetached(slot) && slot.dataset === data && slot.provisional) {
+        slot.view.previewCandle(data, slot.provisional);
+      }
+      afterRender?.();
     }).catch(() => { /* A secondary chart remains usable when its optional indicator calculation fails. */ });
   }
 
@@ -1842,7 +1844,6 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
     if (isDetached(slot)) return;
     const data = slot.dataset ?? emptyDataset(selectionFor(slot.number));
     const tail = slot.provisional ?? data.candles.at(-1);
-    const scale = slot.view.chart.timeScale();
     if (!previousTail || !tail) {
       slot.view.setData(displayed(slot, data), { loadHistory: desktop });
       slot.view.setInstrumentLabel(options.labelFor?.(data.name));
@@ -1863,6 +1864,7 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
       || (candle.time === previous.time && (bootstrap || sameCandle(previous, candle)))))) return;
     slot.provisional = candle;
     paintLive(slot, previous ?? confirmed, candle, Boolean(previous && previous.time !== candle.time));
+    if (!replaying && !isDetached(slot)) slot.view.previewCandle(slot.dataset, candle);
   }
 
   function discardProvisional(slot: SecondarySlot) {
@@ -1870,6 +1872,7 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
     const previous = slot.provisional;
     if (!previous) return;
     slot.provisional = undefined;
+    slot.view.previewCandle();
     paintLive(slot, previous, undefined, true);
   }
 
@@ -1904,6 +1907,7 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
     if (slot.provisional && slot.provisional.time <= candles.at(-1)!.time) slot.provisional = undefined;
     if (!isDetached(slot)) {
       if (removed || (before.candles[0] && before.candles[0].time !== candles[0].time)) resetHistory(slot);
+      slot.view.previewCandle();
       paintLive(slot, priorTail, candle, Boolean(removed) || candle.time < (previous?.time ?? -Infinity));
       slot.tools?.setDataset(data);
       updateIndicators(slot, data);
@@ -1953,54 +1957,24 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
   }
 
   async function loadEarlierCandles(slot: SecondarySlot) {
-    const history = slot.history;
     const detached = Boolean(slot.intervalHistory);
     const data = slot.intervalHistory ?? slot.dataset;
-    const anchor = data?.candles[0]?.time;
     if (replaying || slot.forward || !desktop || !isVisible(slot.number) || slot.table.isOpen() || !data || data.demo
-      || anchor === undefined || (!detached && slot.load) || slot.intervalPosition
-      || slot.rangeRequest || slot.dateRequest || history.pending || history.exhausted || performance.now() < (history.retryAt ?? 0)) return;
-    const limit = Math.min(720, maxBars - data.candles.length);
-    if (limit <= 0) {
-      history.exhausted = true;
-      history.status = '已达到图表 K 线数量上限';
-      updateStatus(slot);
-      return;
-    }
-
-    const pending = new AbortController();
-    history.pending = pending;
-    history.status = '正在加载更早的 K 线…';
-    history.warning = undefined;
-    updateStatus(slot);
-    const retry = '历史行情加载失败，可继续拖动重试';
-    try {
-      const result = await readChartHistoryPage(selectionFor(slot.number), anchor, limit, pending.signal);
-      const latest = slot.intervalHistory ?? slot.dataset;
-      if (pending.signal.aborted || slot.history !== history || !latest || latest.candles[0]?.time !== anchor) return;
-      const available = Math.min(limit, maxBars - latest.candles.length);
-      const earlier = available > 0 ? result.candles.filter((bar) => bar.time < anchor).slice(-available) : [];
-      history.exhausted = result.exhausted;
-      history.warning = result.warning;
-      history.status = result.exhausted ? '已到最早可用的 K 线' : result.warning || earlier.length === 0 ? retry : undefined;
-      if (earlier.length) {
+      || (!detached && slot.load) || slot.intervalPosition || slot.rangeRequest || slot.dateRequest) return;
+    const history = slot.history;
+    await loadEarlierPage({
+      state: history, selection: selectionFor(slot.number),
+      current: () => slot.history === history ? slot.intervalHistory ?? slot.dataset : undefined,
+      refresh: () => updateStatus(slot),
+      prepend(latest, earlier) {
         const extended = { ...latest, candles: [...earlier, ...latest.candles] };
         if (detached) slot.intervalHistory = extended;
         else slot.dataset = extended;
         slot.view.preserveTimeViewport(() => slot.view.setData(detached ? extended : displayed(slot, extended), { loadHistory: true }));
         slot.tools?.setDataset(extended);
         updateIndicators(slot, extended);
-      }
-    } catch (error) {
-      history.status = retry;
-      history.warning = marketError(error);
-    } finally {
-      if (!pending.signal.aborted) {
-        history.pending = undefined;
-        history.retryAt = history.status === retry ? performance.now() + 1500 : undefined;
-        updateStatus(slot);
-      }
-    }
+      },
+    });
   }
 
   async function fetchSlot(slot: SecondarySlot, preservePosition = true) {

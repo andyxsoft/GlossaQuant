@@ -15,7 +15,7 @@ use tokio::{
 };
 
 use super::{
-    data_directory, existing_quote_context, symbols::symbol_market, MarketKey, MarketState,
+    data_directory, pull, symbols::symbol_market, MarketKey, MarketState,
     REQUEST_TIMEOUT,
 };
 
@@ -203,11 +203,15 @@ async fn read_exchange_hours(
     if let Some((kind @ (DayKind::Half | DayKind::Closed), checked_at)) = cached {
         return MarketExchangeHours::without_sessions(day, kind, Some(checked_at));
     }
-    let Ok(Some(quote)) = timeout_at(deadline, existing_quote_context(state)).await else {
+    let quotes = async { state.session().await.as_ref().map(|session| session.pulls.clone()) };
+    let Ok(Some(quote)) = timeout_at(deadline, quotes).await else {
         return MarketExchangeHours::unknown(day);
     };
     if cached.is_none() {
-        let Ok(Ok(days)) = timeout_at(deadline, quote.trading_days(market, day, day)).await else {
+        let Ok(Ok(days)) = timeout_at(deadline, async {
+            let _slot = pull::acquire(pull::Pull::Quotes).await;
+            quote.trading_days(market, day, day).await
+        }).await else {
             return MarketExchangeHours::unknown(day);
         };
         match calendar_day(day, &days) {
@@ -222,7 +226,10 @@ async fn read_exchange_hours(
             None => return MarketExchangeHours::unknown(day),
         }
     }
-    let Ok(Ok(response)) = timeout_at(deadline, quote.trading_session()).await else {
+    let Ok(Ok(response)) = timeout_at(deadline, async {
+        let _slot = pull::acquire(pull::Pull::Quotes).await;
+        quote.trading_session().await
+    }).await else {
         return MarketExchangeHours::unknown(day);
     };
     let Some(sessions) = same_day_sessions(day, zone, market, &response) else {

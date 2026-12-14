@@ -180,19 +180,19 @@ impl QuoteSubscriptions {
             }
         }
 
-        let mut markets = BTreeMap::new();
-        for symbol in requested.difference(&self.subscribed) {
-            if !self.retry.contains_key(symbol) {
-                let market = symbol.rsplit_once('.').map_or("", |(_, market)| market);
-                markets
-                    .entry(market)
-                    .or_insert_with(Vec::new)
-                    .push(symbol.clone());
-            }
+        // Longbridge accepts mixed markets in one subscription. Only split
+        // by market if an invalid or unavailable symbol rejects the batch.
+        let missing: Vec<_> = requested
+            .difference(&self.subscribed)
+            .filter(|symbol| !self.retry.contains_key(*symbol))
+            .cloned()
+            .collect();
+        if missing.is_empty() {
+            return;
         }
-        let mut batches = markets.into_values().collect::<VecDeque<_>>();
+        let mut batches = VecDeque::from([missing]);
         let mut remaining_splits = SPLIT_BUDGET;
-        while let Some(mut batch) = batches.pop_front() {
+        while let Some(batch) = batches.pop_front() {
             if !open.load(Ordering::Relaxed) {
                 break;
             }
@@ -212,9 +212,7 @@ impl QuoteSubscriptions {
                         && remaining_splits > 0 =>
                 {
                     remaining_splits -= 1;
-                    let second = batch.split_off(batch.len() / 2);
-                    batches.push_back(batch);
-                    batches.push_back(second);
+                    batches.extend(split_rejected_batch(batch));
                 }
                 _ => {
                     let retry_at = Instant::now() + SUBSCRIPTION_RETRY;
@@ -226,9 +224,24 @@ impl QuoteSubscriptions {
     }
 }
 
+fn split_rejected_batch(mut batch: Vec<String>) -> Vec<Vec<String>> {
+    let mut markets = BTreeMap::new();
+    for symbol in &batch {
+        let market = symbol.rsplit_once('.').map_or("", |(_, market)| market);
+        markets.entry(market).or_insert_with(Vec::new).push(symbol.clone());
+    }
+    if markets.len() > 1 {
+        return markets.into_values().collect();
+    }
+    let second = batch.split_off(batch.len() / 2);
+    vec![batch, second]
+}
+
 #[derive(Clone)]
 pub(super) struct QuoteSubscriptionSession {
     pub(super) subscriptions: Arc<Mutex<QuoteSubscriptions>>,
+    chart_priority: Arc<tokio::sync::RwLock<()>>,
+    connected: Arc<tokio::sync::OnceCell<()>>,
     open: Arc<AtomicBool>,
     quotes: QuoteContext,
 }
@@ -237,23 +250,51 @@ impl QuoteSubscriptionSession {
     pub(super) fn new(quotes: QuoteContext, open: Arc<AtomicBool>) -> Self {
         Self {
             subscriptions: Arc::default(),
+            chart_priority: Arc::default(),
+            connected: Arc::default(),
             open,
             quotes,
         }
     }
 
+    // Multiple views may load simultaneously. The guard is released on
+    // cancellation and errors too. User selections never wait for a writer.
+    pub(super) fn prioritize_chart(&self) -> Option<tokio::sync::OwnedRwLockReadGuard<()>> {
+        self.chart_priority.clone().try_read_owned().ok()
+    }
+
+    pub(super) fn connected(&self) -> bool {
+        self.connected.get().is_some()
+    }
+
+    pub(super) async fn connect(&self) -> Result<(), String> {
+        self.connected
+            .get_or_try_init(|| super::ensure_quote_socket(&self.quotes))
+            .await
+            .copied()
+    }
+
     async fn reconcile(&self, watch: &QuoteWatch) -> Option<MarketQuoteSubscription> {
+        // Establish the shared socket immediately. Queue the batch behind
+        // a pending chart without holding the implicit-feed cleanup lock.
+        let connected = !watch.wants_quotes() || self.connect().await.is_ok();
+        if connected && watch.wants_quotes() {
+            let _ = timeout(Duration::from_secs(3), self.chart_priority.write()).await;
+        }
         let mut subscriptions = self.subscriptions.lock().await;
         if !self.open.load(Ordering::Relaxed) {
             return None;
         }
         let requested = watch.requested();
-        subscriptions
-            .reconcile(&self.quotes, &requested.symbols, &self.open)
-            .await;
+        if requested.symbols.is_empty() || connected {
+            subscriptions
+                .reconcile(&self.quotes, &requested.symbols, &self.open)
+                .await;
+        }
+        // Another window may have changed demand during the SDK call.
         self.open
             .load(Ordering::Relaxed)
-            .then(|| subscriptions.status(&watch.requested()))
+            .then(|| subscriptions.status(&requested))
     }
 }
 
@@ -282,8 +323,12 @@ pub async fn set_market_quote_symbols(
     if symbols.len() > MAX_QUOTE_SYMBOLS {
         return Err(format!("一次最多订阅 {MAX_QUOTE_SYMBOLS} 个标的报价"));
     }
-    let _requests = state.chart_requests.lock().await;
-    state.quote_watch.replace(view.as_deref(), symbols);
+    {
+        // Serialize demand changes with window removal. The subscription mutex
+        // already serializes SDK updates and implicit candle-feed cleanup.
+        let _requests = state.chart_requests.lock().await;
+        state.quote_watch.replace(view.as_deref(), symbols);
+    }
     reconcile_quote_watch(&app, &state).await
 }
 
@@ -482,6 +527,14 @@ mod tests {
     }
 
     #[test]
+    fn rejected_mixed_subscription_isolates_markets_before_individual_symbols() {
+        let split = split_rejected_batch(vec!["700.HK".into(), "AAPL.US".into(), "NVDA.US".into()]);
+        assert_eq!(split[0], ["700.HK"]);
+        assert_eq!(split[1], ["AAPL.US", "NVDA.US"]);
+        assert_eq!(split_rejected_batch(split[1].clone()), [["AAPL.US"], ["NVDA.US"]]);
+    }
+
+    #[test]
     fn desired_scope_normalizes_without_rebinding_identical_sets() {
         let watch = QuoteWatch::default();
         set(&watch, &["00700.hk", "700.HK", "AAPL.US", "D05.SG"]);
@@ -546,12 +599,14 @@ mod tests {
         let (quotes, mut receiver) = QuoteContext::new(Arc::new(config.quote));
         let watch = QuoteWatch::default();
         set(&watch, &["AAPL.US", "700.HK"]);
-        let open = AtomicBool::new(true);
-        let mut subscriptions = QuoteSubscriptions::default();
-        subscriptions
-            .reconcile(&quotes, &watch.requested().symbols, &open)
-            .await;
-        let result = subscriptions.status(&watch.requested());
+        // Use the same connection and subscription deadlines as the app.
+        // Report the full cold time as well as the individual SDK stages.
+        let session = QuoteSubscriptionSession::new(quotes.clone(), Arc::new(AtomicBool::new(true)));
+        let start = Instant::now();
+        session.connect().await.unwrap();
+        let handshake = start.elapsed();
+        let result = session.reconcile(&watch).await.unwrap();
+        println!("Quote handshake {handshake:?}, cold subscription {:?}", start.elapsed());
         assert_eq!(result.subscribed, ["700.HK", "AAPL.US"]);
         assert!(result.unavailable.is_empty());
         assert_eq!(
@@ -588,19 +643,11 @@ mod tests {
         );
 
         set(&watch, &["AAPL.US"]);
-        subscriptions
-            .reconcile(&quotes, &watch.requested().symbols, &open)
-            .await;
-        assert_eq!(
-            subscriptions.status(&watch.requested()).subscribed,
-            ["AAPL.US"]
-        );
-        assert!(!subscriptions.attempted.contains("700.HK"));
+        assert_eq!(session.reconcile(&watch).await.unwrap().subscribed, ["AAPL.US"]);
+        assert!(!session.subscriptions.lock().await.attempted.contains("700.HK"));
         set(&watch, &[]);
-        subscriptions
-            .reconcile(&quotes, &watch.requested().symbols, &open)
-            .await;
-        assert!(subscriptions.attempted.is_empty());
+        assert!(session.reconcile(&watch).await.unwrap().subscribed.is_empty());
+        assert!(session.subscriptions.lock().await.attempted.is_empty());
         // The SDK also lists cached security records after unsubscription.
         assert!(quotes
             .subscriptions()

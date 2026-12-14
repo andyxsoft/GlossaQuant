@@ -1,3 +1,4 @@
+// Shared by the browser, worker and local research runtime. Keep this module host-independent.
 import type { Dataset } from './data';
 import type { PineTradeProperties } from './pine-trade-properties';
 
@@ -48,7 +49,13 @@ export interface BacktestRiskEvent {
   liquidationPrice?: number;
 }
 
+export interface EntryGate {
+  mode: 'off' | 'inside' | 'outside';
+  bars: ReadonlyArray<{time:number;inside:boolean|null}>;
+}
+
 export interface StrategyResult {
+  eventSignals?: {time:number;direction:number;inside:boolean;allowed:boolean;exitOnly:boolean}[];
   scoringWindow?: ScoringWindow;
   initialCapital: number;
   finalEquity: number;
@@ -125,9 +132,12 @@ export interface PineRequest {
   inputs?: Record<string, PineInputValue>;
   confirmedBars?: boolean;
   realtimeAlert?: boolean;
+  /** Indicator-only preview. Last bar is forming and is excluded from confirmed higher periods. */
+  preview?: boolean;
   tickSize?: number;
   tradeProperties?: PineTradeProperties;
   warmupBars?: number;
+  entryGate?: EntryGate;
 }
 
 export interface PineStrategyInspection {
@@ -141,81 +151,3 @@ export interface PineStrategyInspection {
 export type PineWorkerRequest = { kind: 'run'; request: PineRequest } | { kind: 'inspect'; source: string };
 
 export const maxScriptSize = 160_000;
-
-export function runPine(dataset: Dataset, source: string, inputs?: Record<string, PineInputValue>, signal?: AbortSignal,
-  options?: Pick<PineRequest, 'confirmedBars'> & { reuseWorker?: boolean }): Promise<PineResult> {
-  return requestPineWorker({ kind: 'run', request: { dataset, source, inputs, confirmedBars: options?.confirmedBars } }, signal, options?.reuseWorker);
-}
-
-export function inspectPineStrategy(source: string, signal?: AbortSignal): Promise<PineStrategyInspection> {
-  return requestPineWorker({ kind: 'inspect', source }, signal);
-}
-
-let idleChartWorker: { worker: Worker; timer: number } | undefined;
-
-function takeChartWorker() {
-  const idle = idleChartWorker;
-  if (!idle) return;
-  idleChartWorker = undefined;
-  window.clearTimeout(idle.timer);
-  return idle.worker;
-}
-
-function keepChartWorker(worker: Worker) {
-  takeChartWorker()?.terminate();
-  const timer = window.setTimeout(() => {
-    idleChartWorker = undefined;
-    worker.terminate();
-  }, 30_000);
-  idleChartWorker = { worker, timer };
-}
-
-function requestPineWorker<Result>(request: PineWorkerRequest, signal?: AbortSignal, reusable = false): Promise<Result> {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const worker = (reusable ? takeChartWorker() : undefined)
-      ?? new Worker(new URL('./pine.worker.ts', import.meta.url), { type: 'module' });
-    const timer = window.setTimeout(() => {
-      finish();
-      reject(new Error('脚本运行超时，请缩短数据范围或简化脚本'));
-    }, 8_000);
-
-    function finish(reuse = false) {
-      window.clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
-      worker.onmessage = worker.onerror = worker.onmessageerror = null;
-      if (reusable && reuse) keepChartWorker(worker);
-      else worker.terminate();
-    }
-
-    function abort() {
-      finish();
-      reject(signal?.reason);
-    }
-
-    signal?.addEventListener('abort', abort, { once: true });
-
-    worker.onmessage = ({ data }: MessageEvent<{ result: Result } | { error: string }>) => {
-      if ('error' in data) {
-        finish();
-        reject(new Error(data.error));
-      } else {
-        finish(true);
-        resolve(data.result);
-      }
-    };
-    worker.onerror = () => {
-      finish();
-      reject(new Error('本地 Pine 运行器启动失败'));
-    };
-    worker.onmessageerror = () => {
-      finish();
-      reject(new Error('本地 Pine 运行器无法返回结果'));
-    };
-    try { worker.postMessage(request); }
-    catch (error) {
-      finish();
-      reject(error);
-    }
-  });
-}

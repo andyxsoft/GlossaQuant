@@ -224,7 +224,7 @@ async fn status_client(app: &AppHandle, state: &MarketState) -> Option<HttpClien
     if existing.is_some() {
         return existing;
     }
-    cached_config(&data_directory(app).ok()?, state.region)
+    cached_config(&data_directory(app).ok()?, state.routes.active())
         .await
         .ok()?
         .screener_http

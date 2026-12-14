@@ -14,7 +14,7 @@ const sessionKey = 'quant-workbench.browser-session';
 const screenName = (screen: WorkbenchScreen) => `quant-workbench-screen-${screen}`;
 export const marketReconnectEvent = 'workbench-market-reconnected';
 
-export async function openWorkbenchScreen(screen: WorkbenchScreen) {
+export async function openWorkbenchScreen(screen: WorkbenchScreen, reservedTicket?: string) {
   if (!browserScreen || !workbenchHost) return;
   if (screen === browserScreen) return;
   const target = window.open('', screenName(screen), 'popup,width=1240,height=900');
@@ -28,7 +28,8 @@ export async function openWorkbenchScreen(screen: WorkbenchScreen) {
       target.focus();
       return;
     }
-    const ticket = await workbenchHost.core.invoke<string>('create_browser_screen_ticket', {});
+    if (reservedTicket && !empty) throw new Error('该屏已占用，请重新读取窗口状态。');
+    const ticket = reservedTicket ?? await workbenchHost.core.invoke<string>('create_browser_screen_ticket', {});
     url.hash = new URLSearchParams({ 'workbench-session': ticket }).toString();
     target.location.replace(url.href);
     target.focus();
@@ -158,3 +159,14 @@ function browserWorkbenchHost(): WorkbenchHost | undefined {
 
 const host = nativeWorkbenchHost ?? browserWorkbenchHost();
 export const workbenchHost = host && withMarketDataGateway(host);
+
+export const hasWorkbenchHost = Boolean(workbenchHost);
+
+export function setNativeLocale(locale: string) {
+  return nativeWorkbenchHost?.core.invoke<void>('set_workbench_locale', { locale });
+}
+
+export async function saveNativeChartExport(file: Blob, name: string) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return workbenchHost!.core.invoke<string>('save_chart_export', { name, bytes: Array.from(bytes) });
+}

@@ -12,6 +12,8 @@
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <strong aria-current="page">한국어</strong>
 </p>
 
+[설치](#브라우저에서-glossaquant-실행) · [연구 프로젝트](../docs/projects.md) · [에이전트 연결](../docs/agent.md) · [문서](../docs/README.md)
+
 ## 기능 비교
 
 | 용도 | GlossaQuant | TradingView | Backtrader<br><sub>오픈 소스</sub> | Freqtrade<br><sub>오픈 소스</sub> |
@@ -228,6 +230,14 @@ npm run dev
 - **봉 재생과 모의 주문.** 과거 봉을 하나씩 진행하며 초기 자금, 수수료와 수량을 설정합니다. 시장가 주문은 다음 봉의 시가에 모의 체결됩니다.
 - **검색과 알림.** Longbridge 종목을 필터링하거나 관심 목록에서 Pine 지표 출력을 검색합니다. 로컬 서비스가 실행되는 동안 가격, 관심 목록 및 Pine 알림을 계속 감시합니다.
 
+## 연구 프로젝트
+
+설치된 워크벤치에서 스크립트 버전, 시세 스냅샷, 팩터, 뉴스 출처와 보고서를 프로젝트별로 관리하세요. 나중에 근거를 다시 확인하고 중단된 작업을 이어갈 수 있습니다.
+
+> FOMC 성명이 SPY.US 일봉에 미친 영향을 조사해 주세요. 같은 표본에서 슈퍼트렌드의 롱과 숏을 따로 테스트하고 진입 제한이 없는 경우, 이벤트 기간 안과 밖에서만 진입하는 경우를 비교해 주세요. 누락된 날짜와 원본 보고서 링크도 보여 주세요.
+
+[프로젝트 시작 및 재개](../docs/projects.md)
+
 ## 세 가지 엔진으로 백테스트 교차 검증하기
 
 | 엔진 | 용도 |
@@ -267,8 +277,7 @@ Skills는 연구 절차를 안내합니다. 에이전트는 로컬 MCP로 작성
 
 | 클라이언트 | 연결 방법 |
 | --- | --- |
-| Codex, Qoder | **설정 → Agent 연결**에서 클라이언트를 선택합니다. 표시된 명령으로 Skills를 설치한 뒤 출력에 따라 로컬 MCP 서버를 등록합니다. |
-| Claude Code | 설치한 작업대를 로컬 STDIO MCP 서버로 등록하고 저장소의 Skills를 `.claude/skills/`에 배치합니다. [MCP 설정](https://code.claude.com/docs/en/mcp) · [Skills 설정](https://code.claude.com/docs/en/skills) |
+| Codex, Claude Code, Qoder | **설정 → Agent 연결**에서 클라이언트를 선택합니다. 표시된 명령으로 Skills를 설치한 뒤 출력에 따라 로컬 MCP 서버를 등록합니다. |
 | DeepSeek Harness | 프로젝트의 `skills/`를 사용하고 Harness의 MCP 클라이언트에 작업대의 로컬 STDIO 명령을 설정합니다. [MCP 설정](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills 설정](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
 
 수동 연결 시 **설치된 작업대 실행 파일**을 명령으로, `--research-mcp`를 첫 인수로 지정합니다. 별도 작업 공간을 사용하려면 `--data-dir`와 작업 공간의 절대 경로를 추가합니다. 에이전트의 차트 제어 권한은 현재 작업대 화면에서 켤 수 있습니다. 모델 사용료는 에이전트 제공업체의 요금 정책을 따릅니다.
@@ -278,6 +287,8 @@ Skills는 연구 절차를 안내합니다. 에이전트는 로컬 MCP로 작성
 > Pine으로 EMA 교차 전략을 작성해 줘. 5/13과 8/21을 별도의 초안으로 저장하고 같은 고정 시세 데이터로 백테스트한 뒤 수익률, 낙폭, 거래 건수, 수수료를 비교해 줘.
 
 [작업대 Skill](../skills/quant-workbench/SKILL.md) · [백테스트 Skill](../skills/quant-backtest-run/SKILL.md) · [검증 Skill](../skills/quant-backtest-audit/SKILL.md)
+
+[Pine 작성](../skills/pine-script-authoring/SKILL.md) · [프로젝트](../skills/quant-project/SKILL.md) · [데이터 확인](../skills/quant-data/SKILL.md) · [팩터 연구](../skills/quant-factor-research/SKILL.md) · [작업 계획](../skills/quant-research-planning/SKILL.md) · [연구 보고서](../skills/quant-research-report/SKILL.md)
 
 ## 로컬 작업대 구조
 

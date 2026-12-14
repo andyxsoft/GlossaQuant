@@ -1,9 +1,8 @@
 import { aggregateMarketPeriod } from './aggregate-market-period';
 import { makeDemo, maxBars, type Candle, type Dataset } from './data';
-import {
-  desktop, isCustomMarketPeriod, loadMarketHistoryWindow, marketPeriodLabel, marketPeriodSeconds,
-  marketPeriodTimeframe, marketSelection, sourceMarketSelection, type MarketHistoryWindow, type MarketSelection,
-} from './market-feed';
+import { hasWorkbenchHost as desktop } from './workbench-host';
+import { isCustomMarketPeriod, loadMarketHistoryWindow, marketPeriodLabel, marketPeriodSeconds,
+  marketPeriodTimeframe, marketSelection, sourceMarketSelection, type MarketHistoryWindow, type MarketSelection } from './market-feed';
 import { replayBarClose, replayPrefix } from './multi-chart-replay-time';
 
 const warmupBars = 600;

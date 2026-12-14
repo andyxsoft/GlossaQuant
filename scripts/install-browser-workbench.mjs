@@ -75,7 +75,7 @@ async function installProgram() {
     await cp('skills', join(stage, 'agent', 'skills'), { recursive: true });
     const docs = join(stage, 'docs');
     await mkdir(docs);
-    for (const name of ['README.md', 'agent.md', 'architecture.md']) {
+    for (const name of ['README.md', 'agent.md', 'projects.md', 'architecture.md']) {
       await copyFile(join('docs', name), join(docs, name));
     }
     await cp('docs/indicators', join(docs, 'indicators'), { recursive: true });

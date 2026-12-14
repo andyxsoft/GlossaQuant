@@ -4,7 +4,7 @@ import process from 'node:process';
 import { maxBars, type Candle, type Dataset } from '../src/data';
 import { executePine, inspectPineStrategy, requirePineStrategy } from '../src/pine-engine';
 import { parsePineTradeProperties } from '../src/pine-trade-properties';
-import type { PineInputValue, PineRequest } from '../src/pine';
+import type { EntryGate, PineInputValue, PineRequest } from '../src/pine';
 
 const maxRequestBytes = 20 * 1024 * 1024;
 const maxResponseBytes = 32 * 1024 * 1024;
@@ -89,6 +89,15 @@ async function readPayload(): Promise<Record<string, unknown> & { source: string
   return { ...value, source: value.source };
 }
 
+function readGate(value: unknown,dataset: Dataset,warmup=0):EntryGate|undefined {
+  if(value===undefined)return;
+  if (!isRecord(value) || typeof value.mode !== 'string' || !['off','inside','outside'].includes(value.mode) ||
+    !Array.isArray(value.bars)||value.bars.length!==dataset.candles.length||
+    value.bars.some((b,i)=>!isRecord(b)||b.time!==dataset.candles[i].time||
+      (typeof b.inside!=='boolean'&&!(i<warmup&&b.inside===null))))throw new Error('事件输入与回测行情不一致。');
+  return value as unknown as EntryGate;
+}
+
 function parseRequest(value: Record<string, unknown> & { source: string }): PineRequest {
   if (value.scriptAlert !== true) requirePineStrategy(value.source);
   const { tickSize, warmupBars } = value;
@@ -97,6 +106,7 @@ function parseRequest(value: Record<string, unknown> & { source: string }): Pine
     || warmupBars < 0 || warmupBars > dataset.candles.length - 2)) throw new Error('预热根数无效。');
   if (tickSize !== undefined && (!isFiniteNumber(tickSize) || tickSize <= 0)) throw new Error('模拟最小变动价位须为正数。');
   return { source: value.source, dataset, inputs: parseInputs(value.inputs), tickSize, warmupBars,
+    entryGate: readGate(value.entryGate,dataset,warmupBars),
     confirmedBars: value.scriptAlert === true && value.realtimeAlert !== true,
     realtimeAlert: value.scriptAlert === true && value.realtimeAlert === true,
     tradeProperties: parsePineTradeProperties(value.tradeProperties) };

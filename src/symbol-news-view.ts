@@ -1,4 +1,6 @@
 import './symbol-news-view.css';
+import { projectAction } from './project-view';
+import { hasWorkbenchHost } from './workbench-host';
 import { getLocale, onLocaleChange, translateLabel } from './i18n';
 import {
   isSymbolNewsAccessError, safeSymbolFilingUrl, safeSymbolNewsUrl, symbolNewsRefreshMs, symbolNewsStaleSeconds,
@@ -143,6 +145,10 @@ export function createSymbolNewsView({ load, openArticle, onOpenFull, compact = 
       time.dateTime = published.toISOString();
       time.textContent = format.format(published);
       meta.append(time);
+    }
+    if(hasWorkbenchHost && snapshot && !snapshot.stale && !failure && symbol) {
+      meta.append(projectAction({article:{symbol,kind,article_id:article.id,headline:article.title,
+        published_at:article.publishedAt,fetched_at:snapshot.fetchedAt}}));
     }
     row.append(headline, meta);
     return row;

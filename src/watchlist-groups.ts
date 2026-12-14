@@ -1,4 +1,6 @@
 import './watchlist-groups.css';
+import { workspaceStorage,compareWatchlists } from './workspace-storage';
+import { watchlistsKey } from './symbols';
 import {
   mergeSymbols, readWatchlists, saveWatchlists, type WatchlistGroup, type WatchlistItem, type WatchlistSort, type Watchlists,
 } from './symbols';
@@ -28,6 +30,7 @@ export function createWatchlistGroups(
   onMembershipChange?: (lists: Watchlists) => void,
 ) {
   let state = readWatchlists();
+  let saved = workspaceStorage.getItem(watchlistsKey);
   const active = () => state.groups.find((group) => group.id === state.activeId)!;
 
   const chooser = document.createElement('select');
@@ -74,6 +77,7 @@ export function createWatchlistGroups(
 
   function saveState() {
     saveWatchlists(state);
+    saved=workspaceStorage.getItem(watchlistsKey);
     onMembershipChange?.(state);
   }
 
@@ -305,6 +309,24 @@ export function createWatchlistGroups(
   return {
     active,
     lists: () => state.groups,
+    agentState() {
+      if (saved!==workspaceStorage.getItem(watchlistsKey)) {
+        state=readWatchlists();
+        saved=workspaceStorage.getItem(watchlistsKey);
+        renderChooser();
+        onListChange('已刷新自选');
+      }
+      return state;
+    },
+    async agentReplace(before:Watchlists, next:Watchlists) {
+      if(state!==before || !await compareWatchlists(watchlistsKey,saved,JSON.stringify(next)) || state!==before) return false;
+      state=next;
+      saved=workspaceStorage.getItem(watchlistsKey);
+      renderChooser();
+      onMembershipChange?.(state);
+      onListChange('已更新自选');
+      return true;
+    },
     knownItems: () => mergeSymbols(active().items, ...state.groups.map((group) => group.items)),
     setItems: (items: WatchlistItem[]) => updateActive({ items }),
     setContents: (items: WatchlistItem[], sections: NonNullable<WatchlistGroup['sections']>) => updateActive({ items, sections }),

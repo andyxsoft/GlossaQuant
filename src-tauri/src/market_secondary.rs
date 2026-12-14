@@ -113,6 +113,7 @@ pub(super) struct CandleFeeds(Arc<RwLock<FeedStore>>);
 
 #[derive(Default)]
 struct FeedStore {
+    check_history: bool,
     next_token: u64,
     feeds: Vec<Feed>,
     failures: Vec<(MarketKey, Instant, String)>,
@@ -284,6 +285,11 @@ impl CandleFeeds {
             .feeds
             .iter_mut()
             .find(|feed| &feed.key == key && feed.interested)?;
+        // The SDK can reconnect between health checks. A time jump requests
+        // a provider comparison, never synthetic bars over market breaks.
+        let previous = feed.current.map(|bar| bar.source_time).or(feed.last_confirmed);
+        let jumped = key.period.minutes > 0
+            && previous.is_some_and(|start| row.source_time > start + key.period.minutes * 60);
         if confirmed {
             feed.last_confirmed = feed.last_confirmed.max(Some(row.source_time));
             if feed
@@ -302,7 +308,14 @@ impl CandleFeeds {
             }
             feed.current = Some(row);
         }
-        Some(feed.token)
+        let token = feed.token;
+        store.check_history |= jumped;
+        Some(token)
+    }
+
+    pub(super) fn take_history_check(&self) -> bool {
+        let mut store = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut store.check_history)
     }
 
     pub(super) fn is_current(&self, key: &MarketKey, token: u64) -> bool {
@@ -752,6 +765,21 @@ mod tests {
         assert_eq!(cache.read(&regular, 10).unwrap()[0].candle.close, 17.0);
         assert!(cache.read(&other, 10).unwrap().is_empty());
         assert!(feeds.source(&other.symbol, other.period) == Some(other));
+    }
+
+    #[test]
+    fn skipped_buckets_request_one_provider_check_even_if_sdk_reconnects_between_polls() {
+        let selected = key("AAPL.US", "1m", ChartTradeSessions::Intraday);
+        let feeds = CandleFeeds::default();
+        assert!(feeds.reserve(&selected));
+        let time = time::macros::datetime!(2026-12-08 16:00:00 UTC);
+        for minute in [0, 1, 4] {
+            let next = push(Period::OneMinute, time + time::Duration::minutes(minute),
+                TradeSession::Intraday, 10, true);
+            assert!(feeds.route("AAPL.US", next).is_some());
+            assert_eq!(feeds.take_history_check(), minute == 4);
+            assert!(!feeds.take_history_check());
+        }
     }
 
     #[test]

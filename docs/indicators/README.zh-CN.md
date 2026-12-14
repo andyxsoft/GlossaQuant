@@ -1,8 +1,12 @@
 # 内置指标与示例策略
 
-[English](README.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
+[文档中心](../README.md) · [English](README.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
 在 **指标与策略** 中展开 **工作台指标示例** 添加指标，或在 **工作台策略示例** 中选一项运行回测。周期按当前图表或回测的 K 线根数计。脚本编辑器中可以查阅工作台使用的 Pine v6 源码。
+
+[EMA 均线交叉](#ema-均线交叉) · [RSI](#rsi) · [MACD](#macd) · [布林带](#布林带) · [Supertrend](#supertrend) · [示例策略](#示例策略)
+
+先用指标定位信号，再从策略报告核实模拟成交。[Agent 实验](../agent.md#固定策略和样本)使用单独编写的 EMA 策略，周期与下单数量不同。复现内置示例时以本页的默认值和报告中的实际输入为准。
 
 ## EMA 均线交叉
 

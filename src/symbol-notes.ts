@@ -1,4 +1,4 @@
-import { desktopBridge } from './market-feed';
+import { workbenchHost as desktopBridge } from './workbench-host';
 import { exactSymbol } from './symbols';
 
 export interface SymbolNote {

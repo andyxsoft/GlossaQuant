@@ -12,6 +12,8 @@
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <strong aria-current="page">日本語</strong> · <a href="README.ko.md">한국어</a>
 </p>
 
+[インストール](#ブラウザーで-glossaquant-を起動) · [研究プロジェクト](../docs/projects.md) · [エージェント連携](../docs/agent.md) · [ドキュメント](../docs/README.md)
+
 ## 機能比較
 
 | 用途 | GlossaQuant | TradingView | Backtrader<br><sub>オープンソース</sub> | Freqtrade<br><sub>オープンソース</sub> |
@@ -228,6 +230,14 @@ npm run dev
 - **バーリプレイと模擬注文。** 過去のバーを 1 本ずつ進め、資金・手数料・数量を設定します。成行注文は次のバーの始値で模擬約定します。
 - **スクリーナーとアラート。** Longbridge の銘柄を絞り込んだり、ウォッチリストの Pine 指標出力を走査したりできます。サービスの実行中は保存済みの価格・ウォッチリスト・Pine のアラートが動作します。
 
+## 研究プロジェクト
+
+インストール済みのワークベンチでは、スクリプトの版、価格データのスナップショット、ファクター、ニュースの出典、レポートをプロジェクトごとに管理できます。後から根拠を確認し、中断したタスクを再開できます。
+
+> FOMC 声明の影響を SPY.US の日足で調べてください。同じデータでスーパートレンドの買いと売りを別々に検証し、エントリー制限なし、イベント期間内のみ、期間外のみの結果を比較してください。欠損日と元のレポートへのリンクも示してください。
+
+[プロジェクトの作成と再開](../docs/projects.md)
+
 ## 三つのエンジンでバックテストを照合する
 
 | エンジン | 用途 |
@@ -267,8 +277,7 @@ Skills が研究手順を案内します。エージェントはローカル MCP
 
 | クライアント | 連携方法 |
 | --- | --- |
-| Codex、Qoder | **設定 → Agent 連携**でクライアントを選択します。表示されたコマンドで Skills をインストールし、出力に従ってローカル MCP サーバーを登録します。 |
-| Claude Code | インストール済みのワークベンチをローカル STDIO MCP サーバーとして登録し、リポジトリの Skills を `.claude/skills/` に配置します。 [MCP の設定](https://code.claude.com/docs/en/mcp) · [Skills の設定](https://code.claude.com/docs/en/skills) |
+| Codex、Claude Code、Qoder | **設定 → Agent 連携**でクライアントを選択します。表示されたコマンドで Skills をインストールし、出力に従ってローカル MCP サーバーを登録します。 |
 | DeepSeek Harness | プロジェクトの `skills/` を使い、Harness の MCP クライアントにワークベンチのローカル STDIO コマンドを設定します。 [MCP の設定](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills の設定](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
 
 手動で連携する場合は、**インストール済みのワークベンチの実行ファイル**をコマンドに、`--research-mcp` を第 1 引数に指定します。別のワークスペースを使う場合は `--data-dir` とその絶対パスを追加します。エージェントにチャート操作を許可するには、現在の画面で操作権限を有効にします。モデルの利用料金は、各エージェントの提供元の料金体系に従います。
@@ -278,6 +287,8 @@ Skills が研究手順を案内します。エージェントはローカル MCP
 > Pine で EMA クロス戦略を書いてください。5/13 と 8/21 を別々の下書きに保存し、同じ固定データでバックテストして、収益率、ドローダウン、取引件数、手数料を比較してください。
 
 [ワークベンチ Skill](../skills/quant-workbench/SKILL.md) · [バックテスト Skill](../skills/quant-backtest-run/SKILL.md) · [検証 Skill](../skills/quant-backtest-audit/SKILL.md)
+
+[Pine 作成](../skills/pine-script-authoring/SKILL.md) · [プロジェクト](../skills/quant-project/SKILL.md) · [データ確認](../skills/quant-data/SKILL.md) · [ファクター研究](../skills/quant-factor-research/SKILL.md) · [タスク計画](../skills/quant-research-planning/SKILL.md) · [研究レポート](../skills/quant-research-report/SKILL.md)
 
 ## ローカルワークベンチの構成
 

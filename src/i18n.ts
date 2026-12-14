@@ -1,5 +1,4 @@
 import { workspaceStorage } from './workspace-storage';
-import { Converter } from 'opencc-js/cn2t';
 import { eastAsianMessages } from './locales/east-asian';
 import { englishMessages, englishUiPatterns } from './locales/en';
 import { japaneseChartResearchMessages } from './locales/japanese-chart-research';
@@ -46,6 +45,16 @@ let preference: LocalePreference = 'system';
 let initialized = false;
 let toTraditional: ((source: string) => string) | undefined;
 
+async function loadTraditional() {
+  try {
+    const { Converter } = await import('opencc-js/cn2t');
+    toTraditional ??= Converter({ from: 'cn', to: 'twp' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isLocale(value: string): value is Locale {
   return locales.some((supported) => supported === value);
 }
@@ -80,8 +89,7 @@ function localizedMessage(source: string, language: 'en' | 'ja' | 'ko') {
 function translate(source: string, englishFallback?: string, language = locale) {
   if (language === 'zh-CN' || !/\p{Script=Han}/u.test(source)) return source;
   if (language === 'zh-TW') {
-    toTraditional ??= Converter({ from: 'cn', to: 'twp' });
-    return toTraditional(source).replaceAll('資料接入', '資料來源');
+    return toTraditional?.(source).replaceAll('資料接入', '資料來源') ?? source;
   }
   const content = source.trim();
   const translated = localizedMessage(content, language) ?? englishFallback ?? englishMessages.get(content)
@@ -162,7 +170,7 @@ export function translateChrome(root: ParentNode = document) {
   translateTree(root as Node);
 }
 
-export function initializeLocale() {
+export async function initializeLocale() {
   if (initialized) return;
   initialized = true;
   try {
@@ -170,6 +178,7 @@ export function initializeLocale() {
     if (saved && isLocale(saved)) preference = saved;
   } catch { /* App language can still change for this session. */ }
   locale = preference === 'system' ? systemLocale() : preference;
+  if (locale === 'zh-TW' && !await loadTraditional()) locale = 'zh-CN';
   document.documentElement.lang = locale;
   // The initial HTML is app chrome. Later renders can contain user text and use the narrower allowlist.
   translateTree(document, true);
@@ -194,6 +203,11 @@ export function initializeLocale() {
 function refreshLocale() {
   const next = preference === 'system' ? systemLocale() : preference;
   if (locale === next) return;
+  if (next === 'zh-TW' && !toTraditional) {
+    // Re-read the preference on completion in case another language won.
+    void loadTraditional().then(ready => { if (ready) refreshLocale(); });
+    return;
+  }
   locale = next;
   document.documentElement.lang = locale;
   translateChrome();
@@ -201,7 +215,7 @@ function refreshLocale() {
 }
 
 export function setLocale(next: string) {
-  initializeLocale();
+  void initializeLocale();
   if (next !== 'system' && !isLocale(next)) return;
   preference = next;
   try { workspaceStorage.setItem(storageKey, preference); } catch { /* Current app language remains usable. */ }

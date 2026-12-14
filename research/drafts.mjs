@@ -232,7 +232,7 @@ function insertRevision(db, id, revision, name, source, parameters, execution, c
   ).run(id, revision, name, source, parameters, execution, createdAt, hash);
 }
 
-export function createDraftStore(dataDir) {
+export function createDraftStore(dataDir, publication) {
   if (typeof dataDir !== 'string' || !isAbsolute(dataDir)) {
     throw new DraftError('strategyDraftStorageUnavailable');
   }
@@ -241,8 +241,8 @@ export function createDraftStore(dataDir) {
     const script = checkedSource(source);
     const encoded = encodedParameters(parameters);
     const created = new Date();
-    const id = `draft_${created.getTime()}_${randomUUID()}`;
-    return usingDatabase(dataDir, 'create', notFound, (db) => {
+    const id = publication?.identity('draft').id ?? `draft_${created.getTime()}_${randomUUID()}`;
+    const insert = () => usingDatabase(dataDir, 'create', notFound, (db) => {
       db.prepare(
         `INSERT INTO strategy_draft (draft_id, base_run_id, base_snapshot_id, current_revision)
          VALUES (?, ?, ?, 1)`,
@@ -250,6 +250,7 @@ export function createDraftStore(dataDir) {
       insertRevision(db, id, 1, title, script, encoded, execution ? JSON.stringify(execution) : null, created.toISOString());
       return revisionRecord(selectDraft(db, id));
     });
+    return publication ? publication.insertDraft(id, insert) : insert();
   }
 
   return {

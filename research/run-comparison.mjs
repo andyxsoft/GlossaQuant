@@ -94,6 +94,7 @@ function comparisonScope(baseline, candidate, left, right, hasSample) {
   const blockers = sampleFields
     .filter(field => left[field] !== right[field] || (field === 'data_hash' && left[field] === null))
     .map(field => `${field}_mismatch`);
+  if (baseline.event_input?.event_hash!==candidate.event_input?.event_hash) blockers.push('event_input_mismatch');
   if (!hasSample) blockers.push('sample_unavailable');
   if ((baseline.evaluation || candidate.evaluation) && (left.first_time !== right.first_time || left.last_time !== right.last_time)) {
     blockers.push('scoring_window_mismatch');
@@ -106,6 +107,8 @@ function comparisonScope(baseline, candidate, left, right, hasSample) {
   const primary = executionSettings(baseline);
   const secondary = executionSettings(candidate);
   const changed = [];
+  if(baseline.event_input?.mode!==candidate.event_input?.mode)
+    changed.push({field:'entry_gate',baseline:baseline.event_input?.mode??null,candidate:candidate.event_input?.mode??null});
   const unavailable = [];
   const baseTick = finite(baseline.result?.strategy?.tickSize);
   const nextTick = finite(candidate.result?.strategy?.tickSize);
@@ -335,6 +338,7 @@ export function compareArchivedRuns({ baseline, candidate, baselineSnapshot, can
   const summary = {
     comparable,
     baseline: left,
+    ...((baseline.event_input||candidate.event_input)&&{event_inputs:{baseline:baseline.event_input,candidate:candidate.event_input}}),
     candidate: right,
     scope,
     metrics: comparisonMetrics(baselineStrategy, candidateStrategy, comparable),

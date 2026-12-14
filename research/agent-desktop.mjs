@@ -66,8 +66,8 @@ export async function callDesktop(dataDir, method, args, timeout = 25_000) {
 
 export async function desktopAvailability(dataDir) {
   try {
-    await callDesktop(dataDir, 'ping', {}, 1_500);
-    return { available: true };
+    const ping = await callDesktop(dataDir, 'ping', {}, 1_500);
+    return { available: true, ...(ping?.actions && {actions:ping.actions}) };
   } catch (error) {
     return { available: false, code: error.code, next_action: nextAction };
   }

@@ -3,7 +3,7 @@ import {
   type SeriesDataItemTypeMap, type SeriesType, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import type { ChartTableColumn } from './chart-table-view';
-import { getLocale, onLocaleChange, t, translateLabel } from './i18n';
+import { onLocaleChange, t, translateLabel } from './i18n';
 
 type LegendSeries = ISeriesApi<SeriesType>;
 type LegendData = SeriesDataItemTypeMap[SeriesType];

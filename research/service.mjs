@@ -1,5 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { aggregateMarketPeriod } from '../src/aggregate-market-period.ts';
@@ -7,14 +6,23 @@ import { makeDemo, maxBars } from '../src/data.ts';
 import { isCustomMarketPeriod, marketPeriodLabel, marketPeriods, marketPeriodSeconds, marketPeriodTimeframe,
   normalizeMarketPeriod, sourceMarketPeriod } from '../src/market-periods.ts';
 import { maxScriptSize } from '../src/pine.ts';
-import { pineScriptKind } from '../src/pine-script-kind.ts';
 import { parsePineTradeProperties, readPineTradeProperties } from '../src/pine-trade-properties.ts';
 import { isPythonQuantity, isPythonQuantityType, isPythonRiskValue, pythonRiskKeys } from '../src/python-backtest-execution.ts';
 import { buildBacktestPerformance } from '../src/backtest-performance.ts';
 import { backtestPeriodSizes, buildBacktestPeriods } from '../src/backtest-periods.ts';
+import { fields, page, parseDate, parseId, parseParameters, record, csvDatasetIdPattern, experimentIdPattern,
+  runIdPattern, snapshotIdPattern, verificationIdPattern } from './request-fields.mjs';
+import { scoringStrategy, selectEvaluation, verifyEvaluation } from './evaluation.mjs';
+import { hash, identity, publish, archiveIds, stored, verifyDraftParameters, verifyTradeProperties } from './run-archive.mjs';
+import { createDraftOperations, draftRevision, strategyDraftSource } from './draft-operations.mjs';
+import { createExperimentOperations } from './experiment-operations.mjs';
 import { createDraftStore } from './drafts.mjs';
 import { createCsvDatasetStore } from './csv-dataset-store.mjs';
 import { createExperimentStore } from './experiments.mjs';
+import { createProjectOperations } from './project-operations.mjs';
+import { researchOperations } from './project-research.mjs';
+import { factorOperations } from './factor-operations.mjs';
+import { eventOperations } from './events/service.mjs';
 import { historyIso, isOnlineHistorySource, listOnlineHistory, onlineBatchPattern, readHistoryDatabase, readOnlineHistory } from './history-library.mjs';
 import { marketCoverage } from './market-coverage.mjs';
 import { writeComparisonPage, writeReportPage } from './report-page.mjs';
@@ -33,14 +41,6 @@ const forwardSnapshotPattern = /^[0-9a-f]{32}$/;
 const forwardWarning = '前复权按采集时长桥可用的公司行动重算历史价格。成交价格为复权模拟值，样本可能包含在回测日期之后才发生的公司行动。';
 export const nativePeriods = Object.keys(marketPeriods);
 const symbolPattern = /^\.?[A-Z0-9][A-Z0-9.-]{0,22}\.(US|HK|SH|SZ|SG)$/;
-const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
-const snapshotIdPattern = new RegExp(`^snap_[0-9]{13}_${uuid}$`);
-const csvDatasetIdPattern = /^csv_[0-9a-f]{64}$/;
-const runIdPattern = new RegExp(`^run_[0-9]{13}_${uuid}$`);
-const draftIdPattern = new RegExp(`^draft_[0-9]{13}_${uuid}$`);
-const verificationIdPattern = new RegExp(`^verify_[0-9]{13}_${uuid}$`);
-const experimentIdPattern = new RegExp(`^exp_[0-9]{13}_${uuid}$`);
-const experimentCostFields = ['commission_type', 'commission_value', 'slippage'];
 const candleFields = ['time', 'open', 'high', 'low', 'close', 'volume', 'tradeSession', 'periodEnd'];
 const priceFields = ['open', 'high', 'low', 'close'];
 const marketSessionModes = new Set([undefined, 'intraday', 'all']);
@@ -48,35 +48,10 @@ const candleSessions = new Set([undefined, 'regular', 'pre', 'post', 'overnight'
 const csvTimeBasis = { bar_open: 'csv_bar_open_utc', bar_close: 'csv_bar_close_utc', trading_date: 'csv_trading_date_utc' };
 const csvPriceBasis = new Set(['unadjusted', 'forward', 'backward', 'split_adjusted', 'unknown']);
 
-function record(value) {
-  if (!value || typeof value !== 'object') return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-function fields(value, allowed, name = '参数') {
-  if (!record(value)) throw new Error(`${name}必须是 JSON 对象。`);
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) throw new Error(`${name}包含不支持的字段：${key}。`);
-  }
-  return value;
-}
-
 function parseSymbol(value) {
   const symbol = typeof value === 'string' ? value.trim().toUpperCase() : '';
   if (!symbolPattern.test(symbol)) throw new Error('请提供长桥标的代码，例如 AAPL.US、700.HK 或 .SPX.US。');
   return symbol.replace(/^0+(?=[1-9]\d*\.HK$)/, '');
-}
-
-function parseDate(value, name) {
-  if (value === undefined) return null;
-  const match = typeof value === 'string'
-    && /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|\+00:00))?$/.exec(value);
-  if (match) {
-    const time = Date.parse(value);
-    if (Number.isFinite(time) && new Date(time).toISOString().startsWith(match[1])) return time / 1000;
-  }
-  throw new Error(`${name}须使用 UTC ISO 时间或 YYYY-MM-DD。`);
 }
 
 function parsePeriod(period) {
@@ -113,81 +88,9 @@ function currentPeriod({ interval, pineTimeframe }, symbol) {
   return symbol && pineTimeframe === String(minutes) && custom && isCustomMarketPeriod(custom) ? custom : null;
 }
 
-function parseId(value, pattern, name) {
-  if (typeof value !== 'string' || !pattern.test(value)) throw new Error(`${name}无效。`);
-  return value;
-}
-
-function page(args, defaultLimit) {
-  const { limit = defaultLimit, offset = 0 } = args;
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100
-    || !Number.isSafeInteger(offset) || offset < 0) throw new Error('分页 limit 须为 1–100，offset 须为非负整数。');
-  return { limit, offset };
-}
-
-function parseParameters(value = {}) {
-  if (!record(value) || Object.keys(value).length > 256) throw new Error('Pine 参数须为最多 256 项的 JSON 对象。');
-  const parameters = Object.create(null);
-  for (const [key, item] of Object.entries(value)) {
-    if (!key.trim() || key.length > 128 || ['__proto__', 'constructor', 'prototype'].includes(key)
-      || !(typeof item === 'boolean' || Number.isFinite(item) || (typeof item === 'string' && item.length <= maxScriptSize))) {
-      throw new Error('Pine 参数名或参数值无效。参数值须为有限数字、布尔值或文本。');
-    }
-    parameters[key] = item;
-  }
-  return parameters;
-}
-
-function strategyDraftSource(source) {
-  if (typeof source !== 'string' || source.length > maxScriptSize || source.includes('\0')
-    || !/^\/\/@version\s*=\s*[56][ \t\r]*$/m.test(source.trim()) || pineScriptKind(source) !== 'strategy') {
-    throw new Error('草稿需要带有 //@version=5 或 //@version=6 的 strategy() 源码。');
-  }
-  return source;
-}
-
-function strategyDraftName(name) {
-  if (typeof name !== 'string' || !name.trim() || name.trim().length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
-    throw new Error('草稿名称须为 1–80 个字符。');
-  }
-  return name.trim();
-}
-
-function draftRevision(revision) {
-  if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('草稿修订号须为正整数。');
-  return revision;
-}
-
 function draftOrigin(archive) {
   const { draft_id, draft_revision, base_run_id, execution_override_changes } = archive;
   return draft_id ? { draft_id, draft_revision, base_run_id, ...(execution_override_changes && { execution_override_changes }) } : undefined;
-}
-
-function draftExecution(value = {}) {
-  const { tick_size, trade_properties, evaluation } = fields(value, ['tick_size', 'trade_properties', 'evaluation'], '草稿交易配置');
-  if (tick_size !== undefined && (!Number.isFinite(tick_size) || tick_size <= 0)) throw new Error('模拟最小变动价位须为正数。');
-  const properties = parsePineTradeProperties(trade_properties);
-  const evaluated = evaluation === undefined ? undefined : parseEvaluationRequest(evaluation).requested;
-  if (tick_size === undefined && !properties && !evaluated) return null;
-  return {
-    ...(tick_size === undefined ? {} : { tick_size }),
-    ...(properties && { trade_properties: Object.fromEntries(Object.entries(properties).sort()) }),
-    ...(evaluated && { evaluation: evaluated }),
-  };
-}
-
-function draftExecutionChanges(previous, current) {
-  const before = { tick_size: previous?.tick_size, ...previous?.trade_properties, evaluation: previous?.evaluation };
-  const after = { tick_size: current?.tick_size, ...current?.trade_properties, evaluation: current?.evaluation };
-  const equal = (field) => {
-    if (field !== 'evaluation' || !before.evaluation || !after.evaluation) return before[field] === after[field];
-    return before.evaluation.warmup_bars === after.evaluation.warmup_bars
-      && ['score_from', 'score_to', 'training_from', 'training_to'].every(key =>
-        parseDate(before.evaluation[key], key) === parseDate(after.evaluation[key], key));
-  };
-  const changes = Object.keys({ ...before, ...after }).flatMap((field) => equal(field)
-    ? [] : [{ field, draft_value: before[field] ?? null, run_override: after[field] ?? null }]);
-  return changes.length ? { execution_override_changes: changes } : {};
 }
 
 function checkedCandles(candles, hasVolume, minimum = 2) {
@@ -372,24 +275,6 @@ function describeWarnings(coverage) {
   return warnings;
 }
 
-function hash(text) {
-  return createHash('sha256').update(text).digest('hex');
-}
-
-function verifyDraftParameters(run) {
-  if (run.draft_id && (!record(run.parameters) || hash(JSON.stringify(run.parameters)) !== run.draft_parameters_hash)) {
-    throw new Error('已保存的草稿参数与运行摘要不符。');
-  }
-}
-
-function verifyTradeProperties(run) {
-  if (run.trade_properties === undefined && run.trade_properties_hash === undefined) return;
-  const parsed = parsePineTradeProperties(run.trade_properties);
-  if (!parsed || hash(JSON.stringify(parsed)) !== run.trade_properties_hash) {
-    throw new Error('已保存的交易参数与运行摘要不符。');
-  }
-}
-
 function snapshotHash(metadata, dataset, sourceTimes) {
   const { policy, symbol, period, time_basis } = metadata;
   const content = [policy, symbol, period, time_basis, dataset, sourceTimes];
@@ -397,53 +282,6 @@ function snapshotHash(metadata, dataset, sourceTimes) {
     content.push(metadata.source, metadata.csv_dataset_id, metadata.csv);
   }
   return hash(JSON.stringify(content));
-}
-
-function identity(prefix) {
-  const now = new Date();
-  return { id: `${prefix}_${now.getTime()}_${randomUUID()}`, created_at: now.toISOString() };
-}
-
-async function publish(directory, id, files) {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const staging = await mkdtemp(join(directory, '.pending-'));
-  try {
-    for (const [filename, data] of Object.entries(files)) {
-      await writeFile(join(staging, filename), JSON.stringify(data), { flag: 'wx', mode: 0o600, flush: true });
-    }
-    await rename(staging, join(directory, id));
-  } catch (error) {
-    await rm(staging, { recursive: true, force: true }).catch(() => {});
-    throw error;
-  }
-}
-
-async function archiveIds(directory, pattern) {
-  try {
-    const entries = await readdir(directory, { withFileTypes: true });
-    return entries.filter((entry) => entry.isDirectory() && pattern.test(entry.name))
-      .map((entry) => entry.name).sort().reverse();
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return [];
-  }
-}
-
-async function stored(directory, id, filename, label, { optional = false } = {}) {
-  let text;
-  try {
-    text = await readFile(join(directory, id, filename), 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      if (optional) return null;
-      throw new Error(`找不到${label}。`);
-    }
-    throw new Error(`无法读取${label}。`);
-  }
-  let value;
-  try { value = JSON.parse(text); } catch { /* Report a damaged artifact below. */ }
-  if (!record(value) || value.id !== id) throw new Error(`${label}已损坏，无法读取。`);
-  return value;
 }
 
 function currentDataset(value, allowCsv = false, minimum = 2) {
@@ -572,66 +410,6 @@ function reportStrategy(strategy) {
   };
 }
 
-function parseEvaluationRequest(request) {
-  const { score_from, score_to, training_from, training_to, warmup_bars = 0 } = fields(request,
-    ['score_from', 'score_to', 'training_from', 'training_to', 'warmup_bars'], '研究评价窗口');
-  const scoreFrom = parseDate(score_from, 'score_from');
-  const scoreTo = parseDate(score_to, 'score_to');
-  const trainFrom = parseDate(training_from, 'training_from');
-  const trainTo = parseDate(training_to, 'training_to');
-  if (scoreFrom === null || (scoreTo !== null && scoreTo <= scoreFrom)) throw new Error('计分区间须有有效起点，且起点在终点之前。');
-  if ((trainFrom === null) !== (trainTo === null) || (trainFrom !== null && !(trainFrom < trainTo && trainTo <= scoreFrom))) {
-    throw new Error('训练区间须同时提供起止时间，且整体位于计分区间之前。');
-  }
-  if (!Number.isSafeInteger(warmup_bars) || warmup_bars < 0 || warmup_bars > maxBars) throw new Error('预热根数无效。');
-  const requested = { score_from, ...(score_to !== undefined && { score_to }),
-    ...(training_from !== undefined && { training_from, training_to }), warmup_bars };
-  return { requested, scoreFrom, scoreTo };
-}
-
-function selectEvaluation(dataset, request) {
-  if (request === undefined) return { dataset };
-  const { requested, scoreFrom, scoreTo } = parseEvaluationRequest(request);
-  const { warmup_bars } = requested;
-  const candles = dataset.candles;
-  const from = candles.findIndex(bar => bar.time >= scoreFrom);
-  const end = scoreTo === null ? -1 : candles.findIndex(bar => bar.time >= scoreTo);
-  const to = end === -1 ? candles.length : end;
-  if (from < 0 || to - from < 2) throw new Error('计分区间内至少需要两根冻结 K 线。');
-  if (warmup_bars > from) {
-    throw new Error('预热根数须为非负整数，且冻结快照须包含足够的计分前 K 线。');
-  }
-  const scope = {
-    requested,
-    scoring: { from: candles[from].time, through: candles[to - 1].time, bars: to - from },
-    ...(warmup_bars && { warmup: { from: candles[from - warmup_bars].time, through: candles[from - 1].time, bars: warmup_bars } }),
-  };
-  return { dataset: { ...dataset, candles: candles.slice(from - warmup_bars, to) }, evaluation: scope, warmupBars: warmup_bars };
-}
-
-function scoringStrategy(strategy, evaluation) {
-  if (!evaluation) return strategy;
-  const { from, through, bars } = evaluation.scoring;
-  const equity = strategy.equity.filter(point => point.time >= from && point.time <= through);
-  if (equity.length !== bars || [...strategy.openTrades, ...strategy.closedTrades].some(trade => trade.entryTime < from || trade.entryTime > through)) {
-    throw new Error('引擎输出超出保存的评价区间。');
-  }
-  return { ...strategy, equity, scoringWindow: { from, through } };
-}
-
-function verifyEvaluation(run, dataset = run.dataset) {
-  const { evaluation } = run;
-  const { scoringWindow, equity } = run.result?.strategy ?? {};
-  if (evaluation === undefined && scoringWindow === undefined) return;
-  const expected = selectEvaluation(dataset, evaluation?.requested).evaluation;
-  if (!expected || JSON.stringify(expected) !== JSON.stringify(evaluation)
-    || scoringWindow?.from !== expected.scoring.from || scoringWindow?.through !== expected.scoring.through
-    || !Array.isArray(equity) || equity.length !== expected.scoring.bars
-    || equity[0].time !== scoringWindow.from || equity.at(-1).time !== scoringWindow.through) {
-    throw new Error('回测归档与保存的计分窗口不一致。');
-  }
-}
-
 function performanceSummary(dataset, strategy) {
   const { strategyReturn, benchmarkReturn, excessReturn, maxCloseDrawdown } = buildBacktestPerformance(dataset, strategy);
   const commission = [...strategy.openTrades, ...strategy.closedTrades].reduce((sum, trade) => sum + (trade.commission ?? 0), 0);
@@ -679,7 +457,7 @@ function seriesPage(items, paging) {
   return { ...paging, total: items.length, items: items.slice(offset, offset + limit) };
 }
 
-export function createResearchService({ dataDir, executePine, independent }) {
+export function createResearchService({ dataDir, executePine, independent, publication, actor = 'host' }) {
   if (typeof dataDir !== 'string' || !isAbsolute(dataDir) || typeof executePine !== 'function') {
     throw new TypeError('本机研究服务需要应用数据目录和 Pine 执行器。');
   }
@@ -688,11 +466,18 @@ export function createResearchService({ dataDir, executePine, independent }) {
   const runs = join(research, 'runs');
   const verifications = join(research, 'verifications');
   const csvDatasets = createCsvDatasetStore(dataDir);
-  const drafts = createDraftStore(dataDir);
-  const experiments = createExperimentStore(research);
+  const events = eventOperations(research, actor, loadSnapshot);
+  const drafts = createDraftStore(dataDir, publication);
+  const { methods: draftMethods, getDraft, runExperimentCase } = createDraftOperations({
+    drafts, runs, loadSnapshot, runBacktest,
+  });
+  const experiments = createExperimentOperations({
+    experiments: createExperimentStore(research), runs, getDraft, loadSnapshot, runExperimentCase, events,
+  });
 
+  const experimentMethods = experiments.methods;
   async function freeze(dataset, metadata, from = null, to = null, sourceTimes, market) {
-    const who = identity('snap');
+    const who = publication?.identity('snap') ?? identity('snap');
     const { source } = metadata;
     const coverage = source === 'csv' || dataset.stockData
       ? marketCoverage({ candles: dataset.candles, source, from, to, period: metadata.period, confirmed: true })
@@ -711,7 +496,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
     await publish(snapshots, who.id, {
       'snapshot.json': snapshot,
       'summary.json': snapshotSummary(snapshot),
-    });
+    }, publication);
     return summary;
   }
 
@@ -1005,7 +790,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
 
   async function runBacktest(args, rerunOf, draft, experiment) {
     const { snapshot_id, source, name, tick_size: tickSize, trade_properties, evaluation } = fields(args,
-      ['snapshot_id', 'source', 'parameters', 'name', 'tick_size', 'trade_properties', 'evaluation']);
+      ['snapshot_id', 'source', 'parameters', 'name', 'tick_size', 'trade_properties', 'evaluation', 'event_input']);
     const snapshotId = parseId(snapshot_id, snapshotIdPattern, '行情快照 ID');
     if (typeof source !== 'string' || !source.trim() || source.length > maxScriptSize) {
       throw new Error('请提供符合长度限制的 Pine 策略源码。');
@@ -1023,7 +808,9 @@ export function createResearchService({ dataDir, executePine, independent }) {
       ...dataset,
       candles: dataset.candles.map((bar) => ({ ...bar, volume: dataset.hasVolume ? bar.volume : NaN })),
     };
+    const entryGate=args.event_input===undefined?undefined:events.gate(args.event_input,snapshot,selected);
     const result = await executePine({ dataset: runtimeDataset, source, inputs: parameters, tradeProperties,
+      entryGate,
       tickSize: tickSize ?? snapshot.csv?.tick_size, warmupBars });
     if (!result?.strategy) throw new Error('策略回测需要包含 strategy() 的 Pine 脚本。');
     const accepted = new Set(result.inputs.map(({ id }) => id));
@@ -1033,6 +820,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
     return storeRun({
       snapshot, result, name: name?.trim() ?? 'Pine 策略回测', parameters, runner: engine,
       strategyKind: 'pine', source, rerunOf, draft, tradeProperties, evaluation: selected.evaluation, experiment,
+      eventInput:args.event_input,
     });
   }
 
@@ -1092,11 +880,11 @@ export function createResearchService({ dataDir, executePine, independent }) {
     return snapshot;
   }
 
-  async function storeRun({ snapshot, result, name, parameters, runner, strategyKind, source, rerunOf, draft, tradeProperties, evaluation, experiment }) {
+  async function storeRun({ snapshot, result, name, parameters, runner, strategyKind, source, rerunOf, draft, tradeProperties, evaluation, eventInput, experiment }) {
     const { dataset } = snapshot;
     const strategy = scoringStrategy(result.strategy, evaluation);
-    const { equity, closedTrades, openTrades, riskEvents, warnings: strategyWarnings, ...stats } = strategy;
-    const who = experiment ? { id: experiment.run_id, created_at: new Date().toISOString() } : identity('run');
+    const { equity, closedTrades, openTrades, riskEvents, eventSignals, warnings: strategyWarnings, ...stats } = strategy;
+    const who = experiment ? { id: experiment.run_id, created_at: new Date().toISOString() } : publication?.identity('run') ?? identity('run');
     const summary = {
       ...who,
       run_id: who.id,
@@ -1121,7 +909,9 @@ export function createResearchService({ dataDir, executePine, independent }) {
       closed_trade_count: closedTrades.length,
       open_trade_count: openTrades.length,
       ...(riskEvents?.length ? { risk_event_count: riskEvents.length } : {}),
-      warnings: [...new Set([...snapshot.warnings, ...(strategyWarnings ?? []), ...(result.warnings ?? [])])],
+      ...(eventInput && {event_input:eventInput,event_input_hash:hash(JSON.stringify(eventInput)),
+        event_signal_count:eventSignals.length,filtered_signal_count:eventSignals.filter(s=>!s.allowed).length}),
+      warnings: [...new Set([...snapshot.warnings, ...(eventInput?[`事件窗口开仓 ${eventInput.mode} · ${eventInput.event_snapshot_id} · ${eventInput.event_hash}`]:[]), ...(strategyWarnings ?? []), ...(result.warnings ?? [])])],
       ...(rerunOf ? { rerun_of: rerunOf } : {}),
       ...(experiment && { experiment_id: experiment.experiment_id, experiment_position: experiment.position }),
       ...(draft ? { ...draft, draft_parameters_hash: hash(JSON.stringify(parameters)) } : {}),
@@ -1130,8 +920,15 @@ export function createResearchService({ dataDir, executePine, independent }) {
     await publish(runs, who.id, {
       'summary.json': summary,
       'run.json': { ...summary, dataset, result: { ...result, strategy }, ...(source ? { pine_source: source } : {}) },
-    });
+    }, publication);
     return summary;
+  }
+
+  function checkEventInput(run) {
+    if(run.event_input || run.event_input_hash || run.result?.strategy?.eventSignals) {
+      if(!run.event_input || run.event_input_hash!==hash(JSON.stringify(run.event_input)) || !Array.isArray(run.result?.strategy?.eventSignals))
+        throw Error('事件输入或决策记录不完整。');
+    }
   }
 
   async function rerunBacktest(args) {
@@ -1141,6 +938,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
     const snapshot = await loadSnapshot(parseId(run.snapshot_id, snapshotIdPattern, '行情快照 ID'));
     if (snapshot.data_hash !== run.data_hash) throw new Error('回测记录引用的行情摘要与快照不符。');
     verifyEvaluation(run, snapshot.dataset);
+    checkEventInput(run);
     if (run.strategy_kind === 'python') {
       if (hash(JSON.stringify(run.parameters)) !== run.source_hash) throw new Error('已保存的 Python 模板参数与运行摘要不符。');
       return runPythonBacktest({ snapshot_id: run.snapshot_id, name: run.name, ...run.parameters, evaluation: run.evaluation?.requested }, id);
@@ -1156,193 +954,10 @@ export function createResearchService({ dataDir, executePine, independent }) {
       parameters: run.parameters,
       name: run.name,
       tick_size: run.result.strategy.tickSize,
+      event_input:run.event_input,
       trade_properties: run.trade_properties,
       evaluation: run.evaluation?.requested,
     }, id, draftOrigin(run));
-  }
-
-  async function forkDraft(args) {
-    const { base_run_id, name } = fields(args, ['base_run_id', 'name']);
-    const id = parseId(base_run_id, runIdPattern, '运行 ID');
-    const run = await stored(runs, id, 'run.json', '回测结果');
-    if (run.strategy_kind === 'python' || typeof run.pine_source !== 'string') {
-      throw new Error('请选择已有 Pine 源码的回测作为草稿基线。');
-    }
-    const source = strategyDraftSource(run.pine_source);
-    if (hash(source) !== run.source_hash) throw new Error('已保存的 Pine 源码与运行摘要不符。');
-    verifyDraftParameters(run);
-    verifyTradeProperties(run);
-    const base_snapshot_id = parseId(run.snapshot_id, snapshotIdPattern, '行情快照 ID');
-    const snapshot = await loadSnapshot(base_snapshot_id);
-    if (snapshot.data_hash !== run.data_hash) throw new Error('回测记录引用的行情摘要与快照不符。');
-    verifyEvaluation(run, snapshot.dataset);
-    const title = name === undefined ? `${run.name.trim().replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 76)}（草稿）` : name;
-    return drafts.fork({ base_run_id: id, base_snapshot_id, name: strategyDraftName(title), source,
-      parameters: parseParameters(run.parameters),
-      execution: draftExecution({ tick_size: run.result?.strategy?.tickSize,
-        trade_properties: run.trade_properties, evaluation: run.evaluation?.requested }) });
-  }
-
-  function createDraft(args) {
-    const { name, source, parameters, execution } = fields(args, ['name', 'source', 'parameters', 'execution']);
-    return drafts.create({ name: strategyDraftName(name), source: strategyDraftSource(source),
-      parameters: parseParameters(parameters), execution: draftExecution(execution) });
-  }
-
-  function updateDraft(args) {
-    const { draft_id, expected_revision, name, source, parameters, execution } = fields(args,
-      ['draft_id', 'expected_revision', 'name', 'source', 'parameters', 'execution']);
-    const id = parseId(draft_id, draftIdPattern, '草稿 ID');
-    if (name === undefined && source === undefined && parameters === undefined && execution === undefined) {
-      throw new Error('请提供要修改的草稿内容。');
-    }
-    return drafts.update({ draft_id: id, expected_revision: draftRevision(expected_revision),
-      ...(name === undefined ? {} : { name: strategyDraftName(name) }),
-      ...(source === undefined ? {} : { source: strategyDraftSource(source) }),
-      ...(parameters === undefined ? {} : { parameters: parseParameters(parameters) }),
-      ...(execution === undefined ? {} : { execution: draftExecution(execution) }),
-    });
-  }
-
-  function getDraft(args) {
-    const { draft_id, revision } = fields(args, ['draft_id', 'revision']);
-    return drafts.get({ draft_id: parseId(draft_id, draftIdPattern, '草稿 ID'),
-      ...(revision === undefined ? {} : { revision: draftRevision(revision) }) });
-  }
-
-  function listDrafts(args) {
-    return drafts.list(page(fields(args, ['limit', 'offset']), 20));
-  }
-
-  function listDraftRevisions(args) {
-    const paging = page(fields(args, ['draft_id', 'limit', 'offset']), 20);
-    return drafts.revisions({ draft_id: parseId(args.draft_id, draftIdPattern, '草稿 ID'), ...paging });
-  }
-
-  async function runDraftBacktest(args, workspace = false, experiment) {
-    const { draft_id, revision, snapshot_id, tick_size, parameters, trade_properties, evaluation } = fields(args,
-      ['draft_id', 'revision', 'snapshot_id', 'tick_size', 'evaluation', ...(workspace ? ['parameters', 'trade_properties'] : [])]);
-    const draft = getDraft({ draft_id, revision: draftRevision(revision) });
-    if (hash(draft.source) !== draft.source_hash) throw new Error('草稿源码与保存的指纹不符。');
-    const snapshotId = snapshot_id === undefined ? draft.base_snapshot_id : snapshot_id;
-    if (snapshotId === null) throw new Error('请在回测工作区选择行情样本后运行此草稿。');
-    if (experiment && (experiment.source_hash !== draft.source_hash || experiment.data_hash !== (await loadSnapshot(snapshotId)).data_hash)) {
-      throw new Error('实验固定的源码或行情指纹不匹配。');
-    }
-    const inherited = draftExecution(draft.execution);
-    const overrides = parsePineTradeProperties(trade_properties);
-    const execution = draftExecution({
-      tick_size: tick_size === undefined ? inherited?.tick_size : tick_size ?? undefined,
-      trade_properties: trade_properties === undefined ? inherited?.trade_properties
-        : overrides && { ...inherited?.trade_properties, ...overrides },
-      evaluation: evaluation === undefined ? inherited?.evaluation : evaluation ?? undefined,
-    });
-    return runBacktest({ snapshot_id: snapshotId, name: draft.name, source: draft.source,
-      parameters: parameters === undefined ? draft.parameters : parameters, ...execution,
-    }, undefined, {
-      draft_id: draft.draft_id, draft_revision: draft.revision, base_run_id: draft.base_run_id,
-      ...draftExecutionChanges(inherited, execution),
-    }, experiment);
-  }
-
-  async function createExperiment(args) {
-    const request = fields(args, ['request_id', 'name', 'draft_id', 'revision', 'snapshot_id', 'evaluation',
-      'parameter_sets', 'cost_cases'], '实验计划');
-    const { request_id, evaluation } = request;
-    if (typeof request_id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$/.test(request_id)) {
-      throw new Error('请提供有效的实验请求 ID。');
-    }
-    const name = strategyDraftName(request.name);
-    const draft = getDraft({ draft_id: request.draft_id, revision: draftRevision(request.revision) });
-    const snapshotId = parseId(request.snapshot_id ?? draft.base_snapshot_id, snapshotIdPattern, '行情快照 ID');
-    const snapshot = await loadSnapshot(snapshotId);
-    const { evaluation: scope } = selectEvaluation(snapshot.dataset,
-      evaluation === null ? undefined : evaluation ?? draft.execution?.evaluation);
-
-    function variants(values, group, valueOf) {
-      if (!Array.isArray(values) || values.length < 1 || values.length > 12) throw new Error(`${group}须包含 1–12 项。`);
-      const names = new Set();
-      return values.map(value => {
-        const variant = valueOf(value);
-        const label = strategyDraftName(value.name);
-        if (names.has(label)) throw new Error(`${group}名称须唯一。`);
-        names.add(label);
-        return { name: label, ...variant };
-      });
-    }
-    const parameters = variants(request.parameter_sets, '参数组', value => {
-      const { inputs } = fields(value, ['name', 'inputs'], '参数组');
-      return { inputs: Object.fromEntries(Object.entries(parseParameters(inputs)).sort()) };
-    });
-    const costs = variants(request.cost_cases, '成本场景', value => {
-      const { trade_properties, tick_size } = fields(value, ['name', 'trade_properties', 'tick_size'], '成本场景');
-      const overrides = trade_properties === undefined ? undefined
-        : fields(trade_properties, experimentCostFields, '实验交易成本');
-      return draftExecution({ tick_size, trade_properties: overrides }) ?? {};
-    });
-    if (parameters.length * costs.length > 24) throw new Error('一个实验最多包含 24 个回测组合。');
-    const plan = {
-      name, draft_id: draft.draft_id, revision: draft.revision, draft_name: draft.name, source_hash: draft.source_hash,
-      snapshot_id: snapshot.snapshot_id, data_hash: snapshot.data_hash, symbol: snapshot.symbol, period: snapshot.period,
-      evaluation: scope ?? null, parameters, costs,
-    };
-    if (Buffer.byteLength(JSON.stringify(plan)) > 128_000) throw new Error('实验参数超出大小上限。');
-    const items = parameters.flatMap((parameter, index) => costs.map((cost, costIndex) => ({
-      position: index * costs.length + costIndex + 1, parameter_set: parameter.name, cost_case: cost.name,
-      run_id: identity('run').id,
-    })));
-    return experiments.create(identity('exp'), request_id, plan, items);
-  }
-
-  function experimentId(args, extra = []) {
-    return parseId(fields(args, ['experiment_id', ...extra]).experiment_id, experimentIdPattern, '实验 ID');
-  }
-
-  async function experimentReceipt(plan, item) {
-    const archived = await stored(runs, item.run_id, 'summary.json', '实验回测档案', { optional: true });
-    if (!archived) return null;
-    if (archived.experiment_id !== plan.experiment_id || archived.experiment_position !== item.position
-      || archived.draft_id !== plan.draft_id || archived.draft_revision !== plan.revision
-      || archived.source_hash !== plan.source_hash || archived.snapshot_id !== plan.snapshot_id
-      || archived.data_hash !== plan.data_hash || JSON.stringify(archived.evaluation ?? null) !== JSON.stringify(plan.evaluation)) {
-      throw new Error('已发布的回测档案与实验计划不匹配。');
-    }
-    const { stats } = archived;
-    return { performance: archived.performance, closed_trade_count: archived.closed_trade_count,
-      open_trade_count: archived.open_trade_count, costs: { commission_type: stats.commissionType,
-        commission_value: stats.commissionValue, slippage: stats.slippage, tick_size: stats.tickSize } };
-  }
-
-  async function advanceExperiment(args) {
-    const id = experimentId(args);
-    const claimed = experiments.claim(id);
-    if (!claimed) return experiments.get(id);
-    const { item, plan, lease } = claimed;
-    let result;
-    let failure;
-    try {
-      result = await experimentReceipt(plan, item);
-      if (!result) {
-        const parameter = plan.parameters.find(group => group.name === item.parameter_set);
-        const cost = plan.costs.find(group => group.name === item.cost_case);
-        const draft = getDraft({ draft_id: plan.draft_id, revision: plan.revision });
-        try {
-          await runDraftBacktest({
-            draft_id: plan.draft_id, revision: plan.revision, snapshot_id: plan.snapshot_id,
-            parameters: { ...draft.parameters, ...parameter.inputs }, trade_properties: cost.trade_properties,
-            tick_size: cost.tick_size, evaluation: plan.evaluation?.requested ?? null,
-          }, true, { experiment_id: id, position: item.position, run_id: item.run_id,
-            source_hash: plan.source_hash, data_hash: plan.data_hash });
-        } catch (error) {
-          if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
-        }
-        result = await experimentReceipt(plan, item);
-        if (!result) throw new Error('实验回测尚未归档。');
-      }
-    } catch (error) {
-      failure = error instanceof Error ? error.message.slice(0, 520) : '实验回测失败。';
-    }
-    return experiments.finish(id, item.position, lease, result, failure ?? null);
   }
 
   async function getResearchEngines(args) {
@@ -1368,6 +983,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
       source_hash: run.source_hash, data_hash: run.data_hash,
     };
     const unavailable = (status, reason_code, reason) => ({ ...details, status, reason_code, reason, coverage: [], comparisons: [], notes: [] });
+    if(run.event_input)return unavailable('unsupported','event_gate_unavailable','独立引擎尚未支持事件开仓过滤。');
     if (run.engine !== engine || typeof run.pine_source !== 'string' || !run.result?.strategy) {
       return unavailable('unsupported', 'pine_source_required', '请选择保存了原始策略源码的 PineTS 回测。');
     }
@@ -1529,6 +1145,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
     return {
       run_id, snapshot_id, engine, strategy_kind, source_hash, ...draftOrigin(run),
       pine_source: pine_source ?? null, parameters, pine_inputs: run.result.inputs ?? [],
+      ...(run.event_input&&{event_input:run.event_input,event_signals:run.result.strategy.eventSignals}),
       ...(run.evaluation && { evaluation: run.evaluation }),
       ...(trade_properties && { trade_properties }),
       settings: { initialCapital, currency, defaultQtyType, defaultQtyValue, commissionType, commissionValue,
@@ -1588,6 +1205,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
     const run = await stored(runs, id, 'run.json', '回测结果');
     verifyTradeProperties(run);
     verifyEvaluation(run);
+    checkEventInput(run);
     if (!marketSessionModes.has(run.dataset?.marketTradeSessions)
       || (Array.isArray(run.dataset?.candles) && run.dataset.candles.some((bar) => !candleSessions.has(bar?.tradeSession)))) {
       throw new Error('回测结果包含无效的交易时段。');
@@ -1655,6 +1273,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
     if (run.engine !== engine || run.strategy_kind !== 'pine' || !run.draft_id || !run.result?.strategy) {
       throw new Error('draftObservationRunRequired');
     }
+    if(run.event_input)throw new Error('draftObservationEventGate');
     if (run.result.strategy.tickSize !== undefined) throw new Error('draftObservationSimulatedTick');
     if (run.trade_properties !== undefined) throw new Error('draftObservationTradeOverrides');
     let snapshot;
@@ -1695,6 +1314,7 @@ export function createResearchService({ dataDir, executePine, independent }) {
     const { run_id } = fields(args, ['run_id']);
     const known = {
       draftObservationRunRequired: 'saved_pine_draft_required',
+      draftObservationEventGate:'event_gate_not_supported',
       draftObservationMarketRequired: 'longbridge_sample_required',
       draftObservationSimulatedTick: 'simulation_tick_size',
       draftObservationTradeOverrides: 'trade_settings_overrides',
@@ -1731,6 +1351,8 @@ export function createResearchService({ dataDir, executePine, independent }) {
     if (baseline.data_hash !== baselineSnapshot.data_hash || candidate.data_hash !== candidateSnapshot.data_hash) {
       throw new Error('回测记录引用的行情摘要与快照不符。');
     }
+    checkEventInput(baseline);
+    checkEventInput(candidate);
     verifyEvaluation(baseline, baselineSnapshot.dataset);
     verifyEvaluation(candidate, candidateSnapshot.dataset);
     return compareArchivedRuns({ baseline, candidate, baselineSnapshot, candidateSnapshot, includeSeries });
@@ -1791,6 +1413,19 @@ export function createResearchService({ dataDir, executePine, independent }) {
   }
 
   const methods = {
+    ...events.methods,
+    ...researchOperations({directory:research,actor,experiments,compare:readRunComparison,
+      inspectDraft:({draft_id,revision})=>executePine({source:getDraft({draft_id,revision}).source},'inspect'),
+    }),
+    ...factorOperations({directory:research, actor, loadSnapshot,events}),
+    ...createProjectOperations({directory:research,actor,resolve:target=>{
+      const {kind,id,revision}=target;
+      if(kind==='draft')return getDraft({draft_id:id,revision});
+      if(kind==='snapshot')return getSnapshot({snapshot_id:id});
+      if(kind==='run')return getReport({run_id:id,limit:1});
+      if(kind==='experiment')return experimentMethods.get_experiment({experiment_id:id});
+      throw new Error('未知项目引用。');
+    }}),
     inspect_market_coverage: inspectCoverage,
     inspect_current_coverage: (args) => inspectCoverage(args, true),
     read_cached_research_sample: readCachedResearchSample,
@@ -1808,24 +1443,8 @@ export function createResearchService({ dataDir, executePine, independent }) {
     freeze_csv_dataset: freezeCsvDataset,
     run_backtest: runBacktest,
     rerun_backtest: rerunBacktest,
-    create_draft: createDraft,
-    fork_draft: forkDraft,
-    update_draft: updateDraft,
-    get_draft: getDraft,
-    list_drafts: listDrafts,
-    list_draft_revisions: listDraftRevisions,
-    run_draft_backtest: runDraftBacktest,
-    run_workspace_draft_backtest: (args) => runDraftBacktest(args, true),
-    create_experiment: createExperiment,
-    list_experiments: (args) => experiments.list(page(fields(args, ['limit', 'offset']), 20)),
-    get_experiment: (args) => experiments.get(experimentId(args)),
-    advance_experiment: advanceExperiment,
-    set_experiment_stopped: (args) => {
-      const id = experimentId(args, ['stopped']);
-      if (typeof args.stopped !== 'boolean') throw new Error('stopped 须为布尔值。');
-      return experiments.setStopped(id, args.stopped);
-    },
-    retry_experiment_failures: (args) => experiments.retryFailed(experimentId(args)),
+    ...draftMethods,
+    ...experimentMethods,
     list_runs: listRuns,
     get_report: getReport,
     get_run_inputs: getRunInputs,

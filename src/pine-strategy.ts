@@ -1,6 +1,6 @@
 import type { Context, Indicator, PineTS } from 'pinets';
 import type { Candle } from './data';
-import type { BacktestRiskEvent, ClosedStrategyTrade, StrategyResult, StrategyTrade } from './pine';
+import type { EntryGate, BacktestRiskEvent, ClosedStrategyTrade, StrategyResult, StrategyTrade } from './pine';
 import type { PineTradeProperties } from './pine-trade-properties';
 
 type BrokerState = NonNullable<Context['strategy']>;
@@ -55,7 +55,8 @@ function strategyWarnings(context: Context, state: BrokerState, syntax: string, 
   return [...warnings];
 }
 
-function prepareStrategyOrderGate(script: Indicator, warmupBars: number, halted: () => boolean) {
+function prepareStrategyOrderGate(script: Indicator, warmupBars: number, halted: () => boolean,
+  gate?:EntryGate, signals:NonNullable<StrategyResult['eventSignals']>=[]) {
   const prepared = script.prepare();
   const { fn } = prepared;
   const initialized = new WeakSet<Context>();
@@ -70,7 +71,28 @@ function prepareStrategyOrderGate(script: Indicator, warmupBars: number, halted:
         if (typeof original !== 'function') throw new Error('当前 Pine 引擎无法隔离预热阶段的模拟委托。');
         strategy[name] = (...args: unknown[]) => {
           const opensPosition = name === 'entry' || name === 'order';
-          if (context.idx >= warmupBars && !(opensPosition && halted())) return original.apply(strategy, args);
+          if (context.idx < warmupBars || (opensPosition && halted())) return;
+          if (!gate || !opensPosition) return original.apply(strategy, args);
+          if (name !== 'entry') throw new Error('事件窗口仅支持 strategy.entry 市价开仓。');
+          const state = context.strategy!;
+          const bar = gate.bars[context.idx];
+          if (!bar || bar.inside === null) throw new Error('该收盘缺少有效事件输入。');
+          // Let the broker perform its native sizing and pyramiding checks. A filtered
+          // reversal still closes the existing position at the next regular open.
+          const before = state.pending_orders;
+          const result = original.apply(strategy, args);
+          const order = state.pending_orders.find(o => o.category === 'entry' && !before.includes(o));
+          if (!order) return result;
+          if (order.type !== 'market' || before.some(o => o.category === 'entry') ||
+              signals.at(-1)?.time === bar.time) throw new Error('事件窗口仅支持每根一次市价开仓。');
+          const allowed = gate.mode === 'off' || bar.inside === (gate.mode === 'inside');
+          const exitOnly = !allowed && order.direction * state.position_size < 0;
+          signals.push({time:bar.time,direction:order.direction,inside:bar.inside,allowed,exitOnly});
+          if (!allowed) {
+            state.pending_orders = before;
+            if (exitOnly) strategy.close_all();
+          }
+          return result;
         };
       }
     }
@@ -132,11 +154,12 @@ function createRiskMonitor(settings: PineTradeProperties) {
 }
 
 export async function runStrategy(engine: PineTS, script: Indicator, candles: readonly Candle[], syntax: string,
-  confirmedMarketRequests = false, csvRequiresTick = false, warmupBars = 0, settings: PineTradeProperties = {}) {
+  confirmedMarketRequests = false, csvRequiresTick = false, warmupBars = 0, settings: PineTradeProperties = {}, gate?: EntryGate) {
   const equity: StrategyResult['equity'] = [];
   let context: Context | undefined;
   const risk = createRiskMonitor(settings);
-  if (warmupBars || settings.max_drawdown_pct) prepareStrategyOrderGate(script, warmupBars, risk.halted);
+  const signals:NonNullable<StrategyResult['eventSignals']> = [];
+  if (gate || warmupBars || settings.max_drawdown_pct) prepareStrategyOrderGate(script, warmupBars, risk.halted, gate, signals);
 
   // The paginated PineTS API exposes broker state after each bar, including
   // fills processed after the script. A Pine plot of strategy.equity can miss those fills.
@@ -146,6 +169,9 @@ export async function runStrategy(engine: PineTS, script: Indicator, candles: re
     if (!state) throw new Error('策略没有初始化');
     if (!equity.length) {
       const { config } = state;
+      if (gate && (config.process_orders_on_close || config.calc_on_order_fills || config.calc_on_every_tick)) {
+        throw new Error('事件实验要求收盘判定、下一开盘成交，不支持成交后重算。');
+      }
       if (csvRequiresTick && config.slippage) throw new Error('CSV 回测使用非零滑点时，须明确填写模拟最小变动价位。');
       if (confirmedMarketRequests && (config.calc_on_every_tick || config.calc_on_order_fills)) {
         throw new Error('跨周期策略按 K 线收盘计算，请关闭逐笔计算和成交后重算。');
@@ -171,6 +197,7 @@ export async function runStrategy(engine: PineTS, script: Indicator, candles: re
   const openTrades = state.opentrades.map((trade) => readTrade(trade, candles));
   const netProfit = closedTrades.reduce((sum, trade) => sum + trade.profit, 0);
   const strategy: StrategyResult = {
+    ...(gate && { eventSignals: signals }),
     initialCapital: state.initial_capital,
     finalEquity: state.equity,
     netProfit,
