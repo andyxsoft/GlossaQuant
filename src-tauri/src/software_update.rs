@@ -10,7 +10,7 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const REPOSITORY: &str = "andyxsoft/GlossaQuant";
+const REPOSITORY: &str = "andyxsoft/GlossaQuant-Agent";
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const CHECK_TICK: Duration = Duration::from_secs(60);
 const MAX_ARCHIVE_SIZE: u64 = 200 * 1024 * 1024;

@@ -2,11 +2,11 @@
   <img src="../src-tauri/icons/icon.png" width="80" height="80" alt="GlossaQuant 应用图标">
 </p>
 
-<h1 align="center">GlossaQuant</h1>
+<h1 align="center">GlossaQuant-Agent</h1>
 
-<p align="center"><strong>充分借鉴 TradingView 的个人量化交易工作台</strong></p>
+<p align="center"><strong>面向 AI Agent 的 TradingView 替代方案</strong></p>
 
-<p align="center">在浏览器里完全免费使用，源码可修改，可通过本机 MCP 接入 Codex 等工具。</p>
+<p align="center">通过本机 MCP 接入 Codex，固定行情和参数，复现 Pine 回测、追溯每笔成交，并用独立引擎复验支持的策略。</p>
 
 <p align="center">
   <a href="../README.md">English</a> · <strong aria-current="page">简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
@@ -61,10 +61,12 @@ GlossaQuant 在本机运行服务，通过默认浏览器打开完整工作台�
 
 安装需要联网。macOS 可能提示安装 Apple 命令行工具。Windows 安装 C++ 构建工具或 Windows SDK 时可能需要管理员批准。
 
+> 仓库改名后，如果旧版无法检查更新，请在原安装位置重新执行下方安装命令。应用名仍为 GlossaQuant。
+
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -77,14 +79,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64（PowerShell）**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.ps1').Content))
 ```
 
 ### 默认安装位置

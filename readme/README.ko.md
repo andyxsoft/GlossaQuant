@@ -2,11 +2,11 @@
   <img src="../src-tauri/icons/icon.png" width="80" height="80" alt="GlossaQuant 앱 아이콘">
 </p>
 
-<h1 align="center">GlossaQuant</h1>
+<h1 align="center">GlossaQuant-Agent</h1>
 
-<p align="center"><strong>TradingView에서 영감을 얻은 개인 퀀트 트레이딩 작업대</strong></p>
+<p align="center"><strong>AI 에이전트를 위한 TradingView 대안</strong></p>
 
-<p align="center">브라우저에서 무료로 사용하고 소스를 수정할 수 있으며, 로컬 MCP로 Codex 등과 연결할 수 있습니다.</p>
+<p align="center">로컬 MCP로 Codex를 연결하고 시세와 매개변수를 고정해 Pine 백테스트를 재현하세요. 개별 체결 내역을 추적하고 지원되는 전략은 독립 엔진으로 교차 검증할 수 있습니다.</p>
 
 <p align="center">
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <strong aria-current="page">한국어</strong>
@@ -61,10 +61,12 @@ GlossaQuant는 로컬 서비스를 실행하고 기본 브라우저에서 전체
 
 인터넷 연결이 필요합니다. macOS에서 Apple 명령줄 도구 설치를 요청할 수 있습니다. Windows에서 C++ 빌드 도구나 Windows SDK를 설치하려면 관리자 승인이 필요할 수 있습니다.
 
+> 저장소 이름이 바뀐 후 기존 버전에서 업데이트를 확인할 수 없다면 아래 명령으로 원래 위치에 다시 설치하세요. 앱 이름은 GlossaQuant로 유지됩니다.
+
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -77,14 +79,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64(PowerShell)**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.ps1').Content))
 ```
 
 ### 기본 설치 경로

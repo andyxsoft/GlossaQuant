@@ -2,11 +2,11 @@
   <img src="src-tauri/icons/icon.png" width="80" height="80" alt="GlossaQuant app icon">
 </p>
 
-<h1 align="center">GlossaQuant</h1>
+<h1 align="center">GlossaQuant-Agent</h1>
 
-<p align="center"><strong>A personal quantitative trading workbench inspired by TradingView</strong></p>
+<p align="center"><strong>A TradingView alternative for AI agents</strong></p>
 
-<p align="center">Run it in your browser for free, modify the source, and connect Codex or other agents through local MCP.</p>
+<p align="center">Connect Codex over local MCP to run Pine backtests on frozen market data. Reproduce a run, trace each trade and cross-check supported strategies with a second engine.</p>
 
 <p align="center">
   <strong aria-current="page">English</strong> · <a href="readme/README.zh-CN.md">简体中文</a> · <a href="readme/README.zh-TW.md">繁體中文</a> · <a href="readme/README.ja.md">日本語</a> · <a href="readme/README.ko.md">한국어</a>
@@ -61,10 +61,12 @@ GlossaQuant runs a local service and opens the full workbench in your default br
 
 Installation needs internet access. macOS may prompt you to install Apple Command Line Tools. Windows may prompt for administrator approval when installing Build Tools or the Windows SDK.
 
+> If a previous installation stops checking for updates after the repository rename, rerun the command below using the same installation directory. The app is still called GlossaQuant.
+
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -77,14 +79,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64 (PowerShell)**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.ps1').Content))
 ```
 
 ### Default install locations
