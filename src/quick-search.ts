@@ -8,6 +8,9 @@ export interface QuickSearchCommand {
   keywords?: readonly string[];
   group: string;
   detail?: string;
+  thumbnail?: string;
+  preview?: (activate: () => void) => void;
+  matchesTerms?: (content: string, terms: readonly string[]) => boolean;
   shortcut?: string;
   disabled?: boolean;
   fallback?: boolean;
@@ -91,9 +94,11 @@ function matches(command: QuickSearchCommand, query: string) {
   if (label.startsWith(query)) return 1;
   const aliases = (command.keywords ?? []).map(normalize);
   if (aliases.includes(query)) return 2;
-  if (label.includes(query)) return 3;
   const searchable = [label, ...aliases, normalize(command.group), normalize(command.detail ?? ''), normalize(command.id)];
-  return query.split(' ').every((token) => searchable.some((part) => part.includes(token))) ? 4 : undefined;
+  const terms = query.split(' ');
+  const match = command.matchesTerms ? command.matchesTerms(searchable.join(' '), terms)
+    : terms.every(token => searchable.some(part => part.includes(token)));
+  return match ? (label.includes(query) ? 3 : 4) : undefined;
 }
 
 function groupCommands(source: readonly QuickSearchCommand[], query: string, history: History): CommandGroup[] {
@@ -186,7 +191,10 @@ export function createQuickSearch(options: QuickSearchOptions) {
   keys.append(arrows, choose, enter, confirm);
   const pin = button('button subtle');
   pin.dataset.quickSearchPin = '';
-  footer.append(keys, pin);
+  const preview = button('button subtle quick-search-preview');
+  preview.setAttribute('aria-haspopup', 'dialog');
+  preview.onclick = () => previewCommand(activeId);
+  footer.append(keys, preview, pin);
   dialog.append(header, search, scroll, footer, status);
   document.body.append(dialog);
 
@@ -195,6 +203,7 @@ export function createQuickSearch(options: QuickSearchOptions) {
   let activeId: string | undefined;
   let composing = false;
   let commands = new Map<string, { command: QuickSearchCommand; row: HTMLElement }>();
+  let hoverTimer: number | undefined;
 
   const query = () => input.value.trim().replace(/^[>＞]\s*/, '');
 
@@ -203,6 +212,7 @@ export function createQuickSearch(options: QuickSearchOptions) {
   }
 
   function setActive(id?: string, ensureVisible = false) {
+    window.clearTimeout(hoverTimer);
     const match = id === undefined ? undefined : commands.get(id);
     if (match?.command.disabled) return;
     if (activeId !== undefined) commands.get(activeId)?.row.setAttribute('aria-selected', 'false');
@@ -213,6 +223,7 @@ export function createQuickSearch(options: QuickSearchOptions) {
       if (ensureVisible) match.row.scrollIntoView({ block: 'nearest' });
     } else input.removeAttribute('aria-activedescendant');
     const pinned = Boolean(activeId && history.pinned.includes(activeId));
+    preview.hidden = !match?.command.preview;
     pin.hidden = !match || Boolean(match.command.fallback);
     pin.disabled = !pinned && history.pinned.length >= pinLimit;
     pin.setAttribute('aria-pressed', String(pinned));
@@ -229,6 +240,7 @@ export function createQuickSearch(options: QuickSearchOptions) {
     results.setAttribute('aria-label', label('resultsLabel'));
     choose.textContent = label('choose');
     confirm.textContent = label('confirm');
+    preview.textContent = t('看说明');
     const requested = query();
     const groups = groupCommands(options.commands(requested), requested, history);
     const previous = keepSelection ? activeId : undefined;
@@ -252,8 +264,21 @@ export function createQuickSearch(options: QuickSearchOptions) {
         if (command.disabled) row.setAttribute('aria-disabled', 'true');
         else first ??= command.id;
         const labels = node('span', 'quick-search-command-labels');
+        if (command.thumbnail) {
+          const image = node('img');
+          image.alt = '';
+          image.loading = 'lazy';
+          image.src = command.thumbnail;
+          image.title = command.preview ? t('看说明') : t('模拟行情');
+          image.onerror = () => image.remove();
+          labels.append(image);
+        }
         labels.append(node('strong', '', command.label));
-        if (command.detail) labels.append(node('span', 'quick-search-command-detail', command.detail));
+        if (command.detail) {
+          const detail = node('span', 'quick-search-command-detail', command.detail);
+          if (command.preview) detail.title = t('看说明');
+          labels.append(detail);
+        }
         row.append(labels);
         if (history.pinned.includes(command.id)) {
           const badge = node('span', 'quick-search-pin-indicator', '★');
@@ -330,11 +355,31 @@ export function createQuickSearch(options: QuickSearchOptions) {
   function pointedOption(event: Event) {
     return event.target instanceof Element ? event.target.closest<HTMLElement>('[data-quick-search-command]') : undefined;
   }
-  results.addEventListener('pointermove', (event) => {
-    const id = pointedOption(event)?.dataset.quickSearchCommand;
-    if (id && id !== activeId) setActive(id);
+  // Crossing other results on the way to the footer must not switch the preview.
+  results.addEventListener('pointerover', event => {
+    const row = pointedOption(event);
+    if (event.relatedTarget instanceof Node && row?.contains(event.relatedTarget)) return;
+    window.clearTimeout(hoverTimer);
+    const id = row?.dataset.quickSearchCommand;
+    if (!id || id === activeId || event.pointerType === 'touch') return;
+    if (preview.hidden) setActive(id);
+    else hoverTimer = window.setTimeout(() => setActive(id), 160);
   });
-  results.addEventListener('click', (event) => activate(pointedOption(event)?.dataset.quickSearchCommand));
+  results.addEventListener('pointerleave', () => window.clearTimeout(hoverTimer));
+  function previewCommand(id?: string) {
+    if (!id || composing || !dialog.open) return;
+    const command = commands.get(id)?.command;
+    if (!command?.preview || command.disabled) return;
+    setActive(id);
+    input.focus({ preventScroll: true });
+    command.preview(() => activate(id));
+  }
+  results.addEventListener('click', event => {
+    const id = pointedOption(event)?.dataset.quickSearchCommand;
+    if (id && commands.get(id)?.command.preview && event.target instanceof Element
+      && event.target.matches('img, .quick-search-command-detail')) previewCommand(id);
+    else activate(id);
+  });
   pin.addEventListener('click', () => {
     const command = activeId && commands.get(activeId)?.command;
     if (!command || command.disabled || command.fallback || pin.disabled) return;

@@ -20,7 +20,8 @@ export function quickCommand(
   group: Group,
   labels: Label,
   run: QuickSearchCommand['run'],
-  details?: Pick<QuickSearchCommand, 'detail' | 'shortcut' | 'fallback' | 'disabled'> & { labelValues?: LocaleValues },
+  details?: Pick<QuickSearchCommand, 'detail' | 'thumbnail' | 'preview' | 'matchesTerms' | 'shortcut' | 'fallback' | 'disabled'>
+    & { labelValues?: LocaleValues },
   keywords?: readonly string[],
 ): QuickSearchCommand {
   const { labelValues, ...display } = details ?? {};

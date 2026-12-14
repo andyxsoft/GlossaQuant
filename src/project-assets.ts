@@ -1,6 +1,8 @@
 import { invokeResearch } from './research-client';
 import { createSavedHistoryPicker } from './saved-history-picker';
 import { examples } from './examples';
+import { presetImage, presetLink, presetSummary } from './preset-guide';
+import { t } from './i18n';
 import {
   tag,
   label as L,
@@ -94,16 +96,28 @@ export function assetViews(options: ProjectOptions, navigate: (section: string) 
     ]);
   function newDraft() {
     const templates = examples.filter((e) => e.kind === 'strategy' && !e.sourceUrl);
-    const preset = select([['', L('自定义 Pine', 'Custom Pine')], ...templates.map((t) => [t.id, t.name])]);
+    const preset = select([['', L('自定义 Pine', 'Custom Pine')], ...templates.map((entry) => [entry.id, t(entry.name)])]);
+    const preview = tag('div', 'pr-template-preview');
+    preview.hidden = true;
+    preview.setAttribute('aria-live', 'polite');
     const name = textbox(),
       source = textbox('', true),
       purpose = role();
     source.name = 'source';
     preset.onchange = () => {
-      const t = templates.find((t) => t.id === preset.value);
-      if (t) {
-        name.value = t.name;
-        source.value = t.source;
+      const template = templates.find((entry) => entry.id === preset.value);
+      preview.replaceChildren();
+      preview.hidden = !template;
+      if (template) {
+        name.value = t(template.name);
+        source.value = template.source;
+        const text = tag('div', '', presetSummary(template));
+        const note = tag('small');
+        note.append(tag('span', '', t('模拟行情（1 小时）')));
+        const link = presetLink(template);
+        if (link) note.append(link);
+        text.append(note);
+        preview.append(presetImage(template), text);
       }
     };
     let saved: Draft | undefined;
@@ -113,6 +127,7 @@ export function assetViews(options: ProjectOptions, navigate: (section: string) 
         field('从模板开始', 'Template', preset),
         field('脚本名称', 'Script name', name),
         field('脚本用途', 'Role', purpose),
+        preview,
         field('策略源码', 'Pine strategy', source),
       ],
       L('保存并加入项目', 'Save and add'),

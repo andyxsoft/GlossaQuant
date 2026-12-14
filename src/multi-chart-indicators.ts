@@ -1,6 +1,9 @@
 import { workspaceStorage } from './workspace-storage';
 import { getLocale, onLocaleChange, translateLabel } from './i18n';
 import type { ChartSlot } from './multi-chart-layout';
+import { matchesScriptTerms, presetKeywords, type Preset } from './examples';
+import { presetSummary } from './preset-guide';
+import { previewButton } from './preset-preview';
 
 export interface ChartIndicatorOption {
   id: string;
@@ -8,6 +11,7 @@ export interface ChartIndicatorOption {
   visible: boolean;
   kind?: 'indicator' | 'strategy';
   author?: string;
+  preset?: Preset;
   aliases?: readonly string[];
   favoriteId?: string;
 }
@@ -28,7 +32,8 @@ interface IndicatorChooserOptions {
 const copy = {
   title: ['副图 {slot} 的指标与策略', 'Indicators and strategies for secondary chart {slot}'],
   close: ['关闭', 'Close'],
-  search: ['搜索名称或作者', 'Search by name or author'],
+  search: ['搜名称、用途或作者', 'Name, use or author'],
+  preview: ['点模拟图看说明，勾选添加到图表', 'Preview a sample or check to add'],
   filter: ['脚本筛选', 'Filter scripts'],
   all: ['全部', 'All'],
   favorites: ['收藏', 'Favorites'],
@@ -81,6 +86,7 @@ export function createChartIndicatorChooser(options: IndicatorChooserOptions) {
         <button class="button subtle" type="button" data-filter="favorites"></button>
       </div>
     </div>
+    <p class="script-preview-hint"></p>
     <div class="chart-indicator-options"></div>
     <footer><button class="button subtle" type="button" data-follow></button>
     <button class="button subtle" type="button" data-report hidden></button>
@@ -141,6 +147,7 @@ export function createChartIndicatorChooser(options: IndicatorChooserOptions) {
         row.append(issue);
       }
     }
+    if (item.preset) row.append(previewButton(item.preset, checkbox, 'secondary'));
     return row;
   }
 
@@ -177,6 +184,7 @@ export function createChartIndicatorChooser(options: IndicatorChooserOptions) {
     tradingViewImport.textContent = text('tradingViewImport');
     tradingViewImport.hidden = !options.openTradingViewImport;
     search.placeholder = text('search');
+    dialog.querySelector('.script-preview-hint')!.textContent = text('preview');
     search.setAttribute('aria-label', text('search'));
     filter.hidden = !options.isFavorite;
     filter.setAttribute('aria-label', text('filter'));
@@ -197,8 +205,10 @@ export function createChartIndicatorChooser(options: IndicatorChooserOptions) {
     const duplicates = new Set(available.flatMap(({ id, aliases }) => aliases?.filter((alias) => alias !== id) ?? []));
     const choices = available.filter((item) => {
       if (duplicates.has(item.id) || (favoritesOnly && (!item.favoriteId || !options.isFavorite?.(item.favoriteId)))) return false;
-      const keywords = fold([item.name, item.author, item.id, ...(item.aliases ?? [])].join(' '));
-      return terms.every((term) => keywords.includes(term));
+      if (!terms.length) return true;
+      const guide = item.preset ? [item.preset.name, presetSummary(item.preset), ...presetKeywords(item.id)] : [];
+      const keywords = fold([item.name, item.author, item.id, ...(item.aliases ?? []), ...guide].join(' '));
+      return matchesScriptTerms(keywords, terms);
     });
     const indicators = choices.filter(({ kind }) => kind !== 'strategy');
     const strategies = choices.filter(({ kind }) => kind === 'strategy');

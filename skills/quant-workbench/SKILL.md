@@ -1,6 +1,6 @@
 ---
 name: quant-workbench
-description: 使用同机量化工作台的 quant_workbench MCP。适用于 Codex、Claude Code 或 Qoder 开新窗口、切屏、分图联动、最大化和还原视图、自选分组、选股筛选、提醒、任务续跑、查行情、打开证券、添加指标、编写并注入 Pine、按指定周期做多或做空回测、查看报告和排查接入。
+description: 使用同机量化工作台的 quant_workbench MCP。适用于 Codex、Claude Code、Qoder 或 WorkBuddy 开新窗口、切屏、分图联动、最大化和还原视图、自选分组、选股筛选、提醒、任务续跑、查行情、打开证券、添加指标、编写并注入 Pine、按指定周期做多或做空回测、查看报告和排查接入。
 metadata:
   version: "2026.12.14.3"
 ---

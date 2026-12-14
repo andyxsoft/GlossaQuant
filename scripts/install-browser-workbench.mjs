@@ -79,6 +79,7 @@ async function installProgram() {
       await copyFile(join('docs', name), join(docs, name));
     }
     await cp('docs/indicators', join(docs, 'indicators'), { recursive: true });
+    await cp('readme/indicator-images', join(stage, 'readme', 'indicator-images'), { recursive: true });
     await copyFile('src-tauri/icons/icon.png', join(stage, 'icon.png'));
     await writeFile(join(stage, 'workbench-id'), `${appId}\n`);
     await writeFile(join(stage, 'workbench-version'), `${version}\n`);

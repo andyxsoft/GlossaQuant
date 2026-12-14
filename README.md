@@ -4,33 +4,51 @@
 
 <h1 align="center">GlossaQuant-Agent</h1>
 
-<p align="center"><strong>Test a trading idea in Codex. Inspect every simulated trade in GlossaQuant.</strong></p>
+<p align="center"><strong>Describe a trading idea. Test it locally. Inspect every simulated trade.</strong></p>
 
-<p align="center"><strong>9 Skills</strong> guide Codex through research design, data checks and review. With <strong>96 local MCP tools</strong>, Codex can write Pine strategies, test factors, run batches of backtests and pick up a saved project in a new chat.</p>
+<p align="center">Connect <strong>Codex, Claude Code, Qoder or WorkBuddy</strong> to a local charting and backtesting workbench. Use 9 research Skills and 96 MCP tools to write Pine, compare runs and reopen the evidence.</p>
 
 <p align="center">
   <strong aria-current="page">English</strong> · <a href="readme/README.zh-CN.md">简体中文</a> · <a href="readme/README.zh-TW.md">繁體中文</a> · <a href="readme/README.ja.md">日本語</a> · <a href="readme/README.ko.md">한국어</a>
 </p>
 
-**[Connect Codex](#connect-your-agent)** · [Skills and MCP](#how-codex-uses-skills-and-mcp-together) · [Install](#run-glossaquant-in-your-browser) · [Research projects](docs/projects.md) · [Documentation](docs/README.md)
+**[Connect your agent](#connect-your-agent)** · [Skills and MCP](#how-skills-and-mcp-work-together) · [Install](#run-glossaquant-in-your-browser) · [Research projects](docs/projects.md) · [Documentation](docs/README.md)
 
-## Try this in Codex
+## Try it on a demo chart
+
+Install the workbench, connect your client and choose **Switch demo** on the chart. In **Settings → Agent access**, enable control of this window, then close Settings. Send these messages one at a time.
+
+1. Keep the current symbol and interval. Add Bollinger Bands over the price chart and MACD in its own pane.
+2. Expand MACD so I can inspect the histogram.
+3. Restore the previous layout and keep both indicators.
+
+![Local MCP adds Bollinger Bands and MACD, expands MACD, then restores the chart](readme/images/agent.en.gif)
+
+The recording shows the workbench responding to local MCP calls on simulated prices. The captions name each tool. Trades are simulated.
+
+## Browse before adding
+
+Try **Quick search → BB**. Select a thumbnail to compare the bands, their width and %B. Choose **Add to chart** when ready. You can also run the frontend demo without connecting an agent. **64 indicators · 27 strategies** · [Illustrated catalog in Chinese](docs/indicators/README.zh-CN.md#图文速查表)
+
+![Search for BB, read the Bollinger Bands preview and add it to the chart](readme/images/picker.en.gif)
+
+## Research example · Test a Fed announcement window
 
 > I think stocks move more around Fed rate decisions. Could that help time entries? Test Supertrend on SPY.US daily bars, long only, short only and in both directions. Use the 18-case preset to compare after-fee results against unrestricted entries. Keep the evidence and reports in one project.
 
 There are two questions here. Are price moves larger after FOMC statements? Does filtering entries on those dates improve the strategy after costs?
 
-| What Codex runs locally | What you can inspect in GlossaQuant |
+| What the agent runs locally | What you can inspect in GlossaQuant |
 | --- | --- |
 | **Check the inputs.** Pin the SPY bars and Pine revision. Align statements to trading sessions by publication time. | Price source, original statement links, dates inside and outside the window, and gaps in coverage. |
 | **Test the factor.** Match each event with a control on the same weekday, then test a delayed signal. | Signed returns and absolute moves side by side, sample counts and reasons for exclusions. |
 | **Run 18 backtests.** 3 directions × 3 entry rules (unrestricted, inside the window, outside it) × 2 commission rates (0.1%, 0.2%). | Net returns, maximum drawdown, trade counts and individual fills for each case, including cases with no trades. |
 
-**You can also name a Skill in Codex**
+**Follow up with an audit request**
 
-> `$quant-backtest-audit` For short-only runs with 0.1% commission, compare unrestricted entries with entries inside the event window. Find the first skipped trade, if any. Check the signal and statement times in the saved evidence without rerunning the backtest.
+> For short-only runs with 0.1% commission, compare unrestricted entries with entries inside the event window. Find the first skipped trade, if any. Check the signal and statement times in the saved evidence without rerunning the backtest.
 
-Use continuous US regular-session daily bars and a project with write access. The bundled FOMC calendar supplies publication times. Bring your own price data. The example checks signals at the close and simulates fills at the next open. [Follow the full study](docs/projects.md) · [Connect Codex](#connect-your-agent)
+Use continuous US regular-session daily bars and a project with write access. The bundled FOMC calendar supplies publication times. Bring your own price data. The example checks signals at the close and simulates fills at the next open. [Follow the full study](docs/projects.md) · [Connect your agent](#connect-your-agent)
 
 ## Feature comparison
 
@@ -41,7 +59,7 @@ Use continuous US regular-session daily bars and a project with write access. Th
 | **Backtest & tune** | Freeze bars, compare drafts and resume parameter or cost experiments | Strategy Report and plan-based Deep Backtesting | Event-driven backtests and optimization | Backtests and Hyperopt |
 | **Review & archive** | Equity, drawdown and fills<br>Independent checks and offline HTML | Strategy metrics, trades and exports | Analyzers and custom reports | Saved results and trade exports |
 | **Alerts & trading** | Price, watchlist and Pine alerts<br>Simulated orders in Bar Replay | Alerts, paper trading and broker execution | Broker adapters | Dry runs and live crypto bots |
-| **Agent & API** | Codex, Claude Code and Qoder · 9 Skills and 96 MCP tools for factor studies, batch backtests and trade review | Official MCP with plan limits | Python API | REST API and FreqUI |
+| **Agent & API** | Codex, Claude Code, Qoder and WorkBuddy · 9 Skills and 96 MCP tools for factor studies, batch backtests and trade review | Official MCP with plan limits | Python API | REST API and FreqUI |
 
 <details>
 <summary>Official comparison sources</summary>
@@ -144,7 +162,7 @@ If you already have the source, run the installer for your platform from the rep
 
 </details>
 
-For a first backtest in the installed workbench, select **Simulated prices**, add **EMA crossover backtest** under **Indicators and strategies → Workbench strategy examples**, then choose **Backtest** beside the strategy in **Chart strategies**.
+For a first backtest in the installed workbench, select **Simulated prices**, add **EMA crossover backtest** under **Indicators and strategies → Built-in strategies**, then choose **Backtest** beside the strategy in **Chart strategies**.
 
 ## Run the frontend from source
 
@@ -158,14 +176,14 @@ npm run dev
 ```
 
 1. Open the local address printed in the terminal.
-2. Select **EMA crossover backtest** under **Indicators and strategies → Workbench strategy examples**.
+2. Select **EMA crossover backtest** under **Indicators and strategies → Built-in strategies**.
 3. Click **Backtest** beside the strategy in **Chart strategies** to see equity, drawdown and simulated trades.
 
 Run `npm run build` to create a production build of the frontend.
 
 ## Built-in indicators
 
-Add these from **Indicators and strategies → Workbench indicator examples**. The screenshots use the same simulated price series. [Indicator guide and example strategies](docs/indicators/README.md)
+Add these from **Indicators and strategies → Built-in indicators**. The screenshots use the same simulated price series. [Indicator guide and example strategies](docs/indicators/README.md)
 
 | Indicator | Chart preview | What it shows |
 | --- | --- | --- |
@@ -267,7 +285,7 @@ Use **Price alerts** for threshold conditions on an individual symbol, **Watchli
 
 ## Research projects
 
-Pin multiple script revisions, symbols and data snapshots in one project. In a new Codex chat, use the project and task IDs to recover the original evidence. Try these follow-ups.
+Pin multiple script revisions, symbols and data snapshots in one project. In a new chat, use the project and task IDs to recover the original evidence. Try these follow-ups.
 
 - **Resume a study** Open the FOMC project. List completed and failed cases, then resume only interrupted work. Keep the original reports.
 - **Add a factor** Calculate 20-day momentum on the same snapshot. Compare it with the event window on common dates. Reserve the last year for an out-of-sample test.
@@ -315,12 +333,15 @@ Use MCP to select saved market data from Longbridge, Tencent, Yahoo Finance, or 
 
 | Client | Setup |
 | --- | --- |
-| Codex, Claude Code, Qoder | Choose the client under **Settings → Agent access**. Run the generated command to install the Skills, then register the MCP server using its output. |
+| [Codex](https://developers.openai.com/codex/mcp/) | Choose **Codex** under **Settings → Agent access**. Run the generated command, then the printed `codex mcp add` command. |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | Select **Claude Code** in the same settings. Run the setup command and the printed `claude mcp add` command. |
+| [Qoder](https://docs.qoder.com/cli/mcp-servers) | Select **Qoder** and follow the printed `qoder mcp add` command after setup. The IDE also accepts a local STDIO entry. |
+| [WorkBuddy](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Connector) | Open **Connectors → Custom connector → Add MCP**. Add `quant_workbench` using the [local STDIO example](docs/agent.md#workbuddy). |
 | DeepSeek Harness | Use the project's `skills/` and configure the Harness MCP client with the workbench's local STDIO command. [MCP setup](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills setup](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
 
 For manual MCP setup, use the **installed workbench executable** as the command and `--research-mcp` as its first argument. Add `--data-dir` and the absolute workspace path when using a separate workspace. Chart control requires permission in the current workbench view. Your agent provider may charge for model usage.
 
-**Start with a read-only check in a new Codex chat**
+**Start with a read-only check in a new chat**
 
 > Call `get_workbench_capabilities` on `quant_workbench`. Tell me which workspace and research tools are available, then check existing projects and FOMC coverage. No downloads, writes or backtests yet.
 
@@ -328,11 +349,11 @@ Try asking your agent
 
 > Write a Pine EMA crossover strategy. Save 5/13 and 8/21 as separate drafts, run both on the same frozen data, and compare return, drawdown, trade count, and fees.
 
-### How Codex uses Skills and MCP together
+### How Skills and MCP work together
 
-Describe the goal in your own words. Skills guide the research steps and checks. MCP lets Codex execute them in the workbench. Version 6 of the MCP contract exposes **1 capability query, 66 research tools and 29 workbench tools**. Here are a few combinations.
+Describe the goal in your own words. Skills guide the research steps and checks. MCP lets your agent execute them in the workbench. Version 6 of the MCP contract exposes **1 capability query, 66 research tools and 29 workbench tools**. Here are a few combinations.
 
-| Ask Codex | Skills | Example MCP calls |
+| Ask your agent | Skills | Example MCP calls |
 | --- | --- | --- |
 | Switch the right chart to SPY daily bars. | [Workbench](skills/quant-workbench/SKILL.md) | `get_workbench_views`<br>`set_chart_market` |
 | Scan my watchlist and show the matching symbols. | [Workbench](skills/quant-workbench/SKILL.md) | `start_screener`<br>`get_screener_scan` |

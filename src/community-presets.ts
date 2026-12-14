@@ -64,11 +64,13 @@ const published: readonly Preset[] = [
     sourceUrl: 'https://www.tradingview.com/script/nqQ1DT5a-Squeeze-Momentum-Indicator-LazyBear/', minBars: 39,
   },
   {
-    id: 'donchian-channel-rafaelpiccolo', name: 'Donchian Channel 通道突破', kind: 'strategy', source: donchianChannel, author: 'RafaelPiccolo',
+    id: 'donchian-channel-rafaelpiccolo', aliases: ['唐奇安通道', 'Donchian Channel'],
+    name: 'Donchian Channel 通道突破', kind: 'strategy', source: donchianChannel, author: 'RafaelPiccolo',
     sourceUrl: 'https://www.tradingview.com/script/ZZ0T9Wc7-Donchian-Channel-Strategy/', minBars: 21,
   },
   {
-    id: 'rsi-2-tomazetti', name: 'RSI-2 均值回归', kind: 'strategy', source: rsi2, author: 'Tomazetti',
+    id: 'rsi-2-tomazetti', aliases: ['RSI-2', 'RSI2'],
+    name: 'RSI-2 均值回归', kind: 'strategy', source: rsi2, author: 'Tomazetti',
     sourceUrl: 'https://www.tradingview.com/script/iHSFQFog/', minBars: 200,
   },
 ];

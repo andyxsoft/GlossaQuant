@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "GlossaQuant",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "local.trading.workbench",
   "build": {
     "beforeDevCommand": "npm run research:build && TRADING_DESKTOP_DEV=1 vite --host 127.0.0.1 --port 5174 --strictPort",
@@ -53,7 +53,8 @@
       "../docs/agent.md": "docs/agent.md",
       "../docs/projects.md": "docs/projects.md",
       "../docs/architecture.md": "docs/architecture.md",
-      "../docs/indicators/": "docs/indicators/"
+      "../docs/indicators/": "docs/indicators/",
+      "../readme/indicator-images/": "readme/indicator-images/"
     },
     "icon": ["icons/icon.icns", "icons/icon.png"],
     "macOS": {

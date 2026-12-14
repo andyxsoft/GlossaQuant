@@ -1,3 +1,4 @@
+import { presetKeywords } from './examples';
 import { AgentOperationError, type AgentRequest } from './agent-workspace';
 import { backtestDefaults } from './backtest-defaults';
 import { backtestSampleDates, defaultBacktestSampleRange } from './backtest-sample-range';
@@ -13,21 +14,12 @@ import { listingDirectory, readRecentSymbols, relatedListings, resolveSymbolQuer
 
 type Args<M extends 'prepare_market_sample' | 'resolve_market_symbol'> = Extract<AgentRequest, { method: M }>['args'];
 
-const aliases = new Map<string, string[]>([
-  ['preset:supertrend', ['超级趋势', '超級趨勢']],
-  ['preset:supertrend-strategy', ['超级趋势', '超級趨勢', '超级趋势策略', 'Supertrend', 'Supertrend Backtest']],
-  ['preset:ema-strategy', ['均线交叉', 'EMA 交叉', 'EMA Cross', 'EMA Cross Backtest']],
-  ['preset:sma-validation', ['SMA 交叉', 'SMA Crossover']],
-  ['preset:donchian-channel-rafaelpiccolo', ['唐奇安通道', 'Donchian Channel']],
-  ['preset:rsi-2-tomazetti', ['RSI-2', 'RSI2']],
-]);
-
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 
 export function agentScriptMatch(entry: LibraryEntry, query: string): 'id' | 'exact' | 'partial' | undefined {
   const term = normalize(query);
   if (entry.id === query) return 'id';
-  const names = [entry.name, ...(aliases.get(entry.id) ?? [])].map(normalize);
+  const names = [entry.name, ...presetKeywords(entry.id)].map(normalize);
   if (term && names.includes(term)) return 'exact';
   if ([...names, normalize(entry.id), normalize(entry.author ?? '')].some(field => field.includes(term))) return 'partial';
 }

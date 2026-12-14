@@ -442,7 +442,20 @@ export function createWorkspaceLayout() {
     tabs.backtest.focus();
   });
   close.addEventListener('click', () => open('closed'));
-  indicatorToggle.addEventListener('click', toggleSidebar);
+  indicatorPanel.querySelector('#close-indicator-panel')?.addEventListener('click', () => {
+    toggleSidebar();
+    indicatorToggle.focus();
+  });
+  indicatorToggle.addEventListener('click', () => {
+    if (!compactViewport.matches) return toggleSidebar();
+    // The narrow layout stacks the panel below the chart, often entirely off screen.
+    const search = indicatorPanel.querySelector<HTMLInputElement>('#preset-search')!;
+    const bounds = search.getBoundingClientRect();
+    if (sidebar && bounds.top >= 0 && bounds.bottom <= window.innerHeight) return toggleSidebar();
+    if (!sidebar) toggleSidebar();
+    indicatorPanel.scrollIntoView({ block: 'start' });
+    search.focus({ preventScroll: true });
+  });
   watchlistToggle.addEventListener('click', () => {
     watchlist = !watchlist;
     update();

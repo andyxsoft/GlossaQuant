@@ -24,6 +24,17 @@
   overflow: hidden;
 }
 .workspace-charts:not([data-chart-view='single']) #chart-tools { min-height: 0; }
+/* Wrapped toolbars and a bottom report can otherwise leave no plot to focus. */
+@media (min-width: 1111px) {
+  .chart-card:has(> .workspace-charts[data-chart-view='columns']:not([data-focused-chart])) {
+    --chart-area-floor: min-content;
+    overflow-y: auto;
+  }
+  .workspace-charts[data-chart-view='columns']:not([data-focused-chart]) {
+    grid-template-rows: minmax(min-content, 1fr);
+    --plot-floor: 150px;
+  }
+}
 :is(.workspace-charts[data-chart-view='grid'],
   .workspace:is([data-backtest-placement='left'], [data-backtest-placement='right']) .workspace-charts[data-chart-view='single']) > .chart-body {
   grid-template-columns: minmax(0, 1fr);
@@ -140,6 +151,12 @@
   padding: 10px 13px;
 }
 .chart-indicator-dialog header h2 { margin: 0; font-size: 15px; }
+.chart-indicator-dialog .script-preview-hint { margin: 0 13px 6px; }
+.chart-indicator-dialog .chart-indicator-identity strong { font-size: max(13px, var(--control-font-size)); }
+.chart-indicator-dialog .chart-indicator-search input { min-width: min(100%, 162px); }
+.chart-indicator-dialog footer .button { white-space: normal; }
+.chart-indicator-row .preset-info { margin-inline: 16px 0; margin-bottom: 8px; }
+.chart-indicator-row .preset-info:hover { color: var(--accent); background: var(--control-hover); }
 .chart-indicator-dialog footer { border-top: 1px solid var(--edge); }
 .chart-indicator-search { display: flex; flex: none; flex-wrap: wrap; gap: 6px; padding: 0 13px 9px; }
 .chart-indicator-search input {

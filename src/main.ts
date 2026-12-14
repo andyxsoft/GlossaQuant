@@ -56,7 +56,9 @@ import { createComparison } from './comparison';
 import { createChartComparisonControls } from './comparison-controls';
 import { makeDemo, maxBars, type Candle, type Dataset } from './data';
 import { chartClocks, chartTimeLabel, chartTradingDate, exchangeClock, type ChartTimeAxes } from './exchange-time';
-import { examples, type Preset } from './examples';
+import { examples, matchesScriptTerms, presetKeywords, type Preset } from './examples';
+import { openPresetPreview, presetGroup, previewButton } from './preset-preview';
+import { presetSummary, presetThumbnail } from './preset-guide';
 import { forwardHistoryViewState, loadForwardHistory, type ForwardHistoryWindow } from './forward-history';
 import { createForwardHistoryView } from './forward-history-view';
 import { getLocale, initializeLocale, onLocaleChange, t } from './i18n';
@@ -1631,6 +1633,7 @@ function secondaryScriptOptions(): ChartIndicatorOption[] {
   return [...presetEntries, ...libraryEntries.filter(({ builtin }) => !builtin)].flatMap((entry): ChartIndicatorOption[] => {
     if (!entry.kind || !entry.source.trim()) return [];
     return [{ id: entry.id, name: entry.builtin ? t(entry.name) : entry.name, kind: entry.kind, author: entry.author,
+      preset: entry.builtin ? presets.get(libraryPresetId(entry) ?? '') : undefined,
       aliases: aliases.get(entry.id), favoriteId: entry.id, visible: false }];
   }).concat(standalone);
 }
@@ -2915,7 +2918,8 @@ function addPreset(preset: Preset) {
   item.dataset.scriptMatchId = `preset:${preset.id}`;
   const updateLabel = () => {
     name.textContent = option.text = t(preset.name);
-    item.dataset.search = `${name.textContent} ${preset.name} ${preset.author ?? ''} ${preset.id}`.toLocaleLowerCase();
+    option.title = presetSummary(preset);
+    item.dataset.search = [name.textContent, preset.name, preset.author, preset.id, option.title].join(' ');
   };
   updateLabel();
   onLocaleChange(updateLabel);
@@ -2950,9 +2954,8 @@ function addPreset(preset: Preset) {
     link.title = `${preset.author} · ${preset.license ?? 'MPL 2.0'}`;
     item.append(link);
   }
-  const group = preset.sourceUrl ? preset.kind === 'strategy' ? 'strategy-presets' : 'indicator-presets'
-    : preset.kind === 'strategy' ? 'builtin-strategy-presets' : 'builtin-indicator-presets';
-  find(group).append(item);
+  item.append(previewButton(preset, input));
+  presetGroup(preset).append(item);
 }
 examples.forEach(addPreset);
 
@@ -3431,7 +3434,9 @@ function quickScriptActions(): QuickSearchCommand[] {
       multiChart.revealPrimary();
       void doWork(async () => { await attachPreset(preset, scripts.find((item) => item.presetId === preset.id)); });
       return true;
-    }, { detail: owner, labelValues: { name: t(preset.name) } }, [preset.name, englishName, preset.author ?? '']));
+    }, { detail: `${t('模拟行情')} · ${presetSummary(preset)}`, thumbnail: presetThumbnail(preset),
+      preview: activate => openPresetPreview(preset, activate), matchesTerms: matchesScriptTerms,
+      labelValues: { name: t(preset.name) } }, [preset.name, englishName, preset.author ?? '', ...presetKeywords(`preset:${preset.id}`)]));
   }
   for (const entry of libraryEntries) {
     if (entry.builtin || !entry.source || libraryChartScript(entry)?.visible) continue;

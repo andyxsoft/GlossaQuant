@@ -4,33 +4,51 @@
 
 <h1 align="center">GlossaQuant-Agent</h1>
 
-<p align="center"><strong>在 Codex 里提出交易想法，在 GlossaQuant 里复核每一笔模拟成交</strong></p>
+<p align="center"><strong>在对话里提出交易想法，在本机回测，逐笔核对模拟成交</strong></p>
 
-<p align="center"><strong>9 个 Skill</strong> 指导 Codex 设计实验、检查数据和复核结论。通过 <strong>96 个本机 MCP 工具</strong>，Codex 可以写 Pine 策略、检验因子、批量回测，还能接着上次的项目继续研究。</p>
+<p align="center"><strong>Codex、Claude Code、Qoder、WorkBuddy</strong> 都能通过 MCP 接入 GlossaQuant。用 9 个研究 Skill 和 96 个本机工具编写 Pine 策略、对比回测，再从上次的项目继续研究。</p>
 
 <p align="center">
   <a href="../README.md">English</a> · <strong aria-current="page">简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
 </p>
 
-**[接入 Codex](#接入你的-agent)** · [Skill 与 MCP](#codex-如何配合使用-skill-和-mcp) · [安装](#在浏览器中运行-glossaquant) · [研究项目](../docs/projects.md) · [文档中心](../docs/README.md)
+**[接入你的 Agent](#接入你的-agent)** · [Skill 与 MCP](#skill-与-mcp-如何配合) · [安装](#在浏览器中运行-glossaquant) · [研究项目](../docs/projects.md) · [文档中心](../docs/README.md)
 
-## 把这段话发给 Codex
+## 跟着动图试一次
+
+安装工作台并接入客户端，在图表点 **切换演示**。进入 **设置 → Agent 接入**，允许控制当前窗口，关闭设置。把下面三句话逐条发给 Agent。
+
+1. 保持当前标的和周期，在主图叠加布林带，把 MACD 放进独立窗格。
+2. 放大 MACD，让我看清柱子是怎么变化的。
+3. 还原刚才的布局，两个指标都保留。
+
+![本机 MCP 实际添加布林带与 MACD，放大 MACD 后回到双指标布局](images/agent.zh-CN.gif)
+
+动图录自工作台的模拟行情。顶部字幕标出了每一步实际调用的 MCP 工具。策略只模拟成交。
+
+## 选指标时先看效果
+
+打开 **快捷搜索**，输入 `BB`。想看价格和上下轨的关系，选布林带。只关心带子变宽还是变窄，看 BBW。想知道价格在带内的位置，看 %B。点缩略图读说明，确定后点 **添加到图表**。单独运行前端也能试。 **64 个指标 · 27 个策略** · [按用途看图选指标和策略](../docs/indicators/README.zh-CN.md#图文速查表)
+
+![搜索 BB、查看布林带说明并添加到图表](images/picker.zh-CN.gif)
+
+## 进阶示例 · 美联储议息日会影响策略表现吗
 
 > 我觉得美联储议息时股价波动更大。这个现象能当开仓因子吗？用 SPY.US 日线和超级趋势，按内置的 18 组方案分别测做多、做空和双向。扣掉手续费后，跟不加过滤相比怎么样？请把过程和报告留在同一个项目里。
 
 这个问题可以分两步验证。先看议息声明后价格波动是否更大，再看用它筛选开仓时机能否改善策略表现。
 
-| Codex 在本机执行 | 你在工作台能复查什么 |
+| Agent 在本机执行 | 你在工作台能复查什么 |
 | --- | --- |
 | **核对数据**　固定 SPY 日线和 Pine 脚本版本，按声明发布时间对齐交易日。 | 行情来源、声明原文链接、窗口内外的日期和覆盖缺口。 |
 | **检验因子**　选取星期相同的非事件日作对照，再把信号延后一天测试。 | 分别查看涨跌幅和绝对涨跌幅，核对样本数及跳过原因。 |
 | **跑 18 组对照回测**　3 种方向 × 3 种开仓规则（不限、仅窗口内、仅窗口外）× 2 档手续费（0.1%、0.2%）。 | 每组的净收益、最大回撤、交易次数和逐笔成交。零成交组也保留。 |
 
-**也可以在 Codex 里点名一个 Skill 追问**
+**再追问一次，核对第一笔不同的成交**
 
-> `$quant-backtest-audit` 只看手续费 0.1% 的做空组。对比不限开仓和仅窗口内开仓，找出第一笔被过滤掉的交易。如果有，核对信号时间和声明发布时间。只查原始记录，先别重跑。
+> 只看手续费 0.1% 的做空组。对比不限开仓和仅窗口内开仓，找出第一笔被过滤掉的交易。如果有，核对信号时间和声明发布时间。只查原始记录，先别重跑。
 
-在完整工作台中准备连续的美股常规时段日线，授权写入研究项目。内置 FOMC 日历提供声明发布时间。回测按发布时间模拟，收盘判断信号，下一根开盘模拟成交。 [查看完整研究步骤](../docs/projects.md) · [接入 Codex](#接入你的-agent)
+在完整工作台中准备连续的美股常规时段日线，授权写入研究项目。内置 FOMC 日历提供声明发布时间。回测按发布时间模拟，收盘判断信号，下一根开盘模拟成交。 [查看完整研究步骤](../docs/projects.md) · [接入你的 Agent](#接入你的-agent)
 
 ## 功能对比
 
@@ -41,7 +59,7 @@
 | **回测与调参** | 冻结行情、对照策略草稿、续跑参数与成本实验 | 策略报告、深度回测（按套餐） | 事件驱动回测、调参 | 回测、Hyperopt 调参 |
 | **复核与留档** | 净值、回撤、逐笔成交<br>独立复验、离线 HTML | 绩效、逐笔交易、导出 | 分析器、自定义报告 | 保存结果、导出成交 |
 | **提醒与交易** | 价格、自选及 Pine 提醒<br>K 线回放模拟下单 | 提醒、模拟交易、券商实盘 | 券商适配器 | 模拟运行及实盘机器人 |
-| **Agent 与 API** | Codex、Claude Code、Qoder · 9 个 Skill 和 96 个 MCP 工具，支持因子检验、批量回测与逐笔复核 | 官方 MCP（按套餐） | Python API | REST API、FreqUI |
+| **Agent 与 API** | Codex、Claude Code、Qoder、WorkBuddy · 9 个 Skill 和 96 个 MCP 工具，支持因子检验、批量回测与逐笔复核 | 官方 MCP（按套餐） | Python API | REST API、FreqUI |
 
 <details>
 <summary>对比依据（官方文档）</summary>
@@ -144,7 +162,7 @@ macOS 在 `~/Applications` 为两个应用包创建链接。Ubuntu 默认写入 
 
 </details>
 
-安装后可先选 **模拟行情**，在 **指标与策略 → 工作台策略示例** 添加 **均线交叉回测**，然后在 **图表策略** 点击策略旁的 **回测**。
+安装后可先选 **模拟行情**，在 **指标与策略 → 内置策略** 添加 **均线交叉回测**，然后在 **图表策略** 点击策略旁的 **回测**。
 
 ## 从源码运行前端
 
@@ -158,14 +176,14 @@ npm run dev
 ```
 
 1. 打开终端显示的本机地址。
-2. 在 **指标与策略 → 工作台策略示例** 勾选 **均线交叉回测**。
+2. 在 **指标与策略 → 内置策略** 勾选 **均线交叉回测**。
 3. 在 **图表策略** 点击策略旁的 **回测**，查看净值、回撤和模拟成交。
 
 运行 `npm run build` 生成前端产物。
 
 ## 内置指标
 
-在 **指标与策略 → 工作台指标示例** 中添加下列指标。截图使用同一份模拟行情。 [指标与示例策略手册](../docs/indicators/README.zh-CN.md)
+在 **指标与策略 → 内置指标** 中添加下列指标。截图使用同一份模拟行情。 [指标与示例策略手册](../docs/indicators/README.zh-CN.md)
 
 | 指标 | 图表截图 | 看什么 |
 | --- | --- | --- |
@@ -271,7 +289,7 @@ npm run dev
 
 ## 研究项目
 
-同一个项目可以固定多份脚本修订、多个标的和行情快照。换一个 Codex 会话，仍可按项目和任务 ID 找回当时的证据。
+同一个项目可以固定多份脚本修订、多个标的和行情快照。换一个会话，仍可按项目和任务 ID 找回当时的证据。
 
 - **继续上次的实验**　打开议息项目，列出已完成和失败的组合。只继续中断的任务，保留原报告。
 - **再加一个因子**　在同一份快照上算 20 日动量，选两个因子都有数据的日期，与议息窗口因子比较。把最后一年留作样本外检验。
@@ -315,16 +333,19 @@ npm run dev
 
 ## 接入你的 Agent
 
-Codex 可以按来源选择本机已保存的长桥、腾讯、Yahoo Finance 或导入的 CSV 行情，冻结或复用快照，检查 Pine 参数，运行成本或参数不同的候选方案，并读取原始输入、成交和净值。关闭工作台界面后仍可使用研究工具。 [接入步骤、场景示例与 MCP 参数参考](../skills/quant-workbench/references/mcp.md)
+Agent 可以按来源选择本机已保存的长桥、腾讯、Yahoo Finance 或导入的 CSV 行情，冻结或复用快照，检查 Pine 参数，运行成本或参数不同的候选方案，并读取原始输入、成交和净值。关闭工作台界面后仍可使用研究工具。 [接入步骤、场景示例与 MCP 参数参考](../skills/quant-workbench/references/mcp.md)
 
 | 客户端 | 接入方式 |
 | --- | --- |
-| Codex、Claude Code、Qoder | 在 **设置 → Agent 接入** 选择客户端。执行生成的命令安装 Skills，再按输出注册 MCP 服务。 |
+| [Codex](https://developers.openai.com/codex/mcp/) | 在 **设置 → Agent 接入** 选择 **Codex**。运行生成的安装命令，再执行输出中的 `codex mcp add` 命令。 |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | 同一位置选择 **Claude Code**，运行安装命令，再执行输出中的 `claude mcp add` 命令。 |
+| [Qoder](https://docs.qoder.com/cli/mcp-servers) | 选择 **Qoder**，安装后执行输出中的 `qoder mcp add` 命令。使用 IDE 时也可在 MCP 设置中手动配置 STDIO。 |
+| [WorkBuddy](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Connector) | 进入 **连接器 → 自定义连接器 → 添加 MCP**，按 [本地配置示例](../docs/agent.md#workbuddy) 添加 `quant_workbench`。 |
 | DeepSeek Harness | 使用项目的 `skills/`，在 Harness 的 MCP 客户端里配置工作台的本机 STDIO 命令。 [MCP 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md) · [Skills 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/skill/skill-filesystem/README.md) |
 
 手动接入时，将命令设为**已安装的工作台程序**，首个参数设为 `--research-mcp`。独立工作区可追加 `--data-dir` 和工作区绝对路径。需要让 Agent 操作图表时，在当前界面开启控制许可。Agent 的模型使用费由各自服务商决定。
 
-**在新的 Codex 会话里先试一次只读检查**
+**在新会话里先试一次只读检查**
 
 > 使用 `quant_workbench` 调用 `get_workbench_capabilities`。告诉我连到了哪个工作区、能用哪些研究工具，再查一下已有项目和 FOMC 数据覆盖。先别下载数据、写入或回测。
 
@@ -332,9 +353,9 @@ Codex 可以按来源选择本机已保存的长桥、腾讯、Yahoo Finance 或
 
 > 写一个 Pine EMA 双均线交叉策略，把 5/13 和 8/21 存为两份草稿，用同一份冻结行情分别回测，再比较收益、回撤、成交笔数和费用。
 
-### Codex 如何配合使用 Skill 和 MCP
+### Skill 与 MCP 如何配合
 
-你只需说研究目标。Skill 告诉 Codex 怎样拆解任务和检查结果，Codex 通过 MCP 调用本机工作台执行这些步骤。MCP 接口第 6 版提供 **1 个能力查询、66 个研究工具和 29 个工作台工具**。下表列出常用组合。
+你只需说研究目标。Skill 告诉 Agent 怎样拆解任务和检查结果，Agent 通过 MCP 调用本机工作台执行这些步骤。MCP 接口第 6 版提供 **1 个能力查询、66 个研究工具和 29 个工作台工具**。下表列出常用组合。
 
 | 你可以直接说 | 用到的 Skill | MCP 调用示例 |
 | --- | --- | --- |

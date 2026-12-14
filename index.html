@@ -140,6 +140,7 @@
             <div class="script-sidebar-actions">
               <button id="import-tradingview-script" class="button" type="button" aria-haspopup="dialog">添加 TradingView 链接</button>
             </div>
+            <button id="close-indicator-panel" class="button subtle" type="button" aria-label="关闭" title="关闭">×</button>
           </div>
           <label class="sr-only" for="preset-search">搜索脚本库</label>
           <div class="script-search">
@@ -163,23 +164,23 @@
                 <ul id="indicators" class="indicators"></ul>
                 <p class="script-empty">图表上还没有指标。</p>
               </details>
+              <details id="builtin-indicator-section" class="script-disclosure" data-script-group="catalog">
+                <summary>内置指标</summary>
+                <div id="builtin-indicator-presets" class="preset-categories"></div>
+              </details>
+              <details id="preset-indicator-section" class="script-disclosure" data-script-group="catalog">
+                <summary>TradingView 指标</summary>
+                <div id="indicator-presets" class="preset-grid"></div>
+              </details>
               <details id="favorite-indicator-section" class="script-disclosure" data-script-group="catalog" data-script-open-with-items>
                 <summary>收藏的指标</summary>
                 <ul id="favorite-indicators" class="indicators script-library-list"></ul>
                 <p class="script-empty">点击指标旁的星标添加收藏。</p>
               </details>
               <details id="library-indicator-section" class="script-disclosure" data-script-group="catalog" data-script-open-with-items>
-                <summary>指标库</summary>
+                <summary>我的指标</summary>
                 <ul id="library-indicators" class="indicators script-library-list"></ul>
                 <p class="script-empty">库中还没有指标。</p>
-              </details>
-              <details id="preset-indicator-section" class="script-disclosure" data-script-group="catalog">
-                <summary>TradingView 指标</summary>
-                <div id="indicator-presets" class="preset-grid"></div>
-              </details>
-              <details id="builtin-indicator-section" class="script-disclosure" data-script-group="catalog">
-                <summary>工作台指标示例</summary>
-                <div id="builtin-indicator-presets" class="preset-grid"></div>
               </details>
             </div>
           </details>
@@ -192,23 +193,23 @@
                 <ul id="strategies" class="indicators"></ul>
                 <p class="script-empty">图表上还没有策略。</p>
               </details>
+              <details id="builtin-strategy-section" class="script-disclosure script-strategies" data-script-group="catalog">
+                <summary>内置策略</summary>
+                <div id="builtin-strategy-presets" class="preset-categories"></div>
+              </details>
+              <details id="preset-strategy-section" class="script-disclosure script-strategies" data-script-group="catalog">
+                <summary>TradingView 策略</summary>
+                <div id="strategy-presets" class="preset-grid"></div>
+              </details>
               <details id="favorite-strategy-section" class="script-disclosure script-strategies" data-script-group="catalog" data-script-open-with-items>
                 <summary>收藏的策略</summary>
                 <ul id="favorite-strategies" class="indicators script-library-list"></ul>
                 <p class="script-empty">点击策略旁的星标添加收藏。</p>
               </details>
               <details id="library-strategy-section" class="script-disclosure script-strategies" data-script-group="catalog" data-script-open-with-items>
-                <summary>策略库</summary>
+                <summary>我的策略</summary>
                 <ul id="library-strategies" class="indicators script-library-list"></ul>
                 <p class="script-empty">库中还没有策略。</p>
-              </details>
-              <details id="preset-strategy-section" class="script-disclosure script-strategies" data-script-group="catalog">
-                <summary>TradingView 策略</summary>
-                <div id="strategy-presets" class="preset-grid"></div>
-              </details>
-              <details id="builtin-strategy-section" class="script-disclosure script-strategies" data-script-group="catalog">
-                <summary>工作台策略示例</summary>
-                <div id="builtin-strategy-presets" class="preset-grid"></div>
               </details>
             </div>
           </details>

@@ -1,8 +1,12 @@
-# Codex、Claude Code 与量化工作台 MCP 使用手册
+# GlossaQuant MCP 使用手册
 
 [安装与更新](#安装与更新) · [任务示例](#任务示例) · [工具与参数](#工具与参数) · [故障排查](#故障排查)
 
 ## 安装与更新
+
+**WorkBuddy** 使用[自定义连接器](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Connector)。在连接器中添加名为 `quant_workbench` 的本地 STDIO 服务。`command` 填工作台安装命令中 `--agent-setup` 前的程序绝对路径，`args` 填 `["--research-mcp"]`，如有 `--data-dir` 与路径也须按顺序保留。保存后从第 3 步核对连接。工作台文档目录的 `agent.md` 有完整 JSON 示例。
+
+**Codex、Claude Code 和 Qoder**
 
 1. 在同一台电脑安装量化工作台，并进入 **设置 → Agent 接入**。选择客户端，将生成的 Skill 安装命令复制到终端。Windows 使用 PowerShell。Codex 首次安装会把九个 Skill 放到 `~/.agents/skills/`。Claude Code 使用 `~/.claude/skills/`，Qoder 使用 `~/.qoder/skills/`。输出会列出安装、已是当前版本或冲突的文件。
 2. 按输出执行 MCP 注册命令。已有同名连接时，用 `codex mcp get quant_workbench` 或 `claude mcp get quant_workbench` 查看其命令与参数。App 更新且路径未变时可沿用连接。路径变更时，在 Codex 的 MCP 设置中更新该条连接，或移除旧注册后执行新命令。项目内开发会话也可使用项目配置所指向的构建产物。
@@ -237,7 +241,7 @@ plot(slow, "Slow")
 
 | 表现 | 恢复方式 |
 | --- | --- |
-| Codex 里没有工具或 Skill | 在新会话检查注册与安装打印的路径。已连接而工具表中缺少本手册的入口时，核对工作台版本和当前连接引用的可执行程序。 |
+| 客户端里没有工具或 Skill | 在新会话检查注册与安装打印的路径。已连接而工具表中缺少本手册的入口时，核对工作台版本和当前连接引用的可执行程序。 |
 | 真实行情列表为空或覆盖不足 | 核对 MCP 与工作台是否用同一数据目录，检查来源、口径和过滤条件。在工作台保存行情后重新查询。合成链路只在用户接受时使用。 |
 | `desktop_unavailable`、`workspace_locked`、`workspace_busy` | 在当前视图开启控制并关闭设置，再回到工作图。确认目标图槽、联动和当前研究状态。无界面研究继续可用。 |
 | 桌面调用超时、返回未持久化或工作区不符 | 先读工作图区或按 ID 查档案确认结果，再决定是否重试。冻结、创建草稿和运行会新增档案，重复提交前可查最新列表。 |

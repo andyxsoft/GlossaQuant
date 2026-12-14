@@ -8,13 +8,18 @@ interface PresetLegend {
 }
 
 const presetLegends: Readonly<Record<string, PresetLegend>> = {
+  ...Object.fromEntries(examples.flatMap(({ id, description }) => description ? [[id, { description }]] : [])),
   'example-0': { description: '比较两条指数移动均线，标出快线穿越慢线的位置。' },
   'example-1': {
     description: '衡量近期上涨与下跌的相对幅度，30 和 70 是常用参考。',
     plots: { '30': '下方参考线', '70': '上方参考线' },
   },
   macd: { description: '用快慢均线的差衡量动量，柱体显示 MACD 与信号线的差。' },
-  bollinger: { description: '中轨是移动均线，上下轨按价格的标准差展开。' },
+  bollinger: { description: '黄线是 20 根收盘均线，紫色上下轨各相距两个标准差。接近上轨表示价格处在近期高位，强趋势中可能多次触轨。' },
+  'chandelier-exit-everget': { description: '以 22 根内的极值为起点，用 ATR 留出波动空间。价格穿过止损线时切换方向。' },
+  'squeeze-momentum-lazybear': { description: '比较布林带与肯特纳通道的宽度和位置。零轴标记表示挤压状态，柱体表示动量。' },
+  'donchian-channel-rafaelpiccolo': { description: '上轨取 20 根内最高价，下轨取最低价。默认用上下轨触发多空订单，也可选择中轨。' },
+  'rsi-2-tomazetti': { description: '默认在 200 根均线上方等待短期 RSI 及其均值进入低位，收盘重回 5 根均线上方时退出。' },
   supertrend: { description: '以 ATR 衡量价格波动，追踪趋势并标出方向切换。' },
   'ema-strategy': { description: '按快慢 EMA 的交叉生成回测的开仓与平仓信号。' },
   'sma-validation': { description: '用快慢 SMA 生成固定股数策略的入场和平仓信号。' },

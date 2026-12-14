@@ -1,3 +1,4 @@
+import { examples, matchesScriptTerms, presetKeywords } from './examples';
 import { workspaceStorage } from './workspace-storage';
 import { onLocaleChange, t } from './i18n';
 import { parseTradingViewScriptUrl, pineScriptKind } from './script-import';
@@ -209,13 +210,42 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
     scopeBar.append(label);
   }
   search.parentElement!.before(scopeBar);
+  const categories = document.createElement('div');
+  categories.className = 'script-categories';
+  categories.dataset.i18nIgnore = '';
+  const categoriesByKind = (kind: ScriptKind) => new Set(examples.flatMap(p =>
+    p.kind === kind && p.category ? [p.category] : []));
+  const indicatorCategories = categoriesByKind('indicator');
+  const strategyCategories = categoriesByKind('strategy');
+  const filters = [...new Set([...indicatorCategories, ...strategyCategories])].map(category => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.onclick = () => {
+      search.value = search.value === t(category) ? '' : t(category);
+      filter();
+      panel.scrollTop = 0;
+    };
+    categories.append(button);
+    return { category, button };
+  });
+  search.parentElement!.after(categories);
+  const previewHint = document.createElement('p');
+  previewHint.className = 'script-preview-hint';
+  previewHint.dataset.i18nIgnore = '';
+  categories.after(previewHint);
   const searchLabel = panel.querySelector<HTMLLabelElement>('[for="preset-search"]');
 
   function localize() {
     legend.textContent = t('按脚本类型筛选');
-    for (const [type, { text }] of scopeControls) text.textContent = t(scopes[type]);
+    for (const [type, { text }] of scopeControls) {
+      const count = examples.filter(p => type === 'all' || p.kind === type).length;
+      text.textContent = type === 'all' ? t(scopes[type]) : `${t(scopes[type])} ${count}`;
+      if (type !== 'all') text.title = t('随附预设 {count} 项', { count });
+    }
+    for (const { category, button } of filters) button.textContent = t(category);
     if (searchLabel) searchLabel.textContent = t('搜索指标与策略');
-    search.placeholder = t(openPublication ? '搜索名称、作者或粘贴链接' : '搜索脚本名称或作者');
+    search.placeholder = t(openPublication ? '搜名称、用途、作者或粘贴链接' : '搜名称、用途或作者');
+    previewHint.textContent = t('点模拟图看说明，勾选添加到图表');
     clear.setAttribute('aria-label', t('清除脚本搜索'));
     searchAll.textContent = t('搜索全部脚本');
     pasteLink.textContent = t('导入此链接');
@@ -232,7 +262,11 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
   function navigateScope(type: ScriptScope) {
     if (scope !== type) setScope(type);
     const branch = groups.find(({ kind, group }) => kind === type && group.dataset.scriptGroup === 'type');
-    if (branch && !branch.group.hidden) openBranch(branch.group);
+    if (branch && !branch.group.hidden) {
+      openBranch(branch.group);
+      const builtin = branch.group.querySelector<HTMLDetailsElement>('#builtin-' + type + '-section');
+      if (!search.value && builtin) openBranch(builtin);
+    }
     panel.scrollTop = 0;
   }
 
@@ -309,8 +343,13 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
     const query = link ? '' : normalized(search.value);
     const terms = query ? query.split(/\s+/g) : [];
     const signature = `${scope}:${query}`;
+    panel.toggleAttribute('data-filtered', Boolean(query));
     scopeControls.get(scope)!.input.checked = true;
     clear.hidden = !search.value;
+    for (const { category, button } of filters) {
+      button.hidden = scope === 'strategy' ? !strategyCategories.has(category) : !indicatorCategories.has(category);
+      button.setAttribute('aria-pressed', String(query === normalized(t(category))));
+    }
     if (query && !openBeforeSearch) {
       openBeforeSearch = new Set();
       for (const { group } of groups) {
@@ -329,9 +368,10 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
         const name = item.querySelector<HTMLElement>('.indicator-name')!;
         if (name.textContent !== builtinName) name.textContent = builtinName;
       }
-      const content = terms.length ? normalized(`${item.dataset.search ?? ''} ${builtinName ?? ''}`) : '';
+      const keywords = terms.length ? presetKeywords(item.dataset.scriptMatchId ?? '') : [];
+      const content = terms.length ? normalized([item.dataset.search, builtinName, ...keywords, ...keywords.map(k => t(k))].join(' ')) : '';
       const inScope = !kind || allows(kind);
-      const matchesQuery = terms.every((term) => content.includes(term));
+      const matchesQuery = matchesScriptTerms(content, terms);
       item.hidden = !inScope || !matchesQuery;
       if (item.dataset.libraryEntry) drawAttachment(item, item.dataset.libraryEntry);
       if (item.dataset.libraryEntry === revealedId && !item.parentElement?.id.startsWith('favorite-')) item.dataset.libraryRevealed = '';
@@ -362,6 +402,7 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
     }
 
     if (!query) openBeforeSearch = undefined;
+    if (signature !== previousSearch) panel.scrollTop = 0;
     previousSearch = signature;
     empty.hidden = !query || matches;
     searchAll.hidden = empty.hidden || outsideScope.size === 0;

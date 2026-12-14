@@ -1,6 +1,6 @@
 {
   "name": "local-indicator-workbench",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "version:check": "node scripts/workbench-version.mjs check",
     "version:set": "node scripts/workbench-version.mjs set",
     "preview": "vite preview --host 127.0.0.1 --port 5173 --strictPort",
+    "presets:test": "node --test scripts/test-technical-presets.mjs",
     "architecture:test": "tsc -p tsconfig.research.json && node scripts/test-architecture.mjs",
     "research:build": "node scripts/prepare-research-node.mjs && node scripts/build-research.mjs",
     "workbench:install": "node scripts/install-browser-workbench.mjs",

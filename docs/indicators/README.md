@@ -2,11 +2,17 @@
 
 [Documentation](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-In **Indicators and strategies**, open **Workbench indicator examples** to add an indicator or **Workbench strategy examples** to run a backtest. Periods count bars at the chart or backtest interval. The indicator list and the strategy editor show the Pine v6 scripts used by the workbench.
+In **Indicators and strategies**, open **Built-in indicators** to add an indicator or **Built-in strategies** to run a backtest. Periods count bars at the chart or backtest interval. The indicator list and the strategy editor show the Pine v6 scripts used by the workbench.
 
 [EMA crossovers](#ema-crossovers) · [RSI](#rsi) · [MACD](#macd) · [Bollinger Bands](#bollinger-bands) · [Supertrend](#supertrend) · [Example strategies](#example-strategies)
 
 Use the indicators to locate signals, then check simulated fills in a strategy report. The [agent tutorial](../agent.md#固定策略和样本) uses a separate EMA script with different periods and order sizing.
+
+## Patterns and trend signals
+
+Search by name or use, such as **drawdown** or **volume**. Select the thumbnail or reading tip to see a larger sample chart and available TradingView references. Esc returns to the same search. Check the name in the sidebar to add it. In Quick search, choose **Preview** to read first. Clicking the add command or pressing Enter in the search field adds the selected script immediately. See the [illustrated catalog in Chinese](README.zh-CN.md#图文速查表).
+
+Search for **Engulfing** to compare the two candle patterns with the reversal strategy. Only engulfing drives orders. A bullish pattern reads 1 at the close and the earliest default fill is the next open. Williams fractals wait for two closed bars on the right. The full Ichimoku cloud needs 78 bars and the historical volatility percentile needs 140.
 
 ## EMA crossovers
 

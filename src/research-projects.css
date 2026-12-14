@@ -122,6 +122,21 @@
 .pr-form :is(h3, strong, small, label:has(textarea)) {
   grid-column: 1/-1;
 }
+.pr-template-preview:not([hidden]) {
+  container-type: inline-size;
+  display: flex;
+  grid-column: 1/-1;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pr-template-preview img { width: min(100%, 200px); height: auto; border-radius: 6px; }
+.pr-template-preview div { flex: 1 1 180px; }
+.pr-template-preview small { display: flex; column-gap: 12px; flex-wrap: wrap; color: var(--muted); margin-block-start: 5px; }
+.pr-template-preview a { color: var(--accent); text-underline-offset: 3px; }
+@container (max-width: 395px) {
+  .pr-template-preview img { width: 100%; }
+}
 .pr-dialog .pr-status {
   padding: 7px 14px;
   border-top: 1px solid var(--edge);

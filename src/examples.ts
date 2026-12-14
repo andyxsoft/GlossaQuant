@@ -1,3 +1,4 @@
+import { technicalIndicators, technicalStrategies } from './technical-presets';
 import { communityPresets } from './community-presets';
 
 export interface Preset {
@@ -11,6 +12,9 @@ export interface Preset {
   minBars?: number;
   license?: string;
   hint?: string;
+  category?: string;
+  aliases?: readonly string[];
+  description?: string;
   anchor?: { time: string; price: string };
 }
 
@@ -40,7 +44,7 @@ if sell
 
 export const examples: readonly Preset[] = [
   {
-    id: 'example-0',
+    id: 'example-0', category: '均线', minBars: 50, aliases: ['EMA 交叉', 'EMA Cross', '双均线'],
     name: '均线交叉',
     kind: 'indicator',
     source: `//@version=6
@@ -57,7 +61,7 @@ plotshape(ta.crossover(fast, slow), "向上交叉", shape.triangleup, location.b
 plotshape(ta.crossunder(fast, slow), "向下交叉", shape.triangledown, location.abovebar, color=#fb8f92, size=size.tiny)`,
   },
   {
-    id: 'example-1',
+    id: 'example-1', category: '动量', minBars: 15, aliases: ['RSI', '相对强弱指数', 'Relative Strength Index'],
     name: '相对强弱 RSI',
     kind: 'indicator',
     source: `//@version=6
@@ -69,7 +73,7 @@ hline(70, "70", color=#655796, linestyle=hline.style_dashed)
 hline(30, "30", color=#655796, linestyle=hline.style_dashed)`,
   },
   {
-    id: 'macd',
+    id: 'macd', category: '动量', minBars: 34, aliases: ['MACD', '平滑异同移动平均线', 'DIF', 'DEA'],
     name: 'MACD 柱图',
     kind: 'indicator',
     source: `//@version=6
@@ -81,7 +85,7 @@ plot(macd, "MACD", #a5a0ff)
 plot(signal, "信号线", #f1b77c)`,
   },
   {
-    id: 'bollinger',
+    id: 'bollinger', category: '波动', minBars: 20, aliases: ['布林', 'BB', 'BOLL', 'Bollinger', 'Bollinger Bands'],
     name: '布林带',
     kind: 'indicator',
     source: `//@version=6
@@ -94,7 +98,7 @@ bottom = plot(lower, "下轨", #a5a0ff)
 fill(top, bottom, color.new(#a5a0ff, 88), title="通道")`,
   },
   {
-    id: 'supertrend',
+    id: 'supertrend', category: '趋势', minBars: 11, aliases: ['超级趋势', '超級趨勢'],
     name: 'Supertrend',
     kind: 'indicator',
     source: `//@version=6
@@ -102,7 +106,7 @@ indicator("Supertrend", overlay=true)
 ${supertrend}`,
   },
   {
-    id: 'ema-strategy',
+    id: 'ema-strategy', category: '趋势', minBars: 51, aliases: ['均线交叉', 'EMA 交叉', 'EMA Cross', 'EMA Cross Backtest'],
     name: '均线交叉回测',
     kind: 'strategy',
     source: `//@version=6
@@ -121,7 +125,7 @@ plotshape(sell, "向下交叉", shape.triangledown, location.abovebar, color=#fb
 ${trendOrders}`,
   },
   {
-    id: 'supertrend-strategy',
+    id: 'supertrend-strategy', category: '趋势', minBars: 11, aliases: ['超级趋势', '超級趨勢', '超级趋势策略', 'Supertrend', 'Supertrend Backtest'],
     name: 'Supertrend 回测',
     kind: 'strategy',
     source: `//@version=6
@@ -132,7 +136,7 @@ ${supertrend}
 ${trendOrders}`,
   },
   {
-    id: 'sma-validation',
+    id: 'sma-validation', category: '趋势', minBars: 27, aliases: ['SMA 交叉', 'SMA Crossover'],
     name: 'SMA 交叉复验',
     kind: 'strategy',
     source: `//@version=6
@@ -149,5 +153,24 @@ if exit
     strategy.close("Long")
 plot(enter ? 1 : exit ? -1 : 0, "Decision")`,
   },
+  ...technicalIndicators,
+  ...technicalStrategies,
   ...communityPresets,
 ];
+
+const keywords = new Map(examples.map(({ id, aliases, category }) =>
+  [`preset:${id}`, [...(aliases ?? []), ...(category ? [category] : [])]]));
+
+export function presetKeywords(scriptId: string): readonly string[] {
+  return keywords.get(scriptId) ?? [];
+}
+
+// Only known short codes need token boundaries. "BB" can occur inside BBI or an author's name.
+const shortCodes = new Set(examples.flatMap(p => (p.aliases ?? [])
+  .map(a => a.toLowerCase()).filter(a => /^[a-z]{2,3}$/.test(a))));
+
+export function matchesScriptTerms(content: string, terms: readonly string[]) {
+  return terms.every(term => shortCodes.has(term)
+    ? content.split(/[^a-z0-9]+/).includes(term)
+    : content.includes(term));
+}

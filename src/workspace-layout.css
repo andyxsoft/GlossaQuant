@@ -7,7 +7,7 @@
 .workspace { padding: 9px; gap: 8px; align-items: stretch; grid-template-columns: minmax(0, 1fr) 306px; grid-template-rows: minmax(220px, 1fr) auto; grid-template-areas: 'chart sidebar' 'dock sidebar'; }
 .workspace[data-sidebar='hidden'] { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'chart' 'dock'; }
 .chart-card, .sidebar, .workbench-dock { border-radius: 9px; }
-.chart-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto; min-height: 0; }
+.chart-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto auto minmax(var(--chart-area-floor, 0px), 1fr) auto; min-height: 0; }
 .chart-header { padding: 10px 13px 6px; align-items: flex-start; flex-wrap: wrap; gap: 6px 12px; }
 .chart-card > .chart-header { grid-row: 1; }
 .chart-card > #data-error { grid-row: 2; }
