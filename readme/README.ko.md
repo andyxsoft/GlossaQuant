@@ -2,7 +2,7 @@
   <img src="../src-tauri/icons/icon.png" width="80" height="80" alt="GlossaQuant 앱 아이콘">
 </p>
 
-<h1 align="center">GlossaQuant-Agent</h1>
+<h1 align="center">GlossaQuant</h1>
 
 <p align="center"><strong>대화로 매매 아이디어를 정하고 로컬에서 백테스트한 뒤 모의 체결을 한 건씩 확인하세요</strong></p>
 
@@ -99,12 +99,12 @@ GlossaQuant는 로컬 서비스를 실행하고 기본 브라우저에서 전체
 
 인터넷 연결이 필요합니다. macOS에서 Apple 명령줄 도구 설치를 요청할 수 있습니다. Windows에서 C++ 빌드 도구나 Windows SDK를 설치하려면 관리자 승인이 필요할 수 있습니다.
 
-> 저장소 이름이 바뀐 후 기존 버전에서 업데이트를 확인할 수 없다면 아래 명령으로 원래 위치에 다시 설치하세요. 앱 이름은 GlossaQuant로 유지됩니다.
+> 기존 버전에서 업데이트를 확인할 수 없다면 아래 명령으로 원래 위치에 한 번 다시 설치하세요. 설치 명령은 `main`의 최신 소스를 가져옵니다. 앱은 [정식 버전 태그](https://github.com/andyxsoft/GlossaQuant/tags)를 기준으로 업데이트를 알립니다.
 
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -117,14 +117,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64(PowerShell)**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
 ### 기본 설치 경로

@@ -2,7 +2,7 @@
   <img src="src-tauri/icons/icon.png" width="80" height="80" alt="GlossaQuant app icon">
 </p>
 
-<h1 align="center">GlossaQuant-Agent</h1>
+<h1 align="center">GlossaQuant</h1>
 
 <p align="center"><strong>Describe a trading idea. Test it locally. Inspect every simulated trade.</strong></p>
 
@@ -99,12 +99,12 @@ GlossaQuant runs a local service and opens the full workbench in your default br
 
 Installation needs internet access. macOS may prompt you to install Apple Command Line Tools. Windows may prompt for administrator approval when installing Build Tools or the Windows SDK.
 
-> If a previous installation stops checking for updates after the repository rename, rerun the command below using the same installation directory. The app is still called GlossaQuant.
+> If an older installation can no longer check for updates, run the command below once in the original install location. These commands install the latest source from `main`. The in-app updater follows [version tags](https://github.com/andyxsoft/GlossaQuant/tags).
 
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -117,14 +117,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64 (PowerShell)**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
 ### Default install locations

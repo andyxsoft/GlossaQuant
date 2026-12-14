@@ -1,5 +1,10 @@
 # GlossaQuant 版本记录
 
+## 未发布
+
+- 公开仓库恢复为 [GlossaQuant](https://github.com/andyxsoft/GlossaQuant)。如果旧版检查更新失败，请在原安装位置执行一次[最新安装命令](https://github.com/andyxsoft/GlossaQuant/blob/main/readme/README.zh-CN.md)。
+- [版本规则](docs/architecture.md#软件版本与升级)区分源码同步和正式发版。更新 `main` 不触发应用内升级。
+
 ## 0.4.0 · 2026-12-14
 
 - 新增 50 个内置指标和 20 个示例策略。现有 64 个指标和 27 个策略，均附模拟图和读图提示。可按用途、缩写或作者搜索，在添加前查看参数及可用的 TradingView 资料。

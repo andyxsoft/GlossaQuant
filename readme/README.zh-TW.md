@@ -2,7 +2,7 @@
   <img src="../src-tauri/icons/icon.png" width="80" height="80" alt="GlossaQuant 應用程式圖示">
 </p>
 
-<h1 align="center">GlossaQuant-Agent</h1>
+<h1 align="center">GlossaQuant</h1>
 
 <p align="center"><strong>從一句交易想法開始，在本機回測，逐筆核對模擬成交</strong></p>
 
@@ -99,12 +99,12 @@ GlossaQuant 在本機執行服務，並在預設瀏覽器開啟完整工作台�
 
 安裝需要網路。macOS 可能提示安裝 Apple 命令列工具。Windows 安裝 C++ 建置工具或 Windows SDK 時可能需要系統管理員核准。
 
-> 儲存庫更名後，若舊版無法檢查更新，請使用原安裝位置重新執行下方安裝指令。應用程式名稱仍為 GlossaQuant。
+> 若舊版無法檢查更新，請在原安裝位置重新執行一次下方指令。安裝指令會取得 `main` 的最新原始碼，應用程式則依[正式標籤](https://github.com/andyxsoft/GlossaQuant/tags)提示更新。
 
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -117,14 +117,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64（PowerShell）**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
 ### 預設安裝位置

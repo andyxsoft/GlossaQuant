@@ -2,7 +2,7 @@
   <img src="../src-tauri/icons/icon.png" width="80" height="80" alt="GlossaQuant のアプリアイコン">
 </p>
 
-<h1 align="center">GlossaQuant-Agent</h1>
+<h1 align="center">GlossaQuant</h1>
 
 <p align="center"><strong>会話から売買ルールを作り、ローカルで検証して模擬約定を一件ずつ確認</strong></p>
 
@@ -99,12 +99,12 @@ GlossaQuant はローカルサービスを起動し、既定のブラウザー�
 
 インターネット接続が必要です。macOS では Apple のコマンドラインツールのインストールを求められる場合があります。Windows で C++ ビルドツールや Windows SDK をインストールするには、管理者の承認が必要な場合があります。
 
-> リポジトリ名の変更後に旧版で更新を確認できない場合は、元のインストール先を指定して以下のコマンドを再実行してください。アプリ名は GlossaQuant のままです。
+> 旧版で更新を確認できない場合は、元のインストール先を指定して以下のコマンドを一度実行してください。コマンドは `main` の最新ソースを取得します。アプリ内の更新通知は[正式版タグ](https://github.com/andyxsoft/GlossaQuant/tags)に基づきます。
 
 **macOS 13.5+**
 
 ```sh
-bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh'
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
 **Ubuntu 24.04 Desktop**
@@ -117,14 +117,14 @@ bash -o pipefail -c '
     "${apt[@]}" apt-get update &&
       "${apt[@]}" apt-get install -y ca-certificates curl || exit 1
   fi
-  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.sh | sh
+  curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh
 '
 ```
 
 **Windows 11 x64（PowerShell）**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant-Agent/main/scripts/install.ps1').Content))
+& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
 ### 既定のインストール先
