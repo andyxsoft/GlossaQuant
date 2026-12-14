@@ -103,6 +103,12 @@ struct Outcome {
 #[derive(Default)]
 pub(crate) struct SoftwareUpdate(AtomicBool);
 
+impl SoftwareUpdate {
+    pub(crate) fn installing(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UpdateStatus {
@@ -267,7 +273,7 @@ pub(crate) async fn software_update_status(app: AppHandle) -> Result<UpdateStatu
         current: VERSION,
         checked: cache.checked_at != 0,
         check_failed: cache.failed,
-        installing: state.0.load(Ordering::Acquire) || worker_running,
+        installing: state.installing() || worker_running,
         install_supported: installed_program().is_some(),
         install_failed: outcome
             .is_some_and(|outcome| outcome.failed && latest.as_ref() == Some(&outcome.tag)),

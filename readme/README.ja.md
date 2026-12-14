@@ -53,6 +53,8 @@ bash -o pipefail -c '
 
 macOS では **GlossaQuant Browser** を、Windows と Ubuntu ではアプリ一覧から **GlossaQuant** を開きます。
 
+最後のタブを閉じると、ローカルサービスは再接続を 60 秒間待ちます。処理中のリクエストが完了し、デスクトップ画面も閉じていれば、有効な価格、ウォッチリスト、スクリプトのアラートがある場合に限り監視を続けます。一時停止中や期限切れのアラートは対象外です。再開時はランチャーから開いてください。
+
 ### AI クライアントを接続する
 
 **設定 → Agent 連携** で Codex、Claude Code または Qoder を選び、表示されたセットアップコマンドと、その出力にある `mcp add` コマンドを順に実行します。WorkBuddy では [MCP コネクターを手動で追加](../docs/agent.md#workbuddy)します。

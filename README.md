@@ -53,6 +53,8 @@ bash -o pipefail -c '
 
 Open **GlossaQuant Browser** on macOS or **GlossaQuant** from the app menu on Windows or Ubuntu.
 
+After the last workbench tab closes, the local service waits 60 seconds for reconnection. It stops once pending requests finish unless a desktop window is open or an active price, watchlist or script alert still needs monitoring. Paused and expired alerts do not keep it running. Use the launcher to reopen the workspace.
+
 ### Connect your AI client
 
 In **Settings → Agent access**, generate the setup command for Codex, Claude Code or Qoder. Run it, then run the printed `mcp add` command. For WorkBuddy, add a [custom MCP connector](docs/agent.md#workbuddy).

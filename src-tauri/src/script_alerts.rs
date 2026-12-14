@@ -618,6 +618,21 @@ impl ScriptAlertStore {
         .map_err(store_error)
     }
 
+    fn has_active_rules(&mut self, now: i64) -> Result<bool, String> {
+        let mut query = self.db
+            .prepare(&format!("SELECT {RULE_COLUMNS} FROM script_alert_rule WHERE paused = 0"))
+            .map_err(store_error)?;
+        let mut rows = query.query([]).map_err(store_error)?;
+        while let Some(row) = rows.next().map_err(store_error)? {
+            if ScriptAlertRecord::read(row, now).map_err(store_error)?.rule.status
+                == ScriptAlertStatus::Active
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn snapshot(&mut self, now: i64) -> Result<ScriptAlertSnapshot, String> {
         let tx = self.db.transaction().map_err(store_error)?;
         let rules = {
@@ -867,6 +882,10 @@ async fn with_store<T: Send + 'static>(
     })
     .await
     .map_err(|_| "本地脚本提醒任务中断")?
+}
+
+pub(crate) async fn has_active_rules(app: AppHandle) -> Result<bool, String> {
+    with_store(app, ScriptAlertStore::has_active_rules).await
 }
 
 #[tauri::command]
@@ -1417,7 +1436,9 @@ mod tests {
                 100,
             )
             .unwrap();
+        assert!(store.has_active_rules(100).unwrap());
         let paused = store.set_paused(active.id, true, 100).unwrap();
+        assert!(!store.has_active_rules(100).unwrap());
         assert_eq!(paused.status, ScriptAlertStatus::Paused);
         assert_eq!(paused.revision, active.revision + 1);
         let resumed = store.set_paused(active.id, false, 100).unwrap();
@@ -1472,6 +1493,7 @@ mod tests {
         assert_eq!(rule.status, ScriptAlertStatus::Triggered);
         assert_eq!(rule.last_bar_time, Some(120));
         assert_eq!(rule.last_triggered_at, Some(134));
+        assert!(!store.has_active_rules(134).unwrap());
         assert!(store.set_paused(active.id, false, 140).is_err());
         assert!(store
             .commit(

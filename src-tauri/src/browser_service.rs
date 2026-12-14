@@ -55,6 +55,8 @@ const FRONTEND_EVENTS: &[&str] = &[
     "workspace-preferences-changed",
 ];
 
+#[path = "browser_lifetime.rs"]
+mod lifetime;
 #[path = "browser_windows.rs"]
 mod windows;
 
@@ -234,6 +236,7 @@ struct BrowserService {
     app: AppHandle,
     events: ServiceEvents,
     browser_active: BrowserActivity,
+    lifetime: Arc<lifetime::Lifetime>,
     monitor_token: String,
     monitor_events: broadcast::Sender<String>,
     _lock: File,
@@ -481,10 +484,12 @@ pub(crate) fn start_or_connect(
         app: app.clone(),
         events,
         browser_active,
+        lifetime: Arc::default(),
         monitor_token: monitor_token.clone(),
         monitor_events,
         _lock: lock,
     });
+    tauri::async_runtime::spawn(lifetime::watch(service.clone()));
     let routes = Route::new()
         .at("/", get(app_index))
         .at("/assets/:file", get(frontend_asset))
@@ -530,6 +535,7 @@ async fn activate(
 ) -> Result<Json<Activation>> {
     let activation: ActivationRequest = json_body(request, body, 256).await?;
     service.access.check_owner_request(request, &activation)?;
+    let _opening = service.lifetime.opening()?;
     let ticket = match activation.mode {
         Startup::Desktop => {
             let (reply, result) = tokio::sync::oneshot::channel();
@@ -657,6 +663,7 @@ async fn exchange_ticket(
             service.access.authorize(request, true)?;
         }
     }
+    let _activity = service.lifetime.enter()?;
     let session = service.access.create_session()?;
     if let Some(ticket) = ticket {
         service.access.windows.lock().expect("browser window lock").redeemed(&ticket, &session);
@@ -681,6 +688,7 @@ async fn invoke(
     Data(service): Data<&Arc<BrowserService>>,
 ) -> Result<Json<Value>> {
     let owner = service.access.authorize(request, true)?;
+    let _activity = service.lifetime.enter()?;
     let InvokeRequest { command, mut args } = json_body(request, body, MAX_INVOKE_BYTES).await?;
     if matches!(command.as_str(), "load_workspace_preferences" | "load_script_library") {
         args.remove("legacy");
@@ -803,6 +811,7 @@ async fn agent(
         .and_then(|value| value.strip_prefix("Bearer "))
         .filter(|token| request.header(header::ORIGIN).is_none() && control.authorized(token))
         .ok_or_else(|| Error::from_status(StatusCode::FORBIDDEN))?;
+    let _activity = service.lifetime.enter()?;
     let input = json_body(request, body, 1_000_000).await?;
     Ok(Json(
         crate::agent_control::receive(&service.app, token, input).await,
@@ -810,6 +819,7 @@ async fn agent(
 }
 
 struct EventConnection {
+    _activity: lifetime::Activity,
     service: Arc<BrowserService>,
     token: String,
     reader: broadcast::Receiver<ServiceEvent>,
@@ -841,8 +851,10 @@ impl Drop for EventConnection {
 #[handler]
 fn events_stream(request: &Request, Data(service): Data<&Arc<BrowserService>>) -> Result<Response> {
     let token = service.access.authorize(request, false)?.to_owned();
+    let activity = service.lifetime.enter()?;
     service.access.add_stream(&token)?;
     let connection = EventConnection {
+        _activity: activity,
         token,
         service: Arc::clone(service),
         reader: service.events.sender.subscribe(),

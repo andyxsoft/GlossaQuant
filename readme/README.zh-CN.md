@@ -53,6 +53,8 @@ bash -o pipefail -c '
 
 macOS 打开 **GlossaQuant Browser**，Windows 和 Ubuntu 从应用菜单打开 **GlossaQuant**。
 
+关闭最后一个工作台标签页后，本机服务会等待 60 秒，方便刷新或重新连接。待请求完成且没有打开的桌面窗口时，只有仍需监控的价格、自选或脚本提醒会让服务继续运行。暂停或到期的提醒不计入。再次使用启动入口即可打开原工作区。
+
 ### 连接 AI 客户端
 
 在 **设置 → Agent 接入** 选择 Codex、Claude Code 或 Qoder，运行生成的安装命令，再执行输出的 `mcp add` 命令。WorkBuddy 请添加[自定义 MCP 连接器](../docs/agent.md#workbuddy)。
