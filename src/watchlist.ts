@@ -2,6 +2,8 @@ import { marketDataSourceState, onMarketDataSourceChange, supportsMarketData } f
 import { hasWorkbenchHost as desktop, workbenchHost as desktopBridge } from './workbench-host';
 import { refreshMarketSymbolNames, searchMarketSymbols, verifyMarketSymbols, type MarketPeriod } from './market-feed';
 import { chartTimeLabel, marketClock } from './exchange-time';
+import { tradeSessionLabels } from './chart-sessions';
+import type { DisplayQuote } from './quote-book';
 import { chartSearchKey } from './chart-search-keyboard';
 import {
   exactSymbol, listedExchange, mergeSymbols, rankSymbolResults, readRecentSymbols, resolveSymbolQuery, saveRecentSymbols, searchSymbols,
@@ -30,8 +32,6 @@ import type { PineScreenerScope } from './pine-screener-model';
 import { getLocale, onLocaleChange, t } from './i18n';
 
 const marketNames: Record<SymbolMarket, string> = { all: '', US: '美股', HK: '港股', CN: 'A 股', SG: '新加坡' };
-const formatPrice = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 });
-const formatChange = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2, minimumFractionDigits: 2, signDisplay: 'exceptZero' });
 const visibleResults = 45;
 const visibleRecentSymbols = 5;
 const searchSessionLimit = 20;
@@ -155,6 +155,8 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
   const instrumentLast = find('instrument-last');
   const instrumentCurrency = find('instrument-currency');
   const instrumentChange = find('instrument-change');
+  const instrumentSession = find('instrument-session');
+  const charts = new Map<(quote?: DisplayQuote) => void, string>();
   const shown = () => workspace.dataset.watchlist !== 'hidden' && workspace.dataset.archive !== 'true';
   const selectedNames = new Map<string, string>();
   const rows = new Map<string, { open: HTMLButtonElement; note?: HTMLButtonElement; metrics: Map<WatchlistQuoteColumn, HTMLElement> }>();
@@ -204,12 +206,23 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
     microstructureView?.element, news?.element);
   const quotes = desktop ? createWatchlistQuotes({
     symbols: quoteSymbols,
-    retainedSymbols: () => new Set([...(active ? [active] : []), ...items.map(({ symbol }) => symbol), ...flags.keys()]),
-    detailSymbol: () => shown() && symbolDetails.isOpen() ? active : undefined,
+    retainedSymbols: () => new Set([...(active ? [active] : []), ...charts.values(), ...items.map(({ symbol }) => symbol), ...flags.keys()]),
+    needsStatistics: (symbol) => shown() && ((symbolDetails.isOpen() && active === symbol)
+      || rows.has(symbol) && (columns.includes('volume') || columns.includes('turnover'))),
     onPrices: renderLiveQuotes,
     onStatus: showQuoteStatus,
   }) : undefined;
-  const quoteFor = (symbol: string) => supportsMarketData('read_market_quotes') ? quotes?.values.get(symbol) : undefined;
+  const quoteFor = (symbol: string) => supportsMarketData('read_market_quotes') ? quotes?.current.get(symbol) : undefined;
+
+  function bindChartQuote(paint: (quote?: DisplayQuote) => void, symbol?: string) {
+    // The same symbol can return from a historical or temporarily empty frame.
+    paint(symbol ? quoteFor(symbol) : undefined);
+    if (charts.get(paint) === symbol) return;
+    if (symbol) charts.set(paint, symbol);
+    else charts.delete(paint);
+    quotes?.refresh();
+  }
+
   let quoteSource = marketDataSourceState().source;
   onMarketDataSourceChange(() => {
     const { source } = marketDataSourceState();
@@ -218,7 +231,8 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
     previousQuoteStatus = '';
     setStatus(status, '');
     updateQuoteCells();
-    refreshQuotes();
+    quotes?.recover();
+    refreshMarketDetails();
   });
   const columnPicker = createWatchlistColumnPicker({ read: () => columns, apply(next) {
     columns = next;
@@ -326,33 +340,47 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
     if (node.textContent !== text) node.textContent = text;
   }
 
+  function quoteTitle(quote: DisplayQuote) {
+    return [t('长桥行情'), t(tradeSessionLabels[quote.session]), chartTimeLabel(quote.timestamp, marketClock(quote.symbol), true)].join(' · ');
+  }
+
   function paintInstrument() {
     const quote = active ? quoteFor(active) : undefined;
-    symbolDetails.update(active, active ? labelFor(active) : undefined, quote);
+    symbolDetails.update(active, active ? labelFor(active) : undefined, quote && quotes?.values.get(quote.symbol));
     instrument.hidden = !quote;
     if (!quote) return;
-    const { changePercent, last, timestamp } = quote;
-    instrumentLast.textContent = formatPrice.format(last);
+    instrumentSession.textContent = t(tradeSessionLabels[quote.session]);
+    instrumentLast.textContent = formatWatchlistQuoteCell(quote, 'last').text;
     instrumentCurrency.textContent = profile?.currency(quote.symbol) ?? currencyFor(quote.symbol);
-    instrumentChange.textContent = changePercent == null ? '' : `${formatChange.format(changePercent)}%`;
-    instrumentChange.dataset.direction = !changePercent ? 'flat' : changePercent > 0 ? 'rise' : 'fall';
-    instrument.title = `长桥行情 · ${chartTimeLabel(timestamp, marketClock(quote.symbol), true)}`;
+    const change = formatWatchlistQuoteCell(quote, 'changePercent');
+    instrumentChange.textContent = change.text;
+    instrumentChange.dataset.direction = change.direction;
+    instrument.title = quoteTitle(quote);
   }
 
   function updateQuoteCells(changed?: ReadonlySet<string>) {
+    for (const [paint, symbol] of charts) {
+      if (!changed || changed.has(symbol)) paint(quoteFor(symbol));
+    }
     const locale = getLocale();
     for (const [symbol, cells] of rows) {
       if (changed && !changed.has(symbol)) continue;
       const quote = quoteFor(symbol);
+      const description = quote ? quoteTitle(quote) : t('暂无报价');
       for (const [key, cell] of cells.metrics) {
         const { text, direction, title } = formatWatchlistQuoteCell(quote, key, locale);
         cell.textContent = text;
         cell.dataset.direction = direction;
         const currency = key === 'turnover' ? profile?.currency(symbol) : undefined;
-        if (title) cell.title = currency ? `${title} ${currency}` : title;
+        if (title) cell.title = [currency ? `${title} ${currency}` : title, description].join(' · ');
         else cell.removeAttribute('title');
       }
-      cells.open.title = quote ? `长桥行情 · ${chartTimeLabel(quote.timestamp, marketClock(quote.symbol), true)}` : '暂无报价';
+      const price = cells.metrics.get('last') ?? cells.metrics.values().next().value;
+      if (price) {
+        if (quote) price.dataset.session = t(tradeSessionLabels[quote.session]);
+        else delete price.dataset.session;
+      }
+      cells.open.title = description;
     }
     if (!changed || active && changed.has(active)) paintInstrument();
   }
@@ -802,6 +830,7 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
   function quoteSymbols() {
     if (!supportsMarketData('read_market_quotes') || workspace.dataset.archive === 'true' || document.hidden) return [];
     const watched = active ? [active] : [];
+    watched.push(...charts.values());
     if (!shown()) return watched;
     if (flagFilter !== 'list') return [...watched, ...flaggedItems().map(({ symbol }) => symbol)];
     const collapsed = new Set(groups.active().sections?.filter((section) => section.collapsed).map(({ id }) => id));
@@ -1367,7 +1396,11 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
     }
   });
   if (desktop) {
-    document.addEventListener('visibilitychange', refreshQuotes);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) quotes?.refresh();
+      else quotes?.recover();
+      refreshMarketDetails();
+    });
     new MutationObserver(refreshQuotes).observe(workspace, { attributeFilter: ['data-watchlist', 'data-archive'] });
   }
   ensureVisibleSort();
@@ -1397,6 +1430,7 @@ export function createWatchlist(openChart: (symbol: string, period?: MarketPerio
   refreshQuotes();
   return {
     setActive,
+    bindChartQuote,
     rememberOpened,
     refreshQuotes,
     refreshMarketDetails,

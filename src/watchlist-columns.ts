@@ -46,8 +46,8 @@ export function watchlistQuoteValue(quote: MarketQuote | undefined, key: Watchli
 
 function makeFormatters(locale: Locale) {
   return {
-    last: new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }),
-    change: new Intl.NumberFormat(locale, { maximumFractionDigits: 3, signDisplay: 'exceptZero' }),
+    last: new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }),
+    change: new Intl.NumberFormat(locale, { maximumFractionDigits: 4, signDisplay: 'exceptZero' }),
     changePercent: new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2,
       minimumFractionDigits: 2, signDisplay: 'exceptZero' }),
     compact: new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 2 }),
@@ -70,7 +70,8 @@ export function formatWatchlistQuoteCell(quote: MarketQuote | undefined, key: Wa
     return { text: format.compact.format(value), direction: 'flat', title: format.full.format(value) };
   }
   const direction = key === 'last' || value === 0 ? 'flat' : value > 0 ? 'rise' : 'fall';
-  return { text: format[key].format(key === 'changePercent' ? value / 100 : value), direction };
+  const text = format[key].format(key === 'changePercent' ? value / 100 : value);
+  return { text, direction, title: text };
 }
 
 export function applyWatchlistColumnLayout(table: HTMLElement, columns: readonly WatchlistQuoteColumn[]) {

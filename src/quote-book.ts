@@ -5,6 +5,7 @@ const extendedSessions = ['pre', 'post', 'overnight'] as const;
 const sessions = ['regular', ...extendedSessions] as const;
 const metrics = ['last', 'open', 'high', 'low', 'volume', 'turnover', 'tradeStatus'] as const;
 type Session = typeof sessions[number];
+export type DisplayQuote = MarketQuote & { session: Session };
 type Metric = typeof metrics[number];
 type LiveQuote = {
   timestamp: number;
@@ -12,7 +13,7 @@ type LiveQuote = {
   fields: Partial<Record<Metric, { value: number; timestamp: number }>>;
 };
 type SessionUpdates = Partial<Record<Session, LiveQuote>>;
-type QuoteEntry = { snapshot?: MarketQuote; updates: SessionUpdates };
+type QuoteEntry = { snapshot?: MarketQuote; updates: SessionUpdates; observed: Partial<Record<Session, number>> };
 
 function sessionDate(symbol: string, session: Session, timestamp: number) {
   const local = chartTimeValue(timestamp, marketClock(symbol));
@@ -27,7 +28,7 @@ function sameSession(symbol: string, session: Session, first: number, second: nu
 }
 
 function changeAt(last: number, previousClose?: number | null) {
-  if (previousClose == null || previousClose <= 0) return { change: null, changePercent: null };
+  if (previousClose == null || !Number.isFinite(previousClose) || previousClose <= 0) return { change: null, changePercent: null };
   const change = last - previousClose;
   return { change, changePercent: change / previousClose * 100 };
 }
@@ -69,6 +70,10 @@ function regularQuote(symbol: string, baseline?: MarketQuote, update?: LiveQuote
   };
 }
 
+function validPrice({ last, timestamp }: Pick<MarketQuoteUpdate, 'last' | 'timestamp'>) {
+  return typeof last === 'number' && Number.isFinite(last) && last > 0 && Number.isFinite(timestamp) && timestamp > 0;
+}
+
 function mergeSnapshots(prior: MarketQuote | undefined, next: MarketQuote): MarketQuote {
   if (!prior) return next;
   const regular = next.timestamp >= prior.timestamp ? next : prior;
@@ -84,11 +89,12 @@ function mergeSnapshots(prior: MarketQuote | undefined, next: MarketQuote): Mark
 export function createQuoteBook() {
   const entries = new Map<string, QuoteEntry>();
   const values = new Map<string, MarketQuote>();
+  const current = new Map<string, DisplayQuote>();
 
   function get(symbol: string) {
     let entry = entries.get(symbol);
     if (!entry) {
-      entry = { updates: {} };
+      entry = { updates: {}, observed: {} };
       entries.set(symbol, entry);
     }
     return entry;
@@ -96,46 +102,59 @@ export function createQuoteBook() {
 
   function publish(symbol: string, { snapshot, updates }: QuoteEntry) {
     const regular = regularQuote(symbol, snapshot, updates.regular);
-    if (!regular) return false;
     const liveSessions = extendedSessions.flatMap((session) =>
       sessionQuote(symbol, session, snapshot?.sessions?.find((part) => part.session === session), updates[session]) ?? []);
-    values.set(symbol, { ...regular, sessions: liveSessions });
+    // Keep regular OHLC and each reference close separate for the details panel.
+    if (regular) values.set(symbol, { ...regular, sessions: liveSessions });
+    let latest: DisplayQuote | undefined = regular && { ...regular, session: 'regular' };
+    for (const part of liveSessions) {
+      if (!latest || part.timestamp > latest.timestamp) latest = { symbol, ...part };
+    }
+    if (!latest) return false;
+    current.set(symbol, latest);
     return true;
   }
 
   return {
-    values,
+    values, current,
     push(update: MarketQuoteUpdate) {
       const { symbol, session, timestamp, sequence } = update;
       if (!sessions.includes(session) || !Number.isFinite(timestamp) || timestamp <= 0) return false;
       const entry = get(symbol);
+      entry.observed[session] = Math.max(timestamp, entry.observed[session] ?? 0);
       const prior = entry.updates[session];
       if (prior && timestamp < prior.timestamp) return false;
       const priorSequence = prior?.sequence;
       if (timestamp === prior?.timestamp && sequence && priorSequence &&
         (sequence.length < priorSequence.length || sequence.length === priorSequence.length && sequence <= priorSequence)) return false;
-      const fields = prior && sameSession(symbol, session, prior.timestamp, timestamp) ? { ...prior.fields } : {};
+      const sameDay = prior && sameSession(symbol, session, prior.timestamp, timestamp);
+      // A new session marker can request a snapshot but cannot erase the last trade.
+      if (prior && !sameDay && !validPrice(update)) return false;
+      const fields = sameDay ? { ...prior.fields } : {};
       for (const key of metrics) {
         const value = update[key];
-        if (typeof value === 'number' && Number.isFinite(value)) fields[key] = { value, timestamp };
+        if (typeof value === 'number' && Number.isFinite(value) && (key !== 'last' || value > 0)) {
+          fields[key] = { value, timestamp };
+        }
       }
       entry.updates[session] = { timestamp, sequence, fields };
       return publish(symbol, entry);
     },
     snapshot(snapshot: MarketQuote) {
+      if (!validPrice(snapshot)) return false;
       const entry = get(snapshot.symbol);
-      entry.snapshot = mergeSnapshots(entry.snapshot, snapshot);
+      entry.snapshot = mergeSnapshots(entry.snapshot, { ...snapshot, sessions: snapshot.sessions?.filter(validPrice) });
       return publish(snapshot.symbol, entry);
     },
     repairKey(symbol: string) {
       const entry = entries.get(symbol);
       if (!entry) return '';
       return sessions.flatMap((session) => {
-        const update = entry.updates[session];
-        if (!update) return [];
+        const observed = entry.observed[session];
+        if (!observed) return [];
         const known = session === 'regular' ? entry.snapshot : entry.snapshot?.sessions?.find((part) => part.session === session);
-        return !known || !sameSession(symbol, session, known.timestamp, update.timestamp) && update.timestamp > known.timestamp
-          ? [`${session}:${sessionDate(symbol, session, update.timestamp)}`] : [];
+        return !known || !sameSession(symbol, session, known.timestamp, observed) && observed > known.timestamp
+          ? [`${session}:${sessionDate(symbol, session, observed)}`] : [];
       }).join(',');
     },
     retain(symbols: ReadonlySet<string>) {
@@ -143,6 +162,7 @@ export function createQuoteBook() {
         if (symbols.has(symbol)) continue;
         entries.delete(symbol);
         values.delete(symbol);
+        current.delete(symbol);
       }
     },
   };

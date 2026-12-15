@@ -59,7 +59,7 @@ macOS에서는 **GlossaQuant Browser**를, Windows와 Ubuntu에서는 앱 메뉴
 
 **설정 → Agent 연결**에서 Codex, Claude Code 또는 Qoder를 선택하세요. 설치 명령을 실행한 뒤 출력된 `mcp add` 명령을 실행합니다. WorkBuddy는 [사용자 지정 MCP 커넥터](../docs/agent.md#workbuddy)를 추가하세요.
 
-새 대화에서 “`get_workbench_capabilities`를 호출하고 버전과 도구 개수만 알려 줘”라고 요청하세요. 현재 버전은 **0.4.0 · 도구 96개**입니다.
+새 대화에서 “`get_workbench_capabilities`를 호출하고 버전과 도구 개수만 알려 줘”라고 요청하세요. 현재 버전은 **0.4.1 · 도구 96개**입니다.
 
 [에이전트 연결하기](#에이전트-연결하기) · [스킬과 MCP](#스킬과-mcp-사용법) · [연구 프로젝트](../docs/projects.md) · [문서](../docs/README.md)
 

@@ -29,6 +29,7 @@ export function createChartPriceScale(chart: Pick<IChartApiBase<Time>, 'priceSca
   const axis = chart.priceScale('right', 0);
   const time = chart.timeScale();
   const defaultPriceFormat = { ...price.options().priceFormat };
+  let livePricing = false;
   let requested = readChartPriceScale(null);
   let effectiveMode: ChartPriceScaleMode = 'regular';
   let normalizationAvailable = true;
@@ -87,6 +88,16 @@ export function createChartPriceScale(chart: Pick<IChartApiBase<Time>, 'priceSca
 
   function updateReference() {
     if (!isNormalizedPriceScale(effectiveMode)) {
+      if (livePricing) {
+        const locale = getLocale();
+        if (formatting?.mode === effectiveMode && formatting.locale === locale) return;
+        const number = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+        const priceFormat: PriceFormat = { type: 'custom', minMove: 0.0001, formatter: number.format };
+        price.applyOptions({ priceFormat });
+        shareFormat?.(priceFormat);
+        formatting = { mode: effectiveMode, locale };
+        return;
+      }
       if (formatting) {
         price.applyOptions({ priceFormat: defaultPriceFormat });
         shareFormat?.(defaultPriceFormat);
@@ -138,6 +149,11 @@ export function createChartPriceScale(chart: Pick<IChartApiBase<Time>, 'priceSca
   time.subscribeVisibleLogicalRangeChange(updateReference);
 
   return {
+    setLivePricing(enabled: boolean) {
+      if (livePricing === enabled) return;
+      livePricing = enabled;
+      updateReference();
+    },
     setPriceScale(settings: ChartPriceScaleSettings) {
       requested = readChartPriceScale(settings);
       applyRequestedScale(true);

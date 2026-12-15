@@ -58,6 +58,7 @@ export interface SecondaryScriptSettingsTarget {
 }
 
 interface MultiChartWorkspaceOptions {
+  bindChartQuote?: MultiChartOptions['bindChartQuote'];
   primary: WorkspaceChart;
   companyEventSource?: ChartCompanyEventSource;
   marketExchangeStatus?: MarketExchangeStatusSource;
@@ -362,6 +363,7 @@ export function createMultiChartWorkspace(host: HTMLElement, settingsHost: HTMLE
   }
 
   const controller = createMultiChart(secondaryHost, {
+    bindChartQuote: options.bindChartQuote,
     marketExchangeStatus: options.marketExchangeStatus,
     openComparisonSearch: options.openComparisonSearch,
     allowDemo: true,

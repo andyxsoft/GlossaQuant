@@ -17,6 +17,7 @@ export interface LegendReadContext {
 
 export interface PaneLegendValue {
   label: string;
+  compactLatest?: () => string | undefined;
   series?: LegendSeries;
   format?: (value: number) => string;
   color?: string;
@@ -591,8 +592,10 @@ export function createChartLegends(host: HTMLElement, chart: IChartApi, { format
         if (label === '—') output.setAttribute('aria-label', t('暂无数据'));
         else output.removeAttribute('aria-label');
         if (compact) {
-          if (compact.textContent !== label) compact.textContent = label;
-          const name = `${spec.label} ${label === '—' ? t('暂无数据') : label}`;
+          const latest = cursor === undefined ? spec.compactLatest?.() : undefined;
+          const text = latest ?? label;
+          if (compact.textContent !== text) compact.textContent = text;
+          const name = latest ?? `${spec.label} ${label === '—' ? t('暂无数据') : label}`;
           compact.setAttribute('aria-label', name);
           compact.title = name;
         }
@@ -623,6 +626,7 @@ export function createChartLegends(host: HTMLElement, chart: IChartApi, { format
       queue(true);
     },
     refresh: geometryChanged,
+    refreshValues: () => queue(),
     tableColumns(): ChartTableColumn[] {
       let lastTime: number | undefined;
       let readValue: ReturnType<typeof reader> | undefined;

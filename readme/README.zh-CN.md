@@ -59,7 +59,7 @@ macOS 打开 **GlossaQuant Browser**，Windows 和 Ubuntu 从应用菜单打开 
 
 在 **设置 → Agent 接入** 选择 Codex、Claude Code 或 Qoder，运行生成的安装命令，再执行输出的 `mcp add` 命令。WorkBuddy 请添加[自定义 MCP 连接器](../docs/agent.md#workbuddy)。
 
-新开对话，发送「调用 `get_workbench_capabilities`，只告诉我版本和工具数量」。当前版本应返回 **0.4.0 · 96 个工具**。
+新开对话，发送「调用 `get_workbench_capabilities`，只告诉我版本和工具数量」。当前版本应返回 **0.4.1 · 96 个工具**。
 
 [接入你的 Agent](#接入你的-agent) · [Skill 与 MCP](#skill-与-mcp-如何配合) · [研究项目](../docs/projects.md) · [文档中心](../docs/README.md)
 

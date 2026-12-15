@@ -513,6 +513,7 @@ const live = createLiveWorkspace(
       forwardReturnRange = undefined;
     }
     watchlist.setActive(selection?.symbol);
+    if (selection?.symbol !== dataset.name) watchlist.bindChartQuote(view.setLiveQuote);
     comparison.setMarket(selection);
     multiChart.update();
     return wasHistorical;
@@ -683,6 +684,7 @@ primaryDisplayLauncher.addEventListener('click', () => openPrimaryChartDisplay()
 
 const multiChart = createMultiChartWorkspace(find('workspace-charts'), document.querySelector<HTMLElement>('.top-actions')!, {
   primary: view,
+  bindChartQuote: watchlist.bindChartQuote,
   companyEventSource: chartCompanyEventSource,
   marketExchangeStatus,
   openComparisonSearch: desktop ? watchlist.openComparisonSearch : undefined,
@@ -1993,6 +1995,8 @@ function updateStudyControls() {
   const picking = replay.isPicking();
   if (picking) chartTable.close(false);
   const replaying = replay.isReplaying() || study?.mode === 'replay';
+  watchlist.bindChartQuote(view.setLiveQuote, !archived && !study && !picking && !replaying
+    ? historyMarket(dataset)?.symbol : undefined);
   find<HTMLButtonElement>('open-stock-history').disabled = busy || archived || Boolean(study) || picking || replaying;
   switchToLongbridge.disabled = busy || archived || Boolean(study) || picking || replaying;
   updateMarketSourceCapabilities();

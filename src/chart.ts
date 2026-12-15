@@ -5,6 +5,7 @@ import {
   type SeriesMarker, type SeriesType, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import type { Candle, Dataset } from './data';
+import type { DisplayQuote } from './quote-book';
 import { createLiveIndicators, type LivePreview } from './live-indicators';
 import { canFocusBacktestTrade, createBacktestTradeFocus, type BacktestTradeTarget } from './backtest-trade-focus';
 import { createBarCloseCountdown } from './chart-bar-close-countdown';
@@ -20,7 +21,7 @@ import { chartPriceValue, heikinAshiCandle, heikinAshiHistory } from './chart-pr
 import type { ChartScriptPlotStyles, ChartScriptStyleField } from './chart-script-style';
 import { createChartViewportNavigation } from './chart-viewport-navigation';
 import { getLocale, onLocaleChange, t } from './i18n';
-import { WorkspaceTimeScaleBehavior, workspaceTimeAxis, workspaceTimeAxisHeight } from './chart-sessions';
+import { tradeSessionLabels, WorkspaceTimeScaleBehavior, workspaceTimeAxis, workspaceTimeAxisHeight } from './chart-sessions';
 import { chartClocks, chartTimeLabel, type ChartClock, type ChartTimeAxes } from './exchange-time';
 import type { MarketExchangeStatusSource } from './market-exchange-status';
 import { createIndicatorPaneLayout, type IndicatorPanePreferences } from './indicator-pane-layout';
@@ -297,6 +298,7 @@ export function createWorkspaceChart(element: HTMLElement, {
   });
   let averagedBars: Candle[] = [];
   let marketPriceLine: IPriceLine | undefined;
+  let liveQuote: DisplayQuote | undefined;
   let instrumentLabel = '';
   let rightOffset = 3;
   let timeAxes: ChartTimeAxes = { local: true, beijing: false };
@@ -312,6 +314,16 @@ export function createWorkspaceChart(element: HTMLElement, {
   });
   const sessionAxis = workspaceTimeAxis(chart, timeBehavior, () => dataset, () => clocks, () => colors);
   price.attachPrimitive(sessionAxis);
+  // Include gaps outside the candle range only when the latest bar is in view.
+  price.attachPrimitive({
+    autoscaleInfo(from, to) {
+      if (!liveQuote || (!display.lastPriceLabel && !display.lastPriceLine)) return null;
+      const tail = dataset?.candles.at(-1);
+      const index = tail && scale.timeToIndex(tail.time);
+      if (index == null || index < from || index > to) return null;
+      return { priceRange: { minValue: liveQuote.last, maxValue: liveQuote.last } };
+    },
+  });
   chart.panes()[0].setStretchFactor(4);
   const indicatorPaneLayout = createIndicatorPaneLayout(chart, element, (preferencesChanged) => {
     showScriptLegends();
@@ -353,6 +365,9 @@ export function createWorkspaceChart(element: HTMLElement, {
       } },
       { label: t('平均收盘'), series: price, color: colors.text },
     ] : [{ label: priceLabel, series, color: colors.text }];
+    values[0].compactLatest = () => liveQuote
+      ? `${t(tradeSessionLabels[liveQuote.session])} ${liveQuote.last.toLocaleString(getLocale(), { maximumFractionDigits: 4 })}`
+      : undefined;
     if (priceStyle === 'hlc-area' || priceStyle === 'high-low') {
       for (const key of ['high', 'low'] as const) {
         values.push({ label: t(key === 'high' ? '最高' : '最低'), series: price, color: colors.text,
@@ -491,24 +506,41 @@ export function createWorkspaceChart(element: HTMLElement, {
   scale.subscribeVisibleLogicalRangeChange(updateLineMarkers);
   scale.subscribeSizeChange(updateLineMarkers);
 
+  function setLiveQuote(quote?: DisplayQuote) {
+    const last = dataset?.candles.at(-1);
+    if (!last || dataset?.name !== quote?.symbol || dataset?.demo || dataset?.priceBasis || dataset?.stockData
+      || dataset?.source === 'csv' || (quote && quote.timestamp < last.time)) quote = undefined;
+    const previous = liveQuote;
+    liveQuote = quote;
+    if (previous?.last === quote?.last && previous?.session === quote?.session && previous?.change === quote?.change) return;
+    if (Boolean(previous) !== Boolean(quote)) {
+      priceAxis.setLivePricing(Boolean(quote));
+      if (priceStyle !== 'heikin-ashi' && priceStyle !== 'volume-candles') activePriceSeries().applyOptions(latestPriceOptions());
+    }
+    paintMarketPrice();
+    paneLegends.refreshValues();
+  }
+
   function paintMarketPrice(last = dataset?.candles.at(-1)) {
     const averaged = priceStyle === 'heikin-ashi';
-    if ((!averaged && priceStyle !== 'volume-candles') || !last) {
+    if ((!liveQuote && !averaged && priceStyle !== 'volume-candles') || !last) {
       if (marketPriceLine) price.removePriceLine(marketPriceLine);
       marketPriceLine = undefined;
       return;
     }
     const previousClose = display.volumeCandlesColorByPreviousClose ? dataset?.candles.at(-2)?.close : undefined;
     const direction = last.close >= (previousClose ?? last.open) ? colors.rising : colors.falling;
-    const color = averaged ? colors.line : paintedBarColors.get(last.time) ?? direction;
-    const options = { price: last.close, title: averaged ? t('实际收盘') : '', color, lineWidth: 1, lineStyle: LineStyle.Dotted,
+    const color = liveQuote ? !liveQuote.change ? colors.line : liveQuote.change > 0 ? colors.rising : colors.falling
+      : averaged ? colors.line : paintedBarColors.get(last.time) ?? direction;
+    const title = liveQuote ? t(tradeSessionLabels[liveQuote.session]) : averaged ? t('实际收盘') : '';
+    const options = { price: liveQuote?.last ?? last.close, title, color, lineWidth: 1, lineStyle: LineStyle.Dotted,
       lineVisible: display.lastPriceLine, axisLabelVisible: display.lastPriceLabel } as const;
     if (marketPriceLine) marketPriceLine.applyOptions(options);
     else marketPriceLine = price.createPriceLine(options);
   }
 
   function latestPriceOptions(active = true) {
-    return { priceLineVisible: active && display.lastPriceLine, lastValueVisible: active && display.lastPriceLabel };
+    return { priceLineVisible: active && !liveQuote && display.lastPriceLine, lastValueVisible: active && !liveQuote && display.lastPriceLabel };
   }
 
   function applyPriceStyle() {
@@ -593,7 +625,7 @@ export function createWorkspaceChart(element: HTMLElement, {
         ...(crosshairChanged ? { crosshair: crosshairDisplay() } : {}),
       });
       if (latestChanged) {
-        if (priceStyle === 'heikin-ashi' || priceStyle === 'volume-candles') paintMarketPrice();
+        if (liveQuote || priceStyle === 'heikin-ashi' || priceStyle === 'volume-candles') paintMarketPrice();
         else activePriceSeries().applyOptions(latestPriceOptions());
       }
       if (volumeChanged) volume.applyOptions({ visible: display.volume });
@@ -714,6 +746,7 @@ export function createWorkspaceChart(element: HTMLElement, {
     if (dataset?.name !== data.name) instrumentLabel = '';
     resetPriceBoundsFor(data);
     dataset = data;
+    if (liveQuote) setLiveQuote(liveQuote);
     historyPanning = loadHistory;
     paneLegends.setTime();
     candleTimes = new Set(data.candles.map((bar) => bar.time));
@@ -847,6 +880,7 @@ export function createWorkspaceChart(element: HTMLElement, {
       : latest.time === bar.time && latest !== bar ? [...data.candles.slice(0, -1), bar] : data.candles;
     resetPriceBoundsFor(data);
     dataset = bars === data.candles ? data : { ...data, candles: bars };
+    if (liveQuote) setLiveQuote(liveQuote);
     if (!previous || forceRepaint || previous.name !== dataset.name || previous.interval !== dataset.interval
       || previous.marketTradeSessions !== dataset.marketTradeSessions || previous.candles.length !== bars.length
       || previous.candles[0]?.time !== bars[0]?.time || previous.candles.at(-1)?.time !== bars.at(-1)?.time
@@ -1253,7 +1287,7 @@ export function createWorkspaceChart(element: HTMLElement, {
   }
 
   return {
-    chart, paneLegends, setData, updateCandle, setStrategyTrades, setPriceStyle, setTimeAxes, setDisplayPreferences,
+    chart, paneLegends, setData, updateCandle, setLiveQuote, setStrategyTrades, setPriceStyle, setTimeAxes, setDisplayPreferences,
     render(scripts: VisibleScript[], { pendingIndicators = false, confirmed }: { pendingIndicators?: boolean; confirmed?: Dataset } = {}) {
       liveIndicators.bind(pendingIndicators ? undefined : confirmed, scripts);
       return render(scripts, { pendingIndicators });

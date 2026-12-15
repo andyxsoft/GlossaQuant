@@ -110,6 +110,7 @@ interface SecondaryForward extends ForwardHistoryWindow {
 }
 
 export interface MultiChartOptions {
+  bindChartQuote?: (paint: WorkspaceView['setLiveQuote'], symbol?: string) => void;
   companyEventSource?: ChartCompanyEventSource;
   marketExchangeStatus?: MarketExchangeStatusSource;
   openComparisonSearch?: Parameters<typeof createComparison>[2];
@@ -808,6 +809,8 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
   function updateStatus(slot: SecondarySlot) {
     updateExchangeStatus(slot);
     updateComparison(slot);
+    options.bindChartQuote?.(slot.view.setLiveQuote, isVisible(slot.number) && !replaying && !isDetached(slot)
+      && !slot.dataset?.demo ? slot.dataset?.name : undefined);
     const replay = slot.replay;
     const forward = !replaying ? slot.forward : undefined;
     const intervalHistory = !replaying && slot.intervalHistory;
@@ -2045,6 +2048,7 @@ export function createMultiChart(host: HTMLElement, options: MultiChartOptions) 
   }
 
   function suspend(slot: SecondarySlot) {
+    options.bindChartQuote?.(slot.view.setLiveQuote);
     slot.view.setBarCloseCountdownBar(undefined);
     slot.exchangeStatus?.setSymbol(undefined);
     slot.comparison?.setDataset(slot.dataset, true);

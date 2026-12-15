@@ -128,6 +128,15 @@
 .watchlist-identity strong { font-size: 12px; font-weight: 660; }
 .watchlist-identity small, .symbol-result-identity small { color: var(--muted); font-size: 10px; }
 .watchlist-quote { white-space: nowrap; }
+.watchlist-quote[data-session]::after {
+  content: attr(data-session);
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .watchlist-quote[data-direction='rise'] { color: var(--price-up); }
 .watchlist-quote[data-direction='fall'] { color: var(--price-down); }
 .watchlist-quote[data-direction='unavailable'] { color: var(--muted); }

@@ -21,12 +21,12 @@ export interface WatchlistQuoteStatus {
 interface WatchlistQuoteOptions {
   symbols(): string[];
   retainedSymbols(): ReadonlySet<string>;
-  detailSymbol(): string | undefined;
+  needsStatistics(symbol: string): boolean;
   onPrices(symbols: ReadonlySet<string>): void;
   onStatus(status: WatchlistQuoteStatus): void;
 }
 
-export function createWatchlistQuotes({ symbols, retainedSymbols, detailSymbol, onPrices, onStatus }: WatchlistQuoteOptions) {
+export function createWatchlistQuotes({ symbols, retainedSymbols, needsStatistics, onPrices, onStatus }: WatchlistQuoteOptions) {
   const book = createQuoteBook();
   const lastPull = new Map<string, number>();
   const lastPush = new Map<string, number>();
@@ -49,7 +49,7 @@ export function createWatchlistQuotes({ symbols, retainedSymbols, detailSymbol, 
   function status() {
     const oldestFreshPush = Date.now() - pushQuietInterval;
     onStatus({ total: targets.length, subscribed: subscribed.size,
-      hasQuotes: targets.some((symbol) => book.values.has(symbol)),
+      hasQuotes: targets.some((symbol) => book.current.has(symbol)),
       hasRecentPush: targets.some((symbol) => (lastPush.get(symbol) ?? -Infinity) >= oldestFreshPush),
       snapshotFailed });
   }
@@ -114,7 +114,7 @@ export function createWatchlistQuotes({ symbols, retainedSymbols, detailSymbol, 
     if (repair && repair !== lastRepair.get(symbol)) return true;
     if (now - attempted < snapshotInterval) return false;
     // The SDK's merged US pushes cannot supply reliable per-session daily statistics.
-    if (symbol.endsWith('.US') && symbol === detailSymbol() && now - attempted >= detailSnapshotInterval) return true;
+    if (symbol.endsWith('.US') && needsStatistics(symbol) && now - attempted >= detailSnapshotInterval) return true;
     const latest = lastPush.get(symbol);
     return Boolean(repair) || !subscribed.has(symbol) || latest === undefined || now - latest >= pushQuietInterval;
   }
@@ -160,8 +160,13 @@ export function createWatchlistQuotes({ symbols, retainedSymbols, detailSymbol, 
 
   function receive(update: MarketQuoteUpdate) {
     if (!scope.has(update?.symbol) || !Number.isFinite(update.timestamp) || update.timestamp <= 0) return;
-    lastPush.set(update.symbol, Date.now());
-    if (book.push(update)) render(update.symbol);
+    if (book.push(update)) {
+      const price = book.current.get(update.symbol);
+      if (price && price.session === update.session && price.timestamp === update.timestamp && price.last === update.last) {
+        lastPush.set(update.symbol, Date.now());
+      }
+      render(update.symbol);
+    }
     const repair = book.repairKey(update.symbol);
     if (repair && repair !== lastRepair.get(update.symbol) && repairTimer === undefined) {
       repairTimer = window.setTimeout(() => {
@@ -190,13 +195,20 @@ export function createWatchlistQuotes({ symbols, retainedSymbols, detailSymbol, 
     void pull();
   }
 
+  function recover() {
+    lastPull.clear();
+    lastPush.clear();
+    lastRepair.clear();
+    refresh(true);
+  }
+
   void listenMarketQuotes(receive).then(() => {
     listening = true;
     void reconcile(false);
   }, () => { /* Periodic quote snapshots remain available. */ });
   void listenMarketQuoteSubscription(acceptSubscription).catch(() => { /* Commands also return subscription state. */ });
-  void listenMarketReconnect(() => refresh(true))?.catch(() => { /* The timer also reconciles. */ });
+  void listenMarketReconnect(recover)?.catch(() => { /* The timer also reconciles. */ });
   window.setInterval(() => refresh(true), snapshotInterval);
 
-  return { values: book.values, refresh: () => refresh() };
+  return { values: book.values, current: book.current, refresh: () => refresh(), recover };
 }

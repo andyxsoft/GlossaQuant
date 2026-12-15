@@ -59,7 +59,7 @@ After the last workbench tab closes, the local service waits 60 seconds for reco
 
 In **Settings → Agent access**, generate the setup command for Codex, Claude Code or Qoder. Run it, then run the printed `mcp add` command. For WorkBuddy, add a [custom MCP connector](docs/agent.md#workbuddy).
 
-In a new chat, ask “Call `get_workbench_capabilities` and tell me just the version and number of tools.” This build returns **0.4.0 · 96 tools**.
+In a new chat, ask “Call `get_workbench_capabilities` and tell me just the version and number of tools.” This build returns **0.4.1 · 96 tools**.
 
 [Connect your agent](#connect-your-agent) · [Skills and MCP](#how-skills-and-mcp-work-together) · [Research projects](docs/projects.md) · [Documentation](docs/README.md)
 
