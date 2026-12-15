@@ -8,10 +8,10 @@ const skills = {
   'quant-factor-research': ['SKILL.md'],
   'quant-research-planning': ['SKILL.md'],
   'quant-research-report': ['SKILL.md'],
-  'quant-workbench': ['references/mcp.md', 'SKILL.md'],
-  'pine-script-authoring': ['SKILL.md'],
-  'quant-backtest-run': ['SKILL.md'],
-  'quant-backtest-audit': ['SKILL.md'],
+  'quant-workbench': ['references/charts.md', 'references/watchlist.md', 'references/backtests.md', 'references/tools.md', 'references/mcp.md', 'SKILL.md'],
+  'pine-script-authoring': ['references/pine.md', 'SKILL.md'],
+  'quant-backtest-run': ['references/experiments.md', 'SKILL.md'],
+  'quant-backtest-audit': ['references/verification.md', 'SKILL.md'],
 };
 const skillFolders = new Map([['codex', '.agents'], ['claude', '.claude'], ['qoder', '.qoder']]);
 const bundledSkills = fileURLToPath(new URL('../agent/skills/', import.meta.url));
@@ -31,7 +31,7 @@ async function metadata(path) {
 export async function getInstallation(executable) {
   if (!executable) return null;
   const index = await metadata(docsIndex);
-  return { executable, docs_directory: index?.isFile() ? dirname(docsIndex) : null };
+  return { executable, docs_directory: index?.isFile() ? dirname(docsIndex) : null, upgrade_cli: true };
 }
 
 async function ensureDirectory(path) {

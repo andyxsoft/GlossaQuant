@@ -406,18 +406,22 @@ pub(crate) fn open_browser(app: &AppHandle) {
     });
 }
 
+pub(crate) fn service_lock(directory: &FsPath) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(directory.join("workbench-browser.lock"))
+}
+
 pub(crate) fn start_or_connect(
     app: &AppHandle,
     mode: Startup,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     let directory = crate::platform::app_directory(app)?;
     crate::platform::private_directory(&directory)?;
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(directory.join("workbench-browser.lock"))?;
+    let lock = service_lock(&directory)?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(std::fs::TryLockError::WouldBlock) => {

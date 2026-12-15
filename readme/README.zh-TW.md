@@ -4,9 +4,9 @@
 
 <h1 align="center">GlossaQuant</h1>
 
-<p align="center"><strong>從一句交易想法開始，在本機回測，逐筆核對模擬成交</strong></p>
+<p align="center"><strong>把均線調慢一點，上次那筆交易還會賠錢嗎？</strong></p>
 
-<p align="center"><strong>Codex、Claude Code、Qoder、WorkBuddy</strong> 都能透過 MCP 連接 GlossaQuant。使用 9 個研究 Skill 和 96 個本機工具撰寫 Pine 策略、比較回測，再從上次的專案繼續研究。</p>
+<p align="center">用 <strong>Codex、Claude Code、Qoder 或 WorkBuddy</strong> 看盤、試跑策略。想知道某一筆為什麼賠錢，接著問就好。圖表和回測紀錄都留在自己的電腦上。</p>
 
 <p align="center">
   <a href="../README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong aria-current="page">繁體中文</strong> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a>
@@ -53,41 +53,45 @@ bash -o pipefail -c '
 
 macOS 請開啟 **GlossaQuant Browser**，Windows 和 Ubuntu 請從應用程式選單開啟 **GlossaQuant**。
 
-關閉最後一個工作台分頁後，本機服務會等待 60 秒，方便重新整理或重新連線。待請求完成且沒有開啟的桌面視窗時，只有仍需監控的價格、自選或腳本提醒會讓服務繼續執行。已暫停或到期的提醒不計入。請從啟動入口重新開啟原工作區。
+關掉最後一個分頁後，還有 60 秒可以重新連線。只要桌面視窗已關閉，也沒有需要監看的提醒，服務就會在處理完手上的請求後結束。暫停或過期的提醒不算在內。
 
 ### 連接 AI 用戶端
 
 到 **設定 → Agent 接入** 選取 Codex、Claude Code 或 Qoder，執行安裝指令，再執行輸出的 `mcp add` 指令。WorkBuddy 請新增[自訂 MCP 連接器](../docs/agent.md#workbuddy)。
 
-開啟新對話，傳送「呼叫 `get_workbench_capabilities`，只告訴我版本和工具數量」。目前應顯示 **0.4.1 · 96 個工具**。
+開個新對話，問「連得上 GlossaQuant 嗎？我現在用的是哪個工作區？」如果你有好幾個工作區，先核對一下路徑。
+
+### 更新工作台
+
+想知道有沒有新版，可以問「GlossaQuant 有更新嗎？」確定要安裝再說「幫我升級」。在終端機執行工作台程式時，也可以加上 `--check-update` 或 `--upgrade`。升級前請先儲存工作、關閉工作台並等服務結束。[舊版升級說明（簡體中文）](../docs/agent.md#升级工作台)
 
 [連接你的 Agent](#連接你的-agent) · [Skill 與 MCP](#skill-與-mcp-如何搭配) · [研究專案](../docs/projects.md) · [文件中心](../docs/README.md)
 
 ## Skill 與 MCP 能做什麼
 
-**Skill** 引導 Agent 安排步驟及核對細節。**MCP** 讓它在工作台實際操作並讀取結果。試著傳送以下訊息。
+先試著調整圖表，再用內建的模擬行情跑一次回測。兩個例子都能接著上一句問。
 
-### 還原圖表版面，保留新增的指標
+### 放大 MACD，看完再切回來
 
 切換到示範行情。到 **設定 → Agent 接入** 允許控制目前視窗，關閉設定後逐條傳送以下訊息。
 
-1. 保留目前的標的與週期，在價格圖上疊加布林通道，將 MACD 放到獨立窗格。
-2. 放大 MACD，讓我看清楚柱狀圖的變化。
-3. 還原原來的版面，保留兩個指標。
+1. 幫我在這張圖加上布林通道，下方再放 MACD。
+2. 下面那格放大一點，我想看清楚柱狀圖。
+3. 切回原本的版面，兩個指標都留著。
 
 ![透過本機 MCP 加入布林通道與 MACD，放大 MACD 後還原版面](images/agent.zh-TW.gif)
 
-[工作台 Skill](../skills/quant-workbench/SKILL.md) 先確認目前圖表。Agent 透過 MCP 呼叫 `set_chart_script` 加入指標、`set_workbench_view` 放大 MACD，再用 `restore_workbench_view` 還原版面。兩個指標都會保留。
+回到原來的版面後，布林通道和 MACD 都還在。開了兩張圖的話，可以直接說「左邊那張」。
 
-### 執行一次回測，再核對第一筆交易
+### 第一筆賺了多少？
 
-> 用內建 1 小時模擬行情執行手冊裡的 [EMA 5/13 範例](../skills/quant-workbench/references/mcp.md#无缓存试跑)。初始資金 10,000 美元，黃金交叉買入 1 單位，死亡交叉平倉，手續費與滑價均為 0。請列出執行編號及已平倉筆數。
+> 用內建的模擬行情跑 1 小時線。5 期 EMA 往上穿過 13 期 EMA 就買一單位，往下穿過就賣出。先不計手續費和滑價。
 
-[回測 Skill](../skills/quant-backtest-run/SKILL.md) 用 `freeze_snapshot` 固定樣本，再以 `run_backtest` 執行 Pine 策略。實測得到 **336 根 K 棒、7 筆已平倉交易**。
+[這個範例](../skills/quant-workbench/references/mcp.md#无缓存试跑)用 10,000 美元起步，336 根 K 棒裡有 7 筆交易已平倉。可以直接接著問。
 
-> 沿用剛才的執行編號，只讀取存檔。第一筆買入價、賣出價各是多少？請列出損益計算過程。
+> 第一筆買進和賣出的價格是多少？算給我看這筆賺了多少。
 
-[複核 Skill](../skills/quant-backtest-audit/SKILL.md) 透過 `get_run_inputs` 確認設定，並用 `get_report` 讀取逐筆紀錄。第一筆模擬交易以 **109.43** 買入 1 單位、以 **122.20** 賣出，獲利 **12.77 美元**。數字僅供核對示範。
+第一筆以 109.43 美元買進，122.20 美元賣出。買了一單位，價差就是 **12.77 美元**。點選報表裡的這筆交易，就能回到圖上查看當時的走勢。
 
 **隱私提醒** · MCP 會將工具結果傳回用戶端，內容可能包含本機路徑、策略原始碼和成交紀錄。連接實際工作區前請先確認用戶端的資料設定。請勿將帳號憑證或授權連結貼到對話中。
 
@@ -99,9 +103,9 @@ macOS 請開啟 **GlossaQuant Browser**，Windows 和 Ubuntu 請從應用程式�
 
 ## 進階範例 · 聯準會利率決策與策略表現
 
-> 我覺得聯準會公布利率決議時，股價波動比較大。這能當進場因子嗎？用 SPY.US 日線和超級趨勢的 18 組方案，分別測試只做多、只做空和雙向交易。扣掉手續費後，跟未限制進場的結果相比如何？把研究過程和報告保存在同一個專案。
+> 聯準會公布利率決議那幾天，SPY 好像波動特別大。我的超級趨勢策略如果避開這幾天進場，績效會變好嗎？
 
-可以分兩步檢驗。先看 FOMC 聲明公布後的股價波動是否較大，再看限定進場時機能否改善扣除成本後的績效。
+先用 SPY 日線比較公告日和平常的波動幅度，再看避開這幾天進場，扣掉手續費後有沒有差。這個範例也把做多、做空和不同費率分開比較。
 
 | Agent 在本機執行 | 在工作台可以查到的依據 |
 | --- | --- |
@@ -109,9 +113,9 @@ macOS 請開啟 **GlossaQuant Browser**，Windows 和 Ubuntu 請從應用程式�
 | **檢驗因子**　選取星期相同的非事件日作對照，再將訊號延後一天測試。 | 分別查看報酬率與報酬率絕對值，核對樣本數及排除原因。 |
 | **執行 18 組回測**　3 種方向 × 3 種進場規則（不限、僅視窗內、僅視窗外）× 2 種手續費率（0.1%、0.2%）。 | 各組的淨報酬、最大回撤、交易次數及逐筆成交。即使沒有成交也保留結果。 |
 
-**接著核對第一筆不同的成交**
+**找出第一筆沒做的交易**
 
-> 只看手續費 0.1% 的做空組。比較不限進場和僅限視窗內進場，找出第一筆被篩掉的交易。如果有，核對訊號和聲明發布時間。只查原始紀錄，先不要重跑。
+> 看手續費 0.1% 的做空結果。第一筆被篩掉的交易原本何時會進場？那時候決議公布了嗎？查剛才的紀錄就好。
 
 請在完整工作台準備連續的美股一般交易時段日線，並授權寫入研究專案。內建 FOMC 日曆提供聲明發布時間。範例按發布時間模擬，收盤時判斷訊號，於下一根開盤模擬成交。 [查看完整研究步驟](../docs/projects.md) · [連接你的 Agent](#連接你的-agent)
 
@@ -242,9 +246,9 @@ npm run dev
 
 ## 選擇免費行情來源
 
-**所有依賴行情的功能，優先使用長橋資料開發與驗證。** 長橋 OpenAPI 涵蓋美股、港股和 A 股等市場，支援多週期歷史 K 線與行情推送。符合資格的帳號可使用免費基礎行情，實際涵蓋範圍與更新時效依市場和帳號權限而定。 [長橋行情覆蓋](https://open.longbridge.com/zh-HK/docs) · [行情定價](https://open.longbridge.com/zh-HK/pricing)
+只想看歷史日線或試跑策略，可以先用騰訊行情或 Yahoo Finance。工作台從這兩個來源取得的是已收盤的日線。
 
-**長橋涵蓋下表中的行情功能。平時看盤、追蹤策略訊號和接收提醒，請優先選用長橋。** 騰訊行情和 Yahoo Finance 在本應用提供已收盤交易日的歷史日線，可用於查看歷史圖表與回測。
+要看盤中走勢、追蹤訊號或接收提醒，請連接長橋。長橋提供美股、港股和 A 股等市場的歷史 K 線與即時報價。符合資格的帳號可免費使用基本行情，涵蓋範圍和延遲依市場及帳號權限而定。 [長橋行情覆蓋](https://open.longbridge.com/zh-HK/docs) · [行情定價](https://open.longbridge.com/zh-HK/pricing)
 
 | 本應用目前接入的資料 | 長橋（首選） | 騰訊行情 | Yahoo Finance |
 | --- | --- | --- | --- |
@@ -307,12 +311,12 @@ npm run dev
 
 ## 研究專案
 
-同一個專案可固定多份腳本版本、多個標的及行情快照。換一個對話，仍可依專案和任務 ID 找回原始依據。
+把策略、股票和當時用的行情一起存進專案，下次就能接著做。開了新對話也可以說「上次研究聯準會利率決議的那份」，不用記編號。
 
-- **繼續上次的實驗**　打開利率決議專案，列出已完成和失敗的組合。只接續中斷的任務，保留原報告。
-- **加入另一個因子**　用同一份快照計算 20 日動能，和事件視窗在共同樣本上比較。保留最後一年做樣本外檢驗。
-- **複核結論**　交易次數減少能解釋多少回撤變化？把能確認的事實、證據不足之處和執行 ID 一起寫入專案紀錄。
-- **匯出比較報告**　用同一份行情的基準組和篩選組產生離線 HTML 比較頁，給我本機檔案連結。
+- 上次那批哪些跑完了？哪些失敗了？只繼續中斷的部分，保留原來的報表。
+- 再看看過去 20 天的漲跌幅有沒有用。和利率決議那組挑相同的日期比較，最後一年等規則定好再測。
+- 回撤變小會不會只是因為交易次數變少了？把能確定的和還不確定的地方記在專案裡，附上報表。
+- 把避開決議日和平常交易的結果放在同一頁，存成離線也能開啟的檔案。
 
 [專案入門與中斷續跑](../docs/projects.md)
 
@@ -365,27 +369,36 @@ Skills 提供研究流程。MCP 讓 Agent 儲存自己撰寫的 Pine 腳本、�
 
 **在新對話中先做一次唯讀檢查**
 
-> 請用 `quant_workbench` 呼叫 `get_workbench_capabilities`。告訴我連到哪個工作區、有哪些研究工具，再查看現有專案和 FOMC 資料涵蓋範圍。先不要下載、寫入或回測。
+> 上次研究利率決議的專案還在嗎？幫我看資料到哪一天，先別下載或重跑。
 
-可以直接把這段交給 Agent
+回到前面的均線範例，這次比較兩組參數
 
-> 撰寫一個 Pine EMA 雙均線交叉策略，把 5/13 與 8/21 各存為草稿，用同一份凍結行情分別回測，再比較報酬、回撤、成交筆數與費用。
+> 同一段行情，把 5 和 13 換成 8 和 21，哪一組回撤比較小？兩份結果都留著。
 
 ### Skill 與 MCP 如何搭配
 
-只要說明研究目標，Skill 就能引導 Agent 拆解任務並檢查結果，MCP 則讓它呼叫工作台執行。契約 6 提供 **1 個能力查詢、66 個研究工具和 29 個工作台工具**。下表列出常用組合。
+直接說想看的結果就好。像是「右邊那張改成週線」，會沿用右圖的股票。如果剛才也聊過另一份回測，分不清你指的是哪一份時才會再問。
 
-| 你可以直接說 | 用到的 Skill | MCP 呼叫範例 |
+| 你可以這樣說 | 相關 Skill | 可以核對的結果 |
 | --- | --- | --- |
-| 把右圖切換至 SPY 日線。 | [工作台](../skills/quant-workbench/SKILL.md) | `get_workbench_views`<br>`set_chart_market` |
-| 掃描我的自選清單，列出符合條件的標的。 | [工作台](../skills/quant-workbench/SKILL.md) | `start_screener`<br>`get_screener_scan` |
-| 找回上次的專案，確認資料涵蓋範圍。 | [專案管理](../skills/quant-project/SKILL.md)<br>[資料檢查](../skills/quant-data/SKILL.md) | `get_project_overview`<br>`get_source_coverage` |
-| 用 Pine 寫一個新版本，保留基準版，在同一份快照上回測。 | [Pine 編寫](../skills/pine-script-authoring/SKILL.md)<br>[回測](../skills/quant-backtest-run/SKILL.md) | `fork_draft`<br>`run_draft_backtest` |
-| 檢驗利率決議視窗，再比較動能和波動率。 | [因子研究](../skills/quant-factor-research/SKILL.md) | `run_event_study`<br>`compare_factors` |
-| 先檢查計畫，再接續上次中斷的批次回測。 | [任務規劃](../skills/quant-research-planning/SKILL.md) | `validate_research_task`<br>`resume_research_task` |
-| 找出第一筆不同的成交，把證據寫進專案。 | [回測核對](../skills/quant-backtest-audit/SKILL.md)<br>[研究報告](../skills/quant-research-report/SKILL.md) | `compare_project_results`<br>`append_project_note` |
+| 右邊改成 SPY 日線，左邊別動。 | [工作台](../skills/quant-workbench/SKILL.md) | 右圖的代號、週期和兩張圖的連動設定。 |
+| 我的自選股裡，今天有誰跌了 3% 以上？ | [工作台](../skills/quant-workbench/SKILL.md) | 符合條件的股票、跌幅和報價時間。 |
+| 上次的研究可以繼續嗎？ | [專案管理](../skills/quant-project/SKILL.md)<br>[資料檢查](../skills/quant-data/SKILL.md) | 上次的進度和缺少的資料。 |
+| 快線從 5 改成 8，原版也留著。 | [Pine 編寫](../skills/pine-script-authoring/SKILL.md)<br>[回測](../skills/quant-backtest-run/SKILL.md) | 兩版在同一段行情的交易和最大回撤。 |
+| 利率決議公布那天比較常跌，還是漲跌幅都變大了？ | [因子研究](../skills/quant-factor-research/SKILL.md) | 分別看漲跌方向和波動幅度。 |
+| 昨天那批跑完了嗎？沒跑完就接著做。 | [任務規劃](../skills/quant-research-planning/SKILL.md) | 已完成的組數和剩下的工作。 |
+| 兩版從哪一筆開始有差？幫我記在專案裡。 | [回測核對](../skills/quant-backtest-audit/SKILL.md)<br>[研究報告](../skills/quant-research-report/SKILL.md) | 第一處差異、成交明細和專案筆記。 |
 
-建立專案、寫入指定專案、控制目前視窗各自授權。關閉視窗後仍可查閱既有研究紀錄。批次任務由用戶端分步執行，斷線後可依原任務 ID 繼續。策略委託僅供模擬。
+建立專案、寫入專案和操作目前的視窗需要分別授權。關閉分頁後仍可查以前的報表。批次回測中斷了，可以從上次的進度繼續。所有買賣都是模擬交易。
+
+<details>
+<summary>想了解背後的原理？</summary>
+
+Skill 協助 AI 判斷你指的是哪張圖、哪份報表，以及完成後要核對什麼。AI 透過 MCP 連到你電腦上的工作台。
+
+[9 個 Skill 和 96 個 MCP 工具](../skills/quant-workbench/references/mcp.md)
+
+</details>
 
 ## 本機工作台架構
 

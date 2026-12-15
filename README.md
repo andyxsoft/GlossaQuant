@@ -4,9 +4,9 @@
 
 <h1 align="center">GlossaQuant</h1>
 
-<p align="center"><strong>Describe a trading idea. Test it locally. Inspect every simulated trade.</strong></p>
+<p align="center"><strong>Would a slower moving average have kept you out of that losing trade?</strong></p>
 
-<p align="center">Connect <strong>Codex, Claude Code, Qoder or WorkBuddy</strong> to a local charting and backtesting workbench. Use 9 research Skills and 96 MCP tools to write Pine, compare runs and reopen the evidence.</p>
+<p align="center">Open a chart in GlossaQuant and ask <strong>Codex, Claude Code, Qoder or WorkBuddy</strong> to test a change. You can follow up about any simulated trade. The charts and reports live on your computer.</p>
 
 <p align="center">
   <strong aria-current="page">English</strong> · <a href="readme/README.zh-CN.md">简体中文</a> · <a href="readme/README.zh-TW.md">繁體中文</a> · <a href="readme/README.ja.md">日本語</a> · <a href="readme/README.ko.md">한국어</a>
@@ -53,41 +53,45 @@ bash -o pipefail -c '
 
 Open **GlossaQuant Browser** on macOS or **GlossaQuant** from the app menu on Windows or Ubuntu.
 
-After the last workbench tab closes, the local service waits 60 seconds for reconnection. It stops once pending requests finish unless a desktop window is open or an active price, watchlist or script alert still needs monitoring. Paused and expired alerts do not keep it running. Use the launcher to reopen the workspace.
+Closed the tab by accident? You have 60 seconds to reconnect. Once pending requests finish, the service shuts down unless a desktop window is open or an active alert still needs monitoring. Paused and expired alerts don't keep it running.
 
 ### Connect your AI client
 
 In **Settings → Agent access**, generate the setup command for Codex, Claude Code or Qoder. Run it, then run the printed `mcp add` command. For WorkBuddy, add a [custom MCP connector](docs/agent.md#workbuddy).
 
-In a new chat, ask “Call `get_workbench_capabilities` and tell me just the version and number of tools.” This build returns **0.4.1 · 96 tools**.
+Start a new chat and ask “Can you reach GlossaQuant? Which workspace am I using?” If you keep separate workspaces for different projects, check the path before you go any further.
+
+### Update GlossaQuant
+
+Ask “Is there an update for GlossaQuant?” to check. Say “Go ahead and upgrade” to install it. You can also run the installed executable with `--check-update` or `--upgrade`. Save your work and let the service exit before upgrading. If your copy predates these commands, [update it once using the original installer](docs/agent.md#upgrading-an-existing-installation).
 
 [Connect your agent](#connect-your-agent) · [Skills and MCP](#how-skills-and-mcp-work-together) · [Research projects](docs/projects.md) · [Documentation](docs/README.md)
 
 ## What Skills and MCP do together
 
-A **Skill** guides the agent through the task. **MCP** lets it run each step in GlossaQuant and read the result. Try these two examples.
+Try changing a chart, then walk through one trade using the built-in demo prices. You can ask follow-up questions in the same chat.
 
-### Change a chart without losing your layout
+### Take a closer look at MACD
 
 Choose **Switch demo**, allow control of this window in **Settings → Agent access**, then close Settings. Send one message at a time.
 
-1. Keep the current symbol and interval. Add Bollinger Bands over the price chart and MACD in its own pane.
-2. Expand MACD so I can inspect the histogram.
-3. Restore the previous layout and keep both indicators.
+1. Add Bollinger Bands to this chart and put MACD underneath.
+2. Make that bottom panel bigger so I can see the bars.
+3. Go back to the previous layout. Keep both indicators.
 
 ![Local MCP adds Bollinger Bands and MACD, expands MACD, then restores the chart](readme/images/agent.en.gif)
 
-The [workbench Skill](skills/quant-workbench/SKILL.md) checks the active chart. MCP adds the two indicators with `set_chart_script`, expands MACD with `set_workbench_view` and restores the layout with `restore_workbench_view`. Both indicators stay on the chart.
+The panels return to their original sizes. Both indicators stay on the chart. If you have two charts open, you can say “the one on the left.”
 
-### Run a backtest and check the first trade
+### How much did the first trade make?
 
-> Use the built-in 1h demo and the [EMA 5/13 example](skills/quant-workbench/references/mcp.md#无缓存试跑). Start with USD 10,000. Buy one unit on a bullish crossover and close on a bearish crossover. Set fees and slippage to zero. Give me the run ID and closed trade count.
+> Try this on the hourly demo data. Buy one unit when the 5-period EMA crosses above the 13-period EMA. Sell when it crosses back below. Leave out fees and slippage for now.
 
-The [backtest Skill](skills/quant-backtest-run/SKILL.md) fixes the sample with `freeze_snapshot` and runs the Pine script with `run_backtest`. The example produced **336 bars and 7 closed trades**.
+[This example](skills/quant-workbench/references/mcp.md#无缓存试跑) starts with $10,000. It produces 7 closed trades across 336 hourly bars. Now ask about one of them.
 
-> Using the same run ID, give me the first entry and exit prices and show the calculation. Read the saved report without rerunning.
+> What did I pay on the first trade? What did I sell for, and how much did I make?
 
-The [audit Skill](skills/quant-backtest-audit/SKILL.md) checks `get_run_inputs` and `get_report`. The first simulated trade bought at **109.43** and sold at **122.20**, a gain of **USD 12.77** on one unit. These are demo values.
+The first purchase was at $109.43 and the sale was at $122.20. With one unit and no fees, the profit came to **$12.77**. Click the trade in the report to see where it happened on the chart.
 
 **Before sharing** · Your MCP client receives tool results, which can include local paths, scripts and trades. Check its data settings before connecting a real workspace. Keep account credentials and authorization links out of chat.
 
@@ -99,9 +103,9 @@ Try **Quick search → BB**. Select a thumbnail to compare the bands, their widt
 
 ## Research example · Test a Fed announcement window
 
-> I think stocks move more around Fed rate decisions. Could that help time entries? Test Supertrend on SPY.US daily bars, long only, short only and in both directions. Use the 18-case preset to compare after-fee results against unrestricted entries. Keep the evidence and reports in one project.
+> SPY seems to swing more when the Fed announces rates. Would my Supertrend strategy do better if I skipped new entries around those dates?
 
-There are two questions here. Are price moves larger after FOMC statements? Does filtering entries on those dates improve the strategy after costs?
+First, compare daily moves in SPY around announcements with moves on ordinary days. Then run the same strategy with and without the entry restriction. This example also breaks down the results by trade direction and commission.
 
 | What the agent runs locally | What you can inspect in GlossaQuant |
 | --- | --- |
@@ -109,9 +113,9 @@ There are two questions here. Are price moves larger after FOMC statements? Does
 | **Test the factor.** Match each event with a control on the same weekday, then test a delayed signal. | Signed returns and absolute moves side by side, sample counts and reasons for exclusions. |
 | **Run 18 backtests.** 3 directions × 3 entry rules (unrestricted, inside the window, outside it) × 2 commission rates (0.1%, 0.2%). | Net returns, maximum drawdown, trade counts and individual fills for each case, including cases with no trades. |
 
-**Follow up with an audit request**
+**Look at the first trade the filter skipped**
 
-> For short-only runs with 0.1% commission, compare unrestricted entries with entries inside the event window. Find the first skipped trade, if any. Check the signal and statement times in the saved evidence without rerunning the backtest.
+> Take the short trades with 0.1% commission. Which trade did the filter skip first? Had the Fed released its statement by then? Use the saved results.
 
 Use continuous US regular-session daily bars and a project with write access. The bundled FOMC calendar supplies publication times. Bring your own price data. The example checks signals at the close and simulates fills at the next open. [Follow the full study](docs/projects.md) · [Connect your agent](#connect-your-agent)
 
@@ -251,9 +255,9 @@ All windows share the same watchlists, script library, historical data, and save
 
 ## Choose a free market data source
 
-**Longbridge comes first for development and validation of every feature that uses market data.** Its OpenAPI covers the US, Hong Kong, and mainland China, with historical bars at multiple intervals and quote updates. Eligible accounts get free basic data. Coverage and update speed depend on the market and account permissions. [Longbridge coverage](https://open.longbridge.com/docs#quote-coverage) · [Market data pricing](https://open.longbridge.com/pricing)
+For a daily chart or a quick backtest, try Tencent Quotes or Yahoo Finance. Both provide daily bars for completed trading sessions.
 
-**Longbridge supports all the market-data workflows below and is the first choice for live monitoring.** Tencent Quotes and Yahoo Finance provide completed historical daily bars for charts and backtests.
+For intraday charts, live signals or alerts, connect Longbridge. It offers historical bars and quote updates for US, Hong Kong and mainland Chinese markets. Basic data is free for eligible accounts. Coverage and delays depend on your market and permissions. [Longbridge coverage](https://open.longbridge.com/docs#quote-coverage) · [Market data pricing](https://open.longbridge.com/pricing)
 
 | Data in GlossaQuant | Longbridge (recommended) | Tencent Quotes | Yahoo Finance |
 | --- | --- | --- | --- |
@@ -324,12 +328,12 @@ Use **Price alerts** for threshold conditions on an individual symbol, **Watchli
 
 ## Research projects
 
-Pin multiple script revisions, symbols and data snapshots in one project. In a new chat, use the project and task IDs to recover the original evidence. Try these follow-ups.
+A project keeps the exact script versions, symbols and prices you used together. In a new chat, you can pick up by asking about “the Fed study we worked on last week.”
 
-- **Resume a study** Open the FOMC project. List completed and failed cases, then resume only interrupted work. Keep the original reports.
-- **Add a factor** Calculate 20-day momentum on the same snapshot. Compare it with the event window on common dates. Reserve the last year for an out-of-sample test.
-- **Review a conclusion** How much of the drawdown change can fewer trades explain? Save the evidence, uncertainties and run IDs in the project notes.
-- **Export the comparison** Generate an offline HTML comparison of the baseline and the filtered run on the same data. Give me the local file link.
+- Which tests finished and which failed? Resume just the interrupted ones and keep the old reports.
+- Does 20-day momentum tell us anything more? Compare it with the Fed signal on matching dates. Save the last year for a final test.
+- Did drawdown shrink just because we traded less? Save what we know and what's still unclear, with links to the reports.
+- Put the filtered and unfiltered results side by side in a file I can open offline.
 
 [Research projects and recovery](docs/projects.md)
 
@@ -382,27 +386,36 @@ For manual MCP setup, use the **installed workbench executable** as the command 
 
 **Start with a read-only check in a new chat**
 
-> Call `get_workbench_capabilities` on `quant_workbench`. Tell me which workspace and research tools are available, then check existing projects and FOMC coverage. No downloads, writes or backtests yet.
+> Can you find my last Fed study and tell me how far the data goes? Don't download anything or run another test yet.
 
-Try asking your agent
+To revisit the moving average example, try asking
 
-> Write a Pine EMA crossover strategy. Save 5/13 and 8/21 as separate drafts, run both on the same frozen data, and compare return, drawdown, trade count, and fees.
+> If I switch from 5 and 13 to 8 and 21, which pair has the smaller drawdown? Use the same prices and save both reports.
 
 ### How Skills and MCP work together
 
-Describe the goal in your own words. Skills guide the research steps and checks. MCP lets your agent execute them in the workbench. Version 6 of the MCP contract exposes **1 capability query, 66 research tools and 29 workbench tools**. Here are a few combinations.
+Try “Switch the chart on the right to weekly.” GlossaQuant keeps the same symbol. If you've also been discussing a backtest and it's unclear which one you mean, your assistant can ask before making a change.
 
-| Ask your agent | Skills | Example MCP calls |
+| What you can ask | Related Skill | What to check |
 | --- | --- | --- |
-| Switch the right chart to SPY daily bars. | [Workbench](skills/quant-workbench/SKILL.md) | `get_workbench_views`<br>`set_chart_market` |
-| Scan my watchlist and show the matching symbols. | [Workbench](skills/quant-workbench/SKILL.md) | `start_screener`<br>`get_screener_scan` |
-| Find my last project and check coverage. | [Project](skills/quant-project/SKILL.md)<br>[Data](skills/quant-data/SKILL.md) | `get_project_overview`<br>`get_source_coverage` |
-| Write a new Pine revision, keep the baseline and test on the same snapshot. | [Pine authoring](skills/pine-script-authoring/SKILL.md)<br>[Backtest](skills/quant-backtest-run/SKILL.md) | `fork_draft`<br>`run_draft_backtest` |
-| Test the event window, then compare momentum and volatility. | [Factor research](skills/quant-factor-research/SKILL.md) | `run_event_study`<br>`compare_factors` |
-| Validate the plan and resume the interrupted batch. | [Task planning](skills/quant-research-planning/SKILL.md) | `validate_research_task`<br>`resume_research_task` |
-| Find the first differing fill and save the evidence in the project. | [Backtest audit](skills/quant-backtest-audit/SKILL.md)<br>[Research report](skills/quant-research-report/SKILL.md) | `compare_project_results`<br>`append_project_note` |
+| Show SPY daily on the right. Leave the left chart alone. | [Workbench](skills/quant-workbench/SKILL.md) | The symbol and interval on the right and any links between the charts. |
+| Which stocks on my watchlist are down at least 3% today? | [Workbench](skills/quant-workbench/SKILL.md) | The matching stocks, percentage moves and quote times. |
+| Where did we leave that study? | [Project](skills/quant-project/SKILL.md)<br>[Data](skills/quant-data/SKILL.md) | The last completed step and any gaps in the data. |
+| Change the fast average from 5 to 8. Keep the original. | [Pine authoring](skills/pine-script-authoring/SKILL.md)<br>[Backtest](skills/quant-backtest-run/SKILL.md) | Trades and drawdowns for both versions over the same dates. |
+| Does SPY fall more often on Fed days, or are the moves just bigger? | [Factor research](skills/quant-factor-research/SKILL.md) | The direction and size of the moves, measured separately. |
+| Did yesterday's batch finish? Pick up where it left off. | [Task planning](skills/quant-research-planning/SKILL.md) | How many tests finished and what remains. |
+| Find the first trade where the versions differ and save it in the project. | [Backtest audit](skills/quant-backtest-audit/SKILL.md)<br>[Research report](skills/quant-research-report/SKILL.md) | The two trade records and a note explaining the difference. |
 
-Project creation, writes to a specific project and control of the current window each require a separate grant. Saved research remains accessible with the window closed. The client advances batches in steps and can resume by task ID after a disconnect. All strategy orders are simulated.
+You grant access separately for creating a project, writing to it and controlling the current window. You can read saved reports with the window closed and pick up an interrupted batch later. All trades are simulated.
+
+<details>
+<summary>Want to know how it works?</summary>
+
+A Skill helps your assistant choose what to do and what to verify. MCP connects it to the workbench on your computer.
+
+[9 Skills and 96 MCP tools](skills/quant-workbench/references/mcp.md)
+
+</details>
 
 ## How the local workbench fits together
 

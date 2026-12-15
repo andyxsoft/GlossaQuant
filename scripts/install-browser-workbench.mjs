@@ -5,7 +5,9 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { awaitWorkbenchUpdate } from './await-workbench-update.mjs';
 
 const windows = process.platform === 'win32';
-if (!windows && process.platform !== 'linux') throw new Error('Mac 请用 sh scripts/setup.sh 安装桌面 App。');
+const mac = process.platform === 'darwin';
+if (mac && !process.env.WORKBENCH_INSTALL_DIR) throw new Error('Mac 独立网页版需要指定 WORKBENCH_INSTALL_DIR。');
+if (!windows && !mac && process.platform !== 'linux') throw new Error('不支持当前系统。');
 const localData = windows ? process.env.LOCALAPPDATA : join(homedir(), '.local', 'opt');
 const settingsRoot = windows ? process.env.APPDATA : (process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'));
 if (!localData || !settingsRoot) throw new Error('无法定位当前用户的应用和数据目录。');
@@ -46,9 +48,10 @@ run(process.execPath, [npm, 'run', 'build']);
 run(process.execPath, [npm, 'run', 'research:build']);
 run('cargo', ['build', '--release', '--locked', '--features', 'tauri/custom-protocol', '--manifest-path', 'src-tauri/Cargo.toml'],
   { env: { ...process.env, CARGO_TARGET_DIR: target } });
-installIndependentEngines();
+// The standalone Mac service keeps the workspace's existing optional engines.
+if (!mac) installIndependentEngines();
 await installProgram();
-if (!windows) await installLinuxShortcut();
+if (process.platform === 'linux') await installLinuxShortcut();
 console.log(`安装完成 ${join(installDir, program)}。`);
 
 function installIndependentEngines() {
@@ -83,6 +86,18 @@ async function installProgram() {
     await copyFile('src-tauri/icons/icon.png', join(stage, 'icon.png'));
     await writeFile(join(stage, 'workbench-id'), `${appId}\n`);
     await writeFile(join(stage, 'workbench-version'), `${version}\n`);
+    const commit = process.env.WORKBENCH_UPDATE_COMMIT;
+    if (commit && /^[0-9a-f]{40}$/.test(commit)) await writeFile(join(stage, 'workbench-commit'), `${commit}\n`);
+    if (mac) {
+      const executable = join(stage, program);
+      run('/usr/bin/strip', ['-S', '-x', executable]);
+      run('/usr/bin/codesign', ['--force', '--sign', '-', '--options', 'runtime',
+        '--identifier', `${appId}.web-service`, executable]);
+      run('/usr/bin/codesign', ['--verify', '--strict', executable]);
+      run('/usr/bin/codesign', ['--verify', '--strict', join(research, 'node')]);
+    }
+    const built = JSON.parse(execFileSync(join(stage, program), ['--version', '--json'], { encoding: 'utf8' }));
+    if (built.current !== version || !built.installSupported) throw new Error('新程序版本或安装标识校验失败。');
 
     const current = await lstat(installDir).catch(error => {
       if (error.code === 'ENOENT') return undefined;

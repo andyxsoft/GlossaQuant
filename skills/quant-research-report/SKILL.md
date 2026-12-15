@@ -1,11 +1,13 @@
 ---
 name: quant-research-report
-description: 汇总量化工作台项目研究结果、比较基线和候选、复核事件证据、解释回测差异及留存有引用的研究结论。
+description: 用 GlossaQuant 已有项目记录回答「哪组更稳」「上次结论是什么」「把这次结果记下来」。适用于比较、总结或按要求保存研究结论。
 metadata:
-  version: "2026.12.14.3"
+  version: "2026.12.15.1"
 ---
 
 # 将结论定位到证据
+
+先按用户关心的标准回答。说「更稳」时优先查原有标准，例如最大回撤或不同区间的表现。两项结论冲突就分别说明，不擅自替用户选优。找不到可比记录时说清缺口，不为写总结自动重跑。
 
 先用 quant_workbench 的 `get_project_overview` 明确项目和版本。只读问题查 `get_research_task`、`get_project_event`、`get_run_inputs`、`get_report`。输出引用到项目记录、因子修订、快照、实验和运行 ID。需要界面时用 `open_project` 或 `open_run`。
 

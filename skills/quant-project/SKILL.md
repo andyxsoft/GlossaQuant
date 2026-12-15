@@ -1,11 +1,13 @@
 ---
 name: quant-project
-description: 在量化工作台查找、打开或恢复研究项目，管理一组回测脚本、标的、快照、因子版本、实验引用和研究记录。
+description: 在 GlossaQuant 找回研究项目与固定版本，或按要求整理项目。适用于「昨天研究到哪了」「打开那份议息研究」「把这份结果留进去」。
 metadata:
-  version: "2026.12.14.3"
+  version: "2026.12.15.1"
 ---
 
 # 项目选择和固定证据
+
+先从主题、标的和最近一次成功操作定位项目。有两个候选时说出日期或标的让用户区分。「接着看」先报进度与未完成项，明确要求后才续跑或写入。
 
 先用 quant_workbench 的 `get_workbench_capabilities` 核对 workspace_directory、项目工具和权限。用户说“这个项目”时，有窗口许可才读 `get_project_context`。窗口关闭、编辑中、历史版本或同时命中多项时，用 `list_research_projects` 筛选并确认范围。不要默认最近一个。只读解释不需要写入许可。
 

@@ -4,18 +4,19 @@
 
 ## Connect a client
 
-In the installed workbench, choose **Settings → Agent access**. For WorkBuddy, follow the [custom connector setup](#workbuddy). For Codex, Claude Code or Qoder, select the matching client, install the nine bundled Skills using the command shown, then register the local STDIO server. Open a new chat and run `get_workbench_capabilities`. Confirm the workspace and available tools before writing anything. Project creation, writing to an existing project and window control each require a separate grant. Start with a [read-only project review](projects.md#english-walkthrough) if you already have results.
+In the installed workbench, choose **Settings → Agent access**. For WorkBuddy, follow the [custom connector setup](#workbuddy). For Codex, Claude Code or Qoder, select the matching client, install the nine bundled Skills using the command shown, then register the local STDIO server. In a new chat, ask “Which GlossaQuant workspace am I connected to?” Check the path before saving any changes. Project creation, writing to an existing project and window control each require a separate grant. Start with a [read-only project review](projects.md#english-walkthrough) if you already have results.
 
 ## 首次接入
 
 Codex、Claude Code 和 Qoder 使用工作台生成的安装命令。[WorkBuddy 的 MCP 配置](#workbuddy)可直接复制后替换本机路径。
 
 1. 在工作台打开 **设置 → Agent 接入**。为 Codex、Claude Code 或 Qoder 运行生成的 Skill 安装命令，再按输出注册 `quant_workbench`。其他支持 STDIO 的客户端可以使用输出中的程序路径与参数。
-2. 在新会话调用 `get_workbench_capabilities`。用当前连接返回的绝对路径确认所用程序、文档和研究数据。
+2. 新开对话，问「我现在用的是哪个工作区？」核对程序和数据的实际位置。需要排查连接时，可查看 `get_workbench_capabilities` 返回的下列字段。
 
 | 字段 | 用途 |
 | --- | --- |
 | `installation.executable` | 启动当前 MCP 的工作台程序，可用于核对注册命令。 |
+| `installation.upgrade_cli` | 为 `true` 时支持本机升级命令。 |
 | `installation.docs_directory` | 随该程序安装的文档目录。打开其中的 [README.md](README.md) 查阅索引。 |
 | `workspace_directory` | 当前连接实际使用的数据工作区。显式传入的 `--data-dir` 可以指向另一个工作区。 |
 | `mcp_version`、`contract_version`、`skill_bundle_version` | 当前 MCP 和随包 Skill 的版本，可与 App **设置 → Agent 接入** 对照。 |
@@ -26,6 +27,33 @@ Codex、Claude Code 和 Qoder 使用工作台生成的安装命令。[WorkBuddy 
 研究工具可在工作台窗口关闭时使用。操作图表和脚本库前，用户需要在当前工作台界面开启本机控制。
 
 授权后可用 `list_watchlist_scopes` 和 `read_watchlist` 查自选范围，用 `read_screener_result` 读最后一次已完成的选股或 Pine 筛选，用 `list_observations` 查已保存的草稿观察状态。筛选结果附带完成时间、范围、当前界面状态和分页。
+
+## Upgrading an existing installation
+
+Ask “Is there a newer version of GlossaQuant?” to check the latest stable tag. To install it, ask “Upgrade GlossaQuant.” The Skill uses a local terminal. Close the workbench first. An active alert can keep the service running, in which case the upgrade will stop and leave the alert alone.
+
+If you installed v0.4.1 from its release tag or use an older build, run the original installer once in the same location to get the new commands from `main`. Older builds may open a window when given an unknown flag. For a standalone Mac browser service, use the browser-only command below from the updated source directory. Keep your data outside the program directory. Refresh the client Skills and reconnect MCP, keeping any local edits.
+
+## 升级工作台
+
+先问「GlossaQuant 有更新吗？」。确认要安装时再说「帮我升级」。Skill 会沿用当前工作区。也可以直接把下面的参数传给「设置 → Agent 接入」中 `--agent-setup` 前面的程序。以 Mac 上默认安装的桌面版为例，独立网页版请把 `exe` 换成对应目录里的 `trading-workbench`。
+
+```sh
+exe="$HOME/Applications/GlossaQuant.app/Contents/MacOS/trading-workbench"
+"$exe" --version
+"$exe" --check-update
+"$exe" --upgrade
+```
+
+如果是从 v0.4.1 标签或更早的代码安装的，请先按原安装方式在原位置更新一次。旧程序遇到不认识的参数可能会打开窗口。Mac 独立网页版请从更新后的源码目录执行下面的命令，把路径换成原来的程序目录，工作区应单独存放。
+
+```sh
+WORKBENCH_INSTALL_DIR="/path/to/existing/web" sh scripts/setup.sh --browser-only
+```
+
+查版本时可以照常使用工作台。升级前保存任务并退出，网页全部关闭后通常需要等 60 秒。若后台提醒仍在运行，命令会停止并保留提醒设置。完成后从原入口重开，更新客户端里的 Skill，保留本地改动，再重连 MCP。
+
+自定义工作区沿用 `--data-dir` 和原路径。自动化可加 `--json`。要固定检查时的版本与提交，将返回的 `latest` 和 `commit` 分别传给 `--upgrade --to` 和 `--commit`。Windows PowerShell 用 `& $exe` 调用，返回 `started` 表示已启动安装。等 `outcome` 文件出现并核对标签与 `failed` 为 `false`，再运行 `--version`。
 
 ## WorkBuddy
 

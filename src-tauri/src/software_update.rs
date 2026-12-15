@@ -9,6 +9,8 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
+pub(crate) mod cli;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPOSITORY: &str = "andyxsoft/GlossaQuant";
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -29,14 +31,16 @@ struct Commit {
     sha: String,
 }
 
+fn valid_sha(sha: &str) -> bool {
+    sha.len() == 40
+        && sha
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
 impl Tag {
     fn version(&self) -> Option<[u64; 3]> {
-        let sha = &self.commit.sha;
-        if sha.len() != 40
-            || !sha
-                .bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-        {
+        if !valid_sha(&self.commit.sha) {
             return None;
         }
         version(self.name.strip_prefix('v')?)
@@ -92,6 +96,8 @@ struct Job {
     workspace: PathBuf,
     pid: u32,
     browser: bool,
+    #[serde(default)]
+    cli_from: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -130,24 +136,20 @@ fn installed_program() -> Option<(PathBuf, PathBuf)> {
     #[cfg(unix)]
     let program = fs::canonicalize(program).ok()?;
     let directory = program.parent()?;
+    if cli::browser_version(directory).as_deref() == Some(VERSION) {
+        return Some((program.clone(), directory.to_owned()));
+    }
     #[cfg(target_os = "macos")]
-    let directory = {
+    {
         let bundle = directory.parent()?.parent()?;
         if bundle.file_name()? != "GlossaQuant.app" || !bundle.join("Contents/Info.plist").is_file()
         {
             return None;
         }
-        bundle.parent()?
-    };
-    #[cfg(not(target_os = "macos"))]
-    if fs::read_to_string(directory.join("workbench-id"))
-        .ok()?
-        .trim()
-        != "local.trading.workbench"
-    {
-        return None;
+        Some((program.clone(), bundle.parent()?.to_owned()))
     }
-    Some((program.clone(), directory.to_path_buf()))
+    #[cfg(not(target_os = "macos"))]
+    None
 }
 
 fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
@@ -307,6 +309,7 @@ pub(crate) async fn install_software_update(
         workspace,
         pid: std::process::id(),
         browser,
+        cli_from: None,
     };
     if let Err(error) = start_worker(app.clone(), &directory, &job) {
         state.0.store(false, Ordering::Release);
@@ -316,35 +319,7 @@ pub(crate) async fn install_software_update(
 }
 
 fn start_worker(app: AppHandle, directory: &Path, job: &Job) -> UpdateResult<()> {
-    let lock = worker_lock(directory)?;
-    lock.try_lock()?;
-    let stage = tempfile::Builder::new()
-        .prefix(JOB_PREFIX)
-        .tempdir_in(directory)?;
-    write(&stage.path().join("job.json"), job)?;
-    let log = File::create(directory.join("install.log"))?;
-
-    #[cfg(windows)]
-    let mut command = {
-        let program = stage.path().join("updater.exe");
-        fs::copy(&job.program, &program)?;
-        Command::new(program)
-    };
-    #[cfg(not(windows))]
-    let mut command = Command::new(&job.program);
-
-    detach(&mut command);
-    // Release before spawn so only the worker owns the lock during installation.
-    drop(lock);
-    let mut child = command
-        .arg("--apply-software-update")
-        .arg(stage.path())
-        .current_dir(directory)
-        .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
-        .spawn()?;
-    let stage = stage.keep();
+    let (mut child, stage) = spawn_worker(directory, job)?;
     let directory = directory.to_path_buf();
     let target = job.tag.name.clone();
     tauri::async_runtime::spawn(async move {
@@ -378,15 +353,45 @@ fn start_worker(app: AppHandle, directory: &Path, job: &Job) -> UpdateResult<()>
     Ok(())
 }
 
+fn spawn_worker(directory: &Path, job: &Job) -> UpdateResult<(std::process::Child, PathBuf)> {
+    let lock = worker_lock(directory)?;
+    lock.try_lock()?;
+    let stage = tempfile::Builder::new()
+        .prefix(JOB_PREFIX)
+        .tempdir_in(directory)?;
+    write(&stage.path().join("job.json"), job)?;
+    let log = File::create(directory.join("install.log"))?;
+
+    #[cfg(windows)]
+    let mut command = {
+        let program = stage.path().join("updater.exe");
+        fs::copy(std::env::current_exe()?, &program)?;
+        Command::new(program)
+    };
+    #[cfg(not(windows))]
+    let mut command = Command::new(&job.program);
+
+    detach(&mut command);
+    // Release before spawn so only the worker owns the lock during installation.
+    drop(lock);
+    let child = command
+        .arg("--apply-software-update")
+        .arg(stage.path())
+        .current_dir(directory)
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .spawn()?;
+    Ok((child, stage.keep()))
+}
+
 pub(crate) fn run_worker(stage: &Path) -> UpdateResult<()> {
     let job: Job =
         read(&stage.join("job.json")).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
     let directory = stage
         .parent()
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let lock = worker_lock(directory)?;
-    lock.try_lock()?;
-    let install = tauri::async_runtime::block_on(prepare_and_install(stage, &job));
+    let install = install_locked(directory, stage, &job);
     if let Err(error) = &install {
         eprintln!("GlossaQuant {}: {error}", job.tag.name);
     }
@@ -400,8 +405,15 @@ pub(crate) fn run_worker(stage: &Path) -> UpdateResult<()> {
             failed: install.is_err(),
         },
     );
-    drop(lock);
-    if ready {
+    if job.cli_from.is_some() {
+        write(
+            &stage.join("outcome.json"),
+            &Outcome {
+                tag: job.tag.name.clone(),
+                failed: install.is_err(),
+            },
+        )?;
+    } else if ready {
         let mut command = Command::new(&job.program);
         if job.browser {
             command.arg("--browser");
@@ -415,6 +427,18 @@ pub(crate) fn run_worker(stage: &Path) -> UpdateResult<()> {
             .spawn()?;
     }
     install
+}
+
+fn install_locked(directory: &Path, stage: &Path, job: &Job) -> UpdateResult<()> {
+    let lock = worker_lock(directory)?;
+    lock.try_lock()
+        .map_err(|_| "其他升级正在执行，请稍后重试。")?;
+    let _service = if job.cli_from.is_some() {
+        Some(cli::reserve_workspace(&job.workspace)?)
+    } else {
+        None
+    };
+    tauri::async_runtime::block_on(prepare_and_install(stage, job))
 }
 
 fn detach(command: &mut Command) {
@@ -435,7 +459,9 @@ async fn prepare_and_install(stage: &Path, job: &Job) -> UpdateResult<()> {
         .tag
         .version()
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
-    if version(VERSION).is_none_or(|current| candidate <= current) {
+    if version(job.cli_from.as_deref().unwrap_or(VERSION))
+        .is_none_or(|current| candidate <= current)
+    {
         return Err(io::Error::other("The target version must be newer.").into());
     }
     let archive = stage.join("source.tar.gz");
@@ -470,6 +496,18 @@ async fn prepare_and_install(stage: &Path, job: &Job) -> UpdateResult<()> {
     if !extracted.success() {
         return Err(io::Error::other("Could not extract the source archive.").into());
     }
+    let install = install_source(stage, job, &source);
+    if job.cli_from.is_some() {
+        let log = job.workspace.join("software-update/install.log");
+        if log.is_file() {
+            return install
+                .map_err(|error| format!("{error} 升级日志路径 {}", log.display()).into());
+        }
+    }
+    install
+}
+
+fn install_source(stage: &Path, job: &Job, source: &Path) -> UpdateResult<()> {
     let package: serde_json::Value = read(&source.join("package.json"))
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
     if package.get("version").and_then(|value| value.as_str()) != job.tag.name.strip_prefix('v') {
@@ -493,27 +531,52 @@ async fn prepare_and_install(stage: &Path, job: &Job) -> UpdateResult<()> {
         } else {
             "scripts/setup-linux.sh"
         });
+        if cfg!(target_os = "macos") && job.program.parent() == Some(&job.install_dir) {
+            command.arg("--browser-only");
+        }
         command
     };
     for (key, _) in std::env::vars_os() {
         let name = key.to_string_lossy().to_ascii_uppercase();
-        if name.starts_with("LONGBRIDGE_") || matches!(name.as_str(), "GH_TOKEN" | "GITHUB_TOKEN") {
+        if name.starts_with("LONGBRIDGE_")
+            || name.starts_with("LONGPORT_")
+            || matches!(name.as_str(), "GH_TOKEN" | "GITHUB_TOKEN")
+        {
             installer.env_remove(key);
         }
     }
-    let status = installer
-        .current_dir(&source)
+    installer
+        .current_dir(source)
         .env("WORKBENCH_INSTALL_DIR", &job.install_dir)
         .env("WORKBENCH_DATA_DIR", &job.workspace)
-        .env("WORKBENCH_UPDATE_GATE", stage.join("ready"))
-        .env("WORKBENCH_UPDATE_PARENT_PID", job.pid.to_string())
-        .env("WORKBENCH_UPDATE_FROM_VERSION", VERSION)
-        .status()?;
-    if !status.success() || !stage.join("ready").is_file() {
+        .env("WORKBENCH_UPDATE_COMMIT", &job.tag.commit.sha)
+        .env(
+            "WORKBENCH_UPDATE_FROM_VERSION",
+            job.cli_from.as_deref().unwrap_or(VERSION),
+        );
+    if job.cli_from.is_some() {
+        installer
+            .env_remove("WORKBENCH_UPDATE_GATE")
+            .env_remove("WORKBENCH_UPDATE_PARENT_PID");
+        #[cfg(not(windows))]
+        {
+            let log = File::create(stage.parent().unwrap().join("install.log"))?;
+            installer.stdout(log.try_clone()?).stderr(log);
+        }
+    } else {
+        installer
+            .env("WORKBENCH_UPDATE_GATE", stage.join("ready"))
+            .env("WORKBENCH_UPDATE_PARENT_PID", job.pid.to_string());
+    }
+    let status = installer.status()?;
+    if !status.success() || (job.cli_from.is_none() && !stage.join("ready").is_file()) {
         return Err(io::Error::other(format!(
             "The installer did not complete the upgrade ({status})."
         ))
         .into());
+    }
+    if job.cli_from.is_some() {
+        cli::verify_install(job)?;
     }
     Ok(())
 }

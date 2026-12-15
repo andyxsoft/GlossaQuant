@@ -2,8 +2,9 @@
 set -eu
 
 usage() {
-  printf '%s\n' '用法：sh scripts/setup.sh [--check]' \
+  printf '%s\n' '用法：sh scripts/setup.sh [--check|--browser-only]' \
     '默认检测环境、构建并安装 App。--check 只检测。' \
+    '--browser-only 只安装网页服务，需指定独立的 WORKBENCH_INSTALL_DIR。' \
     '安装目录默认为 ~/Applications，可通过 WORKBENCH_INSTALL_DIR 指定绝对路径。' \
     '使用自定义目录时，访达的 ~/Applications 中会保留应用入口。'
 }
@@ -15,10 +16,13 @@ fail() {
 
 case "${1:-}" in
   --help|-h) usage; exit 0 ;;
-  ''|--check) [ "$#" -le 1 ] || { usage >&2; exit 2; } ;;
+  ''|--check|--browser-only) [ "$#" -le 1 ] || { usage >&2; exit 2; } ;;
   *) usage >&2; exit 2 ;;
 esac
 mode=${1:-install}
+if [ "$mode" = --browser-only ] && [ -z "${WORKBENCH_INSTALL_DIR:-}" ]; then
+  fail '网页服务需要单独指定 WORKBENCH_INSTALL_DIR。'
+fi
 
 cd "$(dirname "$0")/.."
 repo=$(pwd -P)
@@ -180,7 +184,11 @@ bundle_id=$(node -p 'require("./src-tauri/tauri.conf.json").identifier')
 app="$target/release/bundle/macos/$product_name.app"
 
 printf '%s\n' '安装锁定的项目依赖…'
-npm ci --include=dev --include=optional --no-audit --no-fund || fail 'npm ci 失败，已有 App 保留。'
+npm ci --include=dev --include=optional --no-audit --no-fund || fail 'npm ci 失败，已有安装保留。'
+if [ "$mode" = --browser-only ]; then
+  npm run workbench:install
+  exit 0
+fi
 printf '%s\n' '构建桌面 App…'
 npm run desktop:build -- --ci -- --locked || fail '桌面构建失败，已有 App 保留。'
 [ -d "$app" ] || fail "未找到桌面构建产物 ${app}。"

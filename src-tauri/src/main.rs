@@ -449,6 +449,9 @@ fn main() {
 
     let mut args = std::env::args_os().skip(1);
     let startup = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+        Some(action @ ("--version" | "--check-update" | "--upgrade" | "--help")) => {
+            std::process::exit(software_update::cli::run(action, args));
+        }
         Some("--research-mcp") => research::launch_mcp(args),
         Some("--agent-setup") => research::launch_agent_setup(args),
         #[cfg(windows)]
