@@ -1,4 +1,4 @@
-import type { ScoringWindow, StrategyResult } from './pine';
+import type { DrawdownEpisode, ScoringWindow, StrategyResult } from './pine';
 
 interface PerformancePoint { time: number; value: number }
 interface MarketClose { time: number; close: number }
@@ -28,6 +28,7 @@ export interface BacktestPerformance {
   benchmarkReturn?: number;
   excessReturn?: number;
   maxCloseDrawdown?: number;
+  closeDrawdown?: DrawdownEpisode;
 }
 
 export function performanceReturn(value: number, capital: number) {
@@ -75,22 +76,40 @@ export function buildBacktestPerformance(dataset: { candles: readonly MarketClos
   const capital = result.initialCapital;
   if (!Number.isFinite(capital) || capital <= 0) return { equity, benchmark: [], drawdown: [] };
 
-  let peak = capital;
-  let maxCloseDrawdown: number | undefined;
-  const drawdown: PerformancePoint[] = [];
-  for (const point of equity) {
-    peak = Math.max(peak, point.value);
-    const value = performanceReturn(point.value, peak);
-    if (value === undefined) continue;
-    drawdown.push({ time: point.time, value });
-    maxCloseDrawdown = Math.max(maxCloseDrawdown ?? 0, -value);
-  }
+  const { drawdown, maxCloseDrawdown, closeDrawdown } = closingDrawdowns(equity, capital);
   const benchmark = buyAndHold(scoringWindow ? dataset.candles.filter(includes) : dataset.candles, equity, capital);
   const finalEquity = equity.at(-1)?.value;
   const finalBenchmark = benchmark.at(-1)?.value;
   const strategyReturn = finalEquity === undefined ? undefined : performanceReturn(finalEquity, capital);
   const benchmarkReturn = finalBenchmark === undefined ? undefined : performanceReturn(finalBenchmark, capital);
   const excess = strategyReturn === undefined || benchmarkReturn === undefined ? undefined : strategyReturn - benchmarkReturn;
-  return { initialCapital: capital, equity, benchmark, drawdown, scoringWindow, strategyReturn, benchmarkReturn, maxCloseDrawdown,
+  return { initialCapital: capital, equity, benchmark, drawdown, scoringWindow, strategyReturn, benchmarkReturn, maxCloseDrawdown, closeDrawdown,
     excessReturn: excess !== undefined && Number.isFinite(excess) ? excess : undefined };
+}
+
+// Keep the first occurrence of an equal high or maximum decline. The first bar
+// labels the initial-capital baseline, even when its closing value differs.
+export function closingDrawdowns(equity: readonly PerformancePoint[], capital: number) {
+  let peak = capital;
+  let peakTime = equity[0]?.time;
+  let maxCloseDrawdown: number | undefined;
+  let closeDrawdown: DrawdownEpisode | undefined;
+  const drawdown: PerformancePoint[] = [];
+  for (const point of equity) {
+    if (point.value > peak) {
+      peak = point.value;
+      peakTime = point.time;
+    }
+    const value = performanceReturn(point.value, peak);
+    if (value === undefined) continue;
+    drawdown.push({ time: point.time, value });
+    if (-value > (maxCloseDrawdown ?? 0)) {
+      closeDrawdown = { percent: -value, peakTime, peakEquity: peak, peakIsInitial: peak === capital,
+        troughTime: point.time, troughEquity: point.value };
+    } else if (closeDrawdown && closeDrawdown.recoveredAtClose === undefined && point.value >= closeDrawdown.peakEquity) {
+      closeDrawdown.recoveredAtClose = point.time;
+    }
+    maxCloseDrawdown = Math.max(maxCloseDrawdown ?? 0, -value);
+  }
+  return { drawdown, maxCloseDrawdown, closeDrawdown };
 }

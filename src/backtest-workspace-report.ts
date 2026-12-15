@@ -1,3 +1,4 @@
+import { renderBacktestAudit } from './backtest-audit-view';
 import { CandlestickSeries, createChart, type ISeriesApi } from 'lightweight-charts';
 import type { BacktestCsvProvenance } from './backtest-csv';
 import { supertrendBacktestLabels } from './backtest-preset-labels';
@@ -24,12 +25,13 @@ const copy = {
   replay: ['从头回放', 'Replay from start'], risks: ['风险事件', 'Risk events'],
   marginLong: ['多头保证金', 'Long margin'], marginShort: ['空头保证金', 'Short margin'],
   stopLoss: ['持仓止损', 'Position stop loss'], takeProfit: ['持仓止盈', 'Position take profit'],
-  haltDrawdown: ['账户回撤停机', 'Account drawdown halt'], marginWarning: ['距强平价预警', 'Liquidation distance warning'],
+  haltDrawdown: ['收盘净值回撤停机', 'Closing drawdown halt'], marginWarning: ['距强平价预警', 'Liquidation distance warning'],
   frozen: ['冻结行情', 'Frozen price data'], fit: ['显示全部', 'Fit all'], time: ['时间', 'Time'],
   open: ['开盘', 'Open'], high: ['最高', 'High'], low: ['最低', 'Low'], close: ['收盘', 'Close'],
   entry: ['入场', 'Entry'], exit: ['出场', 'Exit'], range: ['交易区间', 'Trade range'],
   initial: ['初始资金', 'Initial capital'], final: ['期末净值', 'Final equity'], returns: ['总收益率', 'Total return'],
-  profit: ['已实现净盈亏', 'Realized net P&L'], float: ['持仓净盈亏', 'Open net P&L'], drawdown: ['最大回撤', 'Max drawdown'],
+  profit: ['已实现净盈亏', 'Realized net P&L'], float: ['持仓净盈亏', 'Open net P&L'], drawdown: ['引擎最大回撤', 'Engine max drawdown'],
+  intrabar: ['柱内最大回撤', 'Max intrabar drawdown'], closeDrawdown: ['收盘净值最大回撤', 'Max closing equity drawdown'],
   win: ['平仓胜率', 'Win rate'], fees: ['模拟手续费合计', 'Total simulated commission'],
   closed: ['平仓', 'Closed'], positions: ['持仓', 'Open'],
   timeBasis: ['文件时间口径', 'File timestamp convention'], symbol: ['标的', 'Symbol'], period: ['周期', 'Interval'],
@@ -102,6 +104,7 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
     <div data-bwr-run hidden>
       <header class="backtest-workspace-run-title"><h2 data-bwr-title></h2><p class="meta" data-bwr-subtitle></p></header>
       <dl class="backtest-workspace-metrics" data-bwr-metrics></dl>
+      <div data-bwr-audit></div>
       <nav class="backtest-workspace-report-nav" aria-label="Backtest report">
         <button class="button" type="button" data-bwr-tab="performance" data-bwr-label="performance"></button>
         <button class="button" type="button" data-bwr-tab="trades" data-bwr-label="trades"></button>
@@ -244,12 +247,16 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
     find('[data-bwr-title]').textContent = preset?.name ?? (run.id.startsWith('preview:') && run.pine_source ? t(run.name) : run.name);
     find('[data-bwr-subtitle]').textContent = [dataset.name, run.period ?? (dataset.cadenceLabel && t(dataset.cadenceLabel)), source,
       scored ? `${label('scored')} · ${scored}` : range].filter(Boolean).join(' · ');
+    if (performance) renderBacktestAudit(find('[data-bwr-audit]'), strategy, performance, dataset.interval, getLocale(), translateLabel);
+    const riskPercent = (value: number) => new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 5 }).format(value) + '%';
     const metrics: Metric[] = [
       { title: label('initial'), value: m(strategy.initialCapital) }, { title: label('final'), value: m(strategy.finalEquity) },
       { title: label('returns'), value: performance?.strategyReturn === undefined ? '—' : pct(performance.strategyReturn), tone: performance?.strategyReturn },
       { title: label('profit'), value: m(strategy.netProfit), tone: strategy.netProfit },
       { title: label('float'), value: m(strategy.openProfit), tone: strategy.openProfit },
-      { title: label('drawdown'), value: pct(Math.abs(strategy.maxDrawdownPercent)) },
+      { title: label(strategy.pineVersion || strategy.marginLong !== undefined ? 'intrabar' : 'drawdown'),
+        value: riskPercent(Math.abs(strategy.maxDrawdownPercent)) },
+      { title: label('closeDrawdown'), value: performance?.maxCloseDrawdown === undefined ? '—' : riskPercent(performance.maxCloseDrawdown) },
       { title: label('win'), value: strategy.closedTrades.length ? percent.format(strategy.wins / strategy.closedTrades.length) : '—' },
       { title: label('fees'), value: m([...strategy.closedTrades, ...strategy.openTrades].reduce((sum, trade) => sum + (trade.commission ?? 0), 0)) },
       ...backtestBenchmarkMetrics(performance).map(({ label: key, value, unit }) => ({ title: t(key),

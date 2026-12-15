@@ -12,6 +12,8 @@
 
 用 `get_run_performance` 核对报告指标、分期和计分边界。独立结果使用同一个基准计算，记录 `reason_code` 或 `verification_id`。需要预热期禁止下单的策略暂不在独立 Pine 引擎覆盖范围内。前向观察资格可用 `get_observation_eligibility` 单独确认。
 
+先看 `get_report` 的 `stats.orderAudit` 和分页 `orders`。旧档为 null 时不能判断是否取消。调用没有产生委托、期末待处理、过滤、取消与成交分开说明。只有 `reason=insufficient_margin` 才按保证金不足解释，并标注根据取消状态和资金复核推定。核对估量参考价、实际成交价、数量、可用权益和含费占款。负现金是买入扣费后、强平前的试算，未计融资利息。若 omitted 大于零，说明诊断仅覆盖已保存记录。
+
 当前会话暴露 `quant_workbench` 时，用 `list_runs` 找运行。按同一 `run_id` 用 `get_report` 读取指纹及分页成交，用 `get_run_inputs` 取得归档源码或 Python 模板参数和实际设置，用 `get_run_equity` 分页读取逐根净值。每次 limit 最多 100，按 equity.total 和已读条数增加 offset。说明回撤时把引擎摘要的 maxDrawdownPercent 与 get_run_performance 的收盘净值回撤分开列出。按逐根收盘净值解释峰谷和恢复，口径不同或原因不明时说明限制。用 `get_run_plots` 列出并分页读取已归档的数值或布尔 Pine 输出，核对实际显式信号。需要匹配 OHLCV 时，按关联 `snapshot_id` 用 `get_snapshot`，设置 `include_candles:true`。按数据的时间口径对齐样本与净值。旧 Pine 运行未保存原稿时记录可核对的证据范围。同引擎复跑用 `rerun_backtest`，记录原 ID、新 ID 与版本以验证可重复性。
 
 | 要验证什么 | 实际做法 | 能给出的结论 |

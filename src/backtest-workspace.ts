@@ -20,7 +20,7 @@ import type { StoredRun } from './research-workspace';
 import { createHistoryFilters, historyRunMetadata, type HistoryRun } from './research-history';
 import { createPineEditor } from './pine-editor';
 import { createParameterField } from './parameters';
-import { maxScriptSize } from './pine';
+import { maxScriptSize, newStrategySource } from './pine';
 import { inspectPineStrategy } from './pine-worker-client';
 import type { PineInputValue } from './pine';
 import { parsePineTradeProperties, type PineTradeProperties } from './pine-trade-properties';
@@ -34,7 +34,7 @@ const riskFields = [
   { name: 'margin_warning_pct', label: ['距强平价预警 (%)', 'Liquidation distance warning (%)'], max: 100 },
   { name: 'stop_loss_pct', label: ['持仓止损 (%)', 'Position stop loss (%)'], max: 100 },
   { name: 'take_profit_pct', label: ['持仓止盈 (%)', 'Position take profit (%)'] },
-  { name: 'max_drawdown_pct', label: ['账户回撤停机 (%)', 'Account drawdown halt (%)'], max: 100 },
+  { name: 'max_drawdown_pct', label: ['收盘净值回撤停机 (%)', 'Closing drawdown halt (%)'], max: 100 },
 ] as const;
 
 const evaluationLabels = {
@@ -49,8 +49,7 @@ const evaluationLabels = {
 const evaluationCopy = (key: keyof typeof evaluationLabels) =>
   `<span data-evaluation-copy="${key}" data-i18n-ignore>${translateLabel(evaluationLabels[key])}</span>`;
 
-const starter = `//@version=6
-strategy("我的策略", overlay = true, initial_capital = 10000)
+const starter = `${newStrategySource('我的策略', 10_000, true)}
 
 fast = ta.sma(close, input.int(3, "快线周期", minval = 2))
 slow = ta.sma(close, input.int(7, "慢线周期", minval = 3))
@@ -656,8 +655,8 @@ export function createIndependentBacktest(options: {
       '风控按收盘确认，下一根开盘撮合。回撤以账户净值峰值计算，触发后停止新开仓。风控阈值设为 0 时关闭。',
       'Risk checks at close and exits at the next open. Drawdown uses peak equity and halts new entries. Set a threshold to 0 to disable it.',
     ] : [
-      '风险阈值按收盘确认，下一根 K 线撮合。回撤以账户净值峰值为基准，触发后停止新开仓。0 关闭对应阈值。',
-      'Thresholds are checked at close and exit on the next bar. Drawdown uses peak equity and halts new entries. A value of 0 disables the threshold.',
+      '收盘净值回撤达到阈值后停止开仓，下一根撮合。保证金为 0 会关闭对应方向的资金检查。100% 按成交本金检查，费用仍可能触发强平。',
+      'Closing drawdown halts entries and exits on the next bar. Zero margin disables funding checks on that side. At 100%, fees can still trigger liquidation.',
     ]);
     for (const setting of riskFields) {
       root.querySelector<HTMLElement>(`[data-risk-label="${setting.name}"]`)!.textContent = translateLabel(setting.label);
@@ -682,6 +681,7 @@ export function createIndependentBacktest(options: {
     find('fee-label').textContent = t(feeLabel[control('commission-type').value as keyof typeof feeLabel] ?? '手续费');
     find('trade-note').textContent = python ? t('现金账户，只做多。金额和比例按信号收盘价换算股数，下一根开盘撮合。') : [
       mode.value === 'override' ? undefined : t('直接修改任一交易或风控参数，即可覆盖本次回测。'),
+      inspection?.pineVersion && 'Pine v' + inspection.pineVersion,
       inspection?.currency, inspection?.processOrdersOnClose === undefined ? undefined : t(inspection.processOrdersOnClose ? '收盘撮合' : '下一根开盘撮合'),
       activeDraft?.execution?.trade_properties && mode.value === 'override'
         ? translateLabel(['留空的交易属性沿用草稿设置。脚本指定的委托数量优先。', 'Blank fields inherit the draft settings. Explicit order sizes in the script take priority.'])

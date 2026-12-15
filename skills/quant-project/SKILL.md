@@ -2,7 +2,7 @@
 name: quant-project
 description: 在 GlossaQuant 找回研究项目与固定版本，或按要求整理项目。适用于「昨天研究到哪了」「打开那份议息研究」「把这份结果留进去」。
 metadata:
-  version: "2026.12.15.1"
+  version: "2026.12.15.2"
 ---
 
 # 项目选择和固定证据

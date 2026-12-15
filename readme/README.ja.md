@@ -330,6 +330,8 @@ npm run dev
 
 シグナルのルール、初期資金、注文数量、手数料、約定時点をそろえたうえで、模擬約定、手数料、資産曲線など共通の結果を比較します。
 
+注文が約定しなかった理由や、終値ベースのドローダウンがバー内のドローダウンを上回る理由は、[Pine バックテストの検証ガイド](../docs/agent.md#pine-backtest-review)で確認できます。
+
 ![PineTS と OpenPineScript の SMA 戦略を照合した英語の独立検証レポート](images/independent-verification.png)
 
 *英語のレポートは SMA デモの PineTS と OpenPineScript の照合結果です。同じサンプルを ML4T で独立に実行した最終資産額も一致しました。*

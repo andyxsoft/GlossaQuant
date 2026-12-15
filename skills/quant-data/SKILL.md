@@ -2,7 +2,7 @@
 name: quant-data
 description: 检查 GlossaQuant 已有行情、新闻、事件与快照的来源、覆盖和缺口。适用于「这些数据够用吗」「怎么少了几天」「当时能看到这条消息吗」。
 metadata:
-  version: "2026.12.15.1"
+  version: "2026.12.15.2"
 ---
 
 # 核实来源和冻结输入

@@ -94,6 +94,69 @@ Replace `command` with your installed executable. On Windows, escape each backsl
 
 先核对 `workspace_directory`。用 `list_research_projects` 和 `get_project_overview` 确认项目。存在同名项目时按 ID 区分。用 `get_snapshot` 核对数据，使用原草稿修订检查参数。没有项目时可在工作台创建一个，添加脚本修订和行情快照。需要对照实验时，基线和候选应使用同一段行情和相同计分口径。
 
+## Pine backtest review
+
+Open a saved PineTS report and compare **Orders and funding** with **Drawdown and recovery**. Check the effective margins in `get_run_inputs` before comparing runs. A gap can change the cash needed at the next open. Closing equity includes open gains, so its peak can differ from the peak used for intrabar drawdown. The workbench uses closing equity for its account drawdown halt.
+
+### 复核委托、资金与回撤
+
+> 请只读复核这次 Pine 回测。先核对版本和保证金，再找出首笔未成交的开仓委托。列出信号价、资金检查价和所需保证金。分别说明柱内和收盘最大回撤的峰谷、恢复时间，以及哪个口径会触发停机。缺少证据时请标明。
+
+在已保存的报告或离线 HTML 中展开 **委托与资金** 和 **回撤计算与恢复**。通过 MCP 查询时，用同一个 `run_id` 依次检查下面三项。
+
+1. **执行设置**。读 `get_run_inputs.settings`。在 PineTS 中，省略保证金时 v5 默认 0%，v6 默认 100%。显式设置优先。内置 Powertrend 已迁至 v6，保留多空各 0% 的历史设置。0% 表示该保证金检查不限制开仓，不能据此认定账户有足额现金。
+2. **委托与资金**。`get_report` 的 `orders` 和 `trades` 共用 `limit` 和 `offset`，总数分别统计。旧档的 `orders` 可能为 `null`。最多保留前 4,096 次调用，截断量见 `stats.orderAudit.omitted`。资金诊断仅覆盖保留的记录。对于空仓时单独提交、下一根开盘处理的市价单，若能可靠还原检查价且所需保证金超过可用权益，报告会将取消原因推断为 `insufficient_margin`。多头的 `cashAfterFill` 是扣除成交金额和手续费后、可能强平前的现金，模拟未计融资利息。
+3. **回撤与恢复**。`get_run_performance.performance` 中，`max_intrabar_drawdown_percent` 采用引擎的柱内不利价格口径，持仓浮盈不抬高已实现权益上限。`max_close_drawdown_percent` 按当前周期收盘净值计算，浮盈会抬高前高，工作台的账户回撤停机按此判断。因此收盘回撤可能更大。`close_drawdown` 和 `intrabar_drawdown` 提供能定位的峰谷及首次收盘恢复时间。没有日收盘净值时，`max_daily_close_drawdown_percent` 为空。
+
+### 独立 Pine 研究的保存与复跑
+
+以下命令需要本项目源码中的 [pine-replay.mjs](../scripts/pine-replay.mjs) 和 Node.js 22.20 或更高版本。在工作台外批量执行时，每组输入保存一份记录。已有工作台运行可直接按 `run_id` 查看，或用 `rerun_backtest` 对原快照复跑。只剩下收益表时无法补发历史编号。
+
+将以下合成月线保存为 `input.json`。时间是 UTC 秒，日线及以上按交易日期，分时数据另填 `provenance.time_basis` 为 `bar_open` 或 `bar_close`。需要复原执行设置时，按原运行传入 `inputs`、`tradeProperties`、`tickSize` 和 `warmupBars`。保留外部处理所用的日历、时区、复权方法和数据版本。若使用外部条件，在 `versions` 中按原顺序逐项记录柱索引、时间、月键、版本和可用时间，可附原始观测值及条件。可用时间未知时填 `unknown`，不能据此断言当时已可见。
+
+```json
+{
+  "name": "合成月线",
+  "source": "//@version=6\nstrategy(\"Demo\", initial_capital=100000, default_qty_type=strategy.percent_of_equity, default_qty_value=80, commission_type=strategy.commission.percent, commission_value=0.1, margin_long=100, margin_short=100, slippage=0, process_orders_on_close=false)\nif bar_index == 0\n    strategy.entry(\"L\", strategy.long)\nplot(close)",
+  "dataset": {
+    "source": "csv", "name": "TEST", "interval": 2592000, "pineTimeframe": "1M", "hasVolume": true,
+    "candles": [
+      {"time": 1577836800, "open": 100, "high": 100, "low": 100, "close": 100, "volume": 100000},
+      {"time": 1580515200, "open": 100, "high": 150, "low": 100, "close": 150, "volume": 100000},
+      {"time": 1583020800, "open": 150, "high": 150, "low": 110, "close": 110, "volume": 100000}
+    ]
+  },
+  "provenance": {
+    "dataset_id": "synthetic-v1", "calendar": "synthetic", "time_zone": "UTC",
+    "period": "1M", "price_basis": "unknown", "adjustment": "none",
+    "versions": [{"bar_index": 1, "time": 1580515200, "month": "2020-02", "version": "v1", "available_at": "unknown"}]
+  }
+}
+```
+
+在源码根目录执行以下命令。示例在 macOS 或 Linux 上创建临时工作区。目标目录是工作台数据根目录。要在历史列表打开新运行，工作台需使用同一目录。
+
+```bash
+npm ci
+npm run research:build
+workdir="$(mktemp -d)"
+node scripts/pine-replay.mjs pack input.json "$workdir/a.json"
+node scripts/pine-replay.mjs replay "$workdir/a.json" "$workdir/workspace"
+```
+
+`pack` 在临时目录重新计算，保存原始输入、指纹、运行器版本及哈希、生成的输出、委托、成交和净值，不覆盖已有文件。明确标记的自然月线可从 30 天名义间隔转换为工作台月线，原始柱标签不变。`replay` 先检验记录和运行器指纹，隔离复跑并核对完整结果，通过后才在目标工作区冻结样本、运行并返回新的 `snapshot_id` 和 `run_id`。本例首笔成交价为 100，期末权益约 107,912.09。缺失行情、索引和时间错配、运行器变更都会报错，不拉取新行情。
+
+在同一终端把示例的 `"version": "v1"` 改为 `"version": "v2"` 后再执行以下命令。
+
+```bash
+node scripts/pine-replay.mjs pack input.json "$workdir/b.json"
+node scripts/pine-replay.mjs diff "$workdir/a.json" "$workdir/b.json"
+```
+
+检查 `first_difference` 的时间、月份和两侧原始记录。此例最早差异为 2020-02，仅版本标记改变，结果相同。若只修改源码或全局处理说明，逐柱差异可能为空，仍应检查输入、源码、运行器和结果的比较字段。换起点时重新生成与原月键对应的索引。
+
+请单独保留完整记录文件。工作台只保留样本来源指纹和运行档案，无法仅靠运行编号还原外部处理。文件包含源码和行情，分享前检查授权和敏感信息。哈希能发现内容差异，不能验证来源真实性。
+
 ## 权限与恢复
 
 - 契约 6 提供 96 个 MCP 工具。以实际连接返回的工具列表为准。工具可见与当前允许写入是两个独立条件。

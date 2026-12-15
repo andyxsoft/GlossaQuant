@@ -2,7 +2,7 @@
 name: quant-workbench
 description: 在 GlossaQuant 看行情、调图、筛自选、设提醒、找回研究或检查升级。适用于「把右边放大」「接着上次的」「这个能测吗」等依赖工作台上下文的请求。
 metadata:
-  version: "2026.12.15.1"
+  version: "2026.12.15.2"
 ---
 
 # 使用 GlossaQuant

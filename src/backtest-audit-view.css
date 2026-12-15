@@ -1,0 +1,12 @@
+.backtest-audit { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.backtest-audit details { min-width: 0; flex: 1 1 225px; border-radius: 8px; border: 1px solid var(--edge); background: var(--surface); padding: 8px 12px; overflow-wrap: anywhere; }
+.backtest-audit details[open] { flex-basis: 100%; }
+.backtest-audit summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.backtest-audit p { margin: 5px 0; line-height: 1.6; color: var(--muted); }
+.backtest-audit details[open] > div, .backtest-audit article { margin-top: 8px; }
+.backtest-audit article { border-top: 1px solid var(--edge); padding-top: 8px; }
+.backtest-audit .audit-alert { color: var(--warning); }
+.backtest-audit .audit-controls { align-items: center; gap: 10px; }
+.backtest-audit .audit-controls:not([hidden]) { display: flex; }
+.backtest-audit button { font: inherit; border: 1px solid var(--edge); color: var(--accent); background: transparent; border-radius: 5px; padding: 3px 6px; cursor: pointer; }
+.backtest-audit button:disabled { opacity: .5; cursor: default; }

@@ -402,6 +402,10 @@ function reportStrategy(strategy) {
     positionSize, processOrdersOnClose, calcOnOrderFills, slippage, tickSize, commissionType, commissionValue,
     defaultQtyType, defaultQtyValue, warnings, scoringWindow } = strategy;
   return { initialCapital, finalEquity, netProfit, openProfit, maxDrawdown, maxDrawdownPercent, currency, wins,
+    pineVersion: strategy.pineVersion, marginLong: strategy.marginLong, marginShort: strategy.marginShort,
+    orderAudit: strategy.orderAudit, orders: strategy.orders, intrabarDrawdown: strategy.intrabarDrawdown,
+    maxCloseDrawdownPercent: strategy.maxCloseDrawdownPercent, dailyCloseDrawdownPercent: strategy.dailyCloseDrawdownPercent,
+    closeDrawdown: strategy.closeDrawdown,
     positionSize, processOrdersOnClose, calcOnOrderFills, slippage, tickSize, commissionType, commissionValue,
     defaultQtyType, defaultQtyValue, warnings, ...(scoringWindow && { scoringWindow }),
     equity: reportEquity(strategy.equity), openTrades: strategy.openTrades.map(reportTrade),
@@ -411,11 +415,16 @@ function reportStrategy(strategy) {
 }
 
 function performanceSummary(dataset, strategy) {
-  const { strategyReturn, benchmarkReturn, excessReturn, maxCloseDrawdown } = buildBacktestPerformance(dataset, strategy);
+  const { strategyReturn, benchmarkReturn, excessReturn, maxCloseDrawdown, closeDrawdown } = buildBacktestPerformance(dataset, strategy);
   const commission = [...strategy.openTrades, ...strategy.closedTrades].reduce((sum, trade) => sum + (trade.commission ?? 0), 0);
   return {
     strategy_return_percent: strategyReturn ?? null, buy_hold_return_percent: benchmarkReturn ?? null,
     excess_return_points: excessReturn ?? null, max_close_drawdown_percent: maxCloseDrawdown ?? null,
+    max_daily_close_drawdown_percent: dataset.interval === 86400 && /^(1)?D$/.test(dataset.pineTimeframe ?? 'D')
+      ? maxCloseDrawdown ?? null : null,
+    close_drawdown: closeDrawdown ?? null,
+    ...(strategy.pineVersion && { intrabar_drawdown: strategy.intrabarDrawdown ?? null,
+      max_intrabar_drawdown_percent: strategy.maxDrawdownPercent, drawdown_halt_basis: 'closing_equity' }),
     commission_total: commission,
   };
 }
@@ -883,7 +892,9 @@ export function createResearchService({ dataDir, executePine, independent, publi
   async function storeRun({ snapshot, result, name, parameters, runner, strategyKind, source, rerunOf, draft, tradeProperties, evaluation, eventInput, experiment }) {
     const { dataset } = snapshot;
     const strategy = scoringStrategy(result.strategy, evaluation);
-    const { equity, closedTrades, openTrades, riskEvents, eventSignals, warnings: strategyWarnings, ...stats } = strategy;
+    // Keep large series in the archive and drawdown breakdowns in performance only.
+    const { equity, closedTrades, openTrades, orders, riskEvents, eventSignals, warnings: strategyWarnings,
+      closeDrawdown, intrabarDrawdown, maxCloseDrawdownPercent, dailyCloseDrawdownPercent, ...stats } = strategy;
     const who = experiment ? { id: experiment.run_id, created_at: new Date().toISOString() } : publication?.identity('run') ?? identity('run');
     const summary = {
       ...who,
@@ -1126,7 +1137,9 @@ export function createResearchService({ dataDir, executePine, independent, publi
     verifyEvaluation(run);
     if (JSON.stringify(summary.evaluation) !== JSON.stringify(run.evaluation)) throw new Error('回测摘要与计分窗口不一致。');
     if (summary.trade_properties_hash !== run.trade_properties_hash) throw new Error('回测摘要与归档交易参数不一致。');
-    return { ...summary, performance: summary.performance ?? performanceSummary(run.dataset, run.result.strategy),
+    return { ...summary, performance: summary.performance?.close_drawdown !== undefined ? summary.performance
+      : { ...performanceSummary(run.dataset, run.result.strategy), ...summary.performance },
+      orders: run.result.strategy.orders ? seriesPage(run.result.strategy.orders, paging) : null,
       trades: tradePage(run.result.strategy, paging) };
   }
 
@@ -1149,6 +1162,7 @@ export function createResearchService({ dataDir, executePine, independent, publi
       ...(run.evaluation && { evaluation: run.evaluation }),
       ...(trade_properties && { trade_properties }),
       settings: { initialCapital, currency, defaultQtyType, defaultQtyValue, commissionType, commissionValue,
+        pineVersion: run.result.strategy.pineVersion, marginLong: run.result.strategy.marginLong, marginShort: run.result.strategy.marginShort,
         slippage, tickSize, processOrdersOnClose, calcOnOrderFills },
     };
   }
@@ -1400,7 +1414,8 @@ export function createResearchService({ dataDir, executePine, independent, publi
       version: 1, locale,
       run: { run_id: id, snapshot_id, name, created_at, engine, strategy_kind, source, symbol, period, time_basis,
         data_hash, coverage, warnings, parameters, ...forwardPriceMetadata(snapshot.dataset), ...draftOrigin(archive),
-        performance: archive.performance ?? performanceSummary(snapshot.dataset, archive.result.strategy),
+        performance: archive.performance?.close_drawdown !== undefined ? archive.performance
+          : { ...performanceSummary(snapshot.dataset, archive.result.strategy), ...archive.performance },
         ...(archive.evaluation && { evaluation: archive.evaluation }),
         ...(source === 'csv' ? { csv_dataset_id: snapshot.csv_dataset_id, csv: snapshot.csv } : {}),
         ...(archive.trade_properties ? { trade_properties: archive.trade_properties } : {}) },

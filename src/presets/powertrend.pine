@@ -2,9 +2,10 @@
 // This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
 // © wbburgin
 
-//@version=5
+// GlossaQuant v6 adaptation. Explicit zero margins preserve the v5 preset's execution settings.
+//@version=6
 strategy("Powertrend - Volume Range Filter [wbburgin]",overlay=true,initial_capital = 1000, default_qty_type = strategy.percent_of_equity,
- default_qty_value=10, commission_value=0.00, slippage = 0, shorttitle="Powertrend [wbburgin]")
+ default_qty_value=10, commission_value=0.00, slippage = 0, margin_long=0, margin_short=0, shorttitle="Powertrend [wbburgin]")
 
 // Local copy of the two functions used from wbburgin_utils v2, by wbburgin (MPL 2.0).
 // https://www.tradingview.com/script/AAOdDl5n-wbburgin-utils/
@@ -56,7 +57,7 @@ lowband = basetype - smoothrng
 // Filters
 
     // -- Built-in
-uprng = utilsTrendUp(basetype)
+bool uprng = nz(utilsTrendUp(basetype), 0) != 0
 
     // -- ADX
 [x,y,adx] = ta.dmi(lengthadx,lengthadx)
@@ -75,8 +76,11 @@ vwma = ta.vwma(volrng,lengthvwma)
 vwma_filter_positive = not usevwma ? true : volrng > vwma ? true : false
 //No negative needed
 
-b = uprng and ta.crossover(close,hband) and igu_filter_positive and adx_filter and vwma_filter_positive
-s = not uprng and ta.crossunder(close,lowband) and igu_filter_negative and adx_filter
+// In v6, short-circuit evaluation would skip crosses on bars outside the trend.
+crossedAbove = ta.crossover(close, hband)
+crossedBelow = ta.crossunder(close, lowband)
+b = uprng and crossedAbove and igu_filter_positive and adx_filter and vwma_filter_positive
+s = not uprng and crossedBelow and igu_filter_negative and adx_filter
 in_b = ta.barssince(b)[1] < ta.barssince(s)[1]
 in_s = ta.barssince(s)[1] < ta.barssince(b)[1]
 

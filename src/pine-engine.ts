@@ -5,7 +5,7 @@ import { candleData, LocalPineMarket, localTicker, localTimeframe } from './pine
 import { readPineMarketRequests, readPineSource } from './pine-runtime-source';
 import { runStrategy } from './pine-strategy';
 import { pineRiskFields } from './pine-trade-properties';
-import { validateStrategyMarketRequests } from './pine-strategy-requests';
+import { declaredStrategyMargins, validateStrategyMarketRequests } from './pine-strategy-requests';
 import { readPineTradeProperties } from './pine-trade-properties';
 import { pineCandleSources, type PineInput, type PineInputValue, type PineRequest, type PineResult, type PineStrategyInspection } from './pine';
 
@@ -59,7 +59,14 @@ export function inspectPineStrategy(input: string): PineStrategyInspection {
   const inputs = applyInputs(script, undefined);
   const properties = script.prop;
   const { currency, process_orders_on_close, calc_on_order_fills } = properties;
-  return { inputs, tradeProperties: readPineTradeProperties(properties),
+  const tradeProperties = readPineTradeProperties(properties);
+  if (scriptSource.pineVersion === 5) {
+    const declared = declaredStrategyMargins(scriptSource.source);
+    for (const key of ['margin_long', 'margin_short'] as const) {
+      if (!declared.has(key)) tradeProperties[key] = 0;
+    }
+  }
+  return { inputs, tradeProperties, pineVersion: scriptSource.pineVersion,
     currency: typeof currency === 'string' ? currency : undefined,
     processOrdersOnClose: typeof process_orders_on_close === 'boolean' ? process_orders_on_close : undefined,
     calcOnOrderFills: typeof calc_on_order_fills === 'boolean' ? calc_on_order_fills : undefined };
@@ -97,6 +104,8 @@ export async function executePine(data: PineRequest): Promise<PineResult> {
     }
     const { context, strategy } = await runStrategy(engine, script, dataset.candles, syntax, usesMarketRequests,
       csv && tickSize === undefined, data.warmupBars, tradeProperties, data.entryGate);
+    strategy.dailyCloseDrawdownPercent = dataset.interval === 86400 && /^(1)?D$/.test(timeframe)
+      ? strategy.maxCloseDrawdownPercent ?? null : null;
     if (tickSize !== undefined) strategy.tickSize = tickSize;
     if (market?.warnings.size) strategy.warnings = [...market.warnings, ...strategy.warnings];
     return { overlay: Boolean(context.strategy?.config.overlay), plots: context.plots, inputs, strategy,

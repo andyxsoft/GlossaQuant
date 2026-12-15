@@ -2,7 +2,8 @@
 // This Pine Script™ code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
 // © ChartPrime
 
-//@version=5
+// GlossaQuant v6 adaptation of the v5 script. Keep each level's untested state.
+//@version=6
 indicator("Support and Resistance (High Volume Boxes) [ChartPrime]", shorttitle = "SR Breaks and Retests [ChartPrime]", overlay=true, max_boxes_count = 50)
 
 
@@ -53,11 +54,6 @@ calcSupportResistance(src, lookbackPeriod) =>
     var color res_color         = na
     var color sup_color         = na    
     var float multi             = na
-
-    var bool  brekout_res       = na
-    var bool  brekout_sup       = na
-    var bool  res_holds         = na
-    var bool  sup_holds         = na
 
     // Find pivot points
     pivotHigh = ta.pivothigh(src, lookbackPeriod, lookbackPeriod)
@@ -116,11 +112,11 @@ calcSupportResistance(src, lookbackPeriod) =>
     res.set_right(bar_index+1)
 
     // Break of support or resistance conditions
-    brekout_res := ta.crossover(low, resistanceLevel_1)
-    res_holds   := ta.crossunder(high, resistanceLevel)
+    bool brekout_res = ta.crossover(low, resistanceLevel_1)
+    bool res_holds   = ta.crossunder(high, resistanceLevel)
 
-    sup_holds   := ta.crossover(low, supportLevel)
-    brekout_sup := ta.crossunder(high, supportLevel_1)
+    bool sup_holds   = ta.crossover(low, supportLevel)
+    bool brekout_sup = ta.crossunder(high, supportLevel_1)
 
     // Change Color of Support to red if it was break, change color of resistance to green if it was break
     if brekout_sup
@@ -155,18 +151,24 @@ calcSupportResistance(src, lookbackPeriod) =>
                          brekout_sup] = calcSupportResistance(close, lookbackPeriod)
 
 
-// Check if Resistance become Support or Support Become Resistance
-var bool res_is_sup = na
-var bool sup_is_res = na
+// Keep the last confirmed role of each level across bars.
+const int UNTESTED = 0
+const int HELD = 1
+const int BROKEN = 2
+var int resistanceState = UNTESTED
+var int supportState = UNTESTED
 
 switch
-    brekout_res => res_is_sup := true
-    res_holds   => res_is_sup := false
+    brekout_res => resistanceState := BROKEN
+    res_holds   => resistanceState := HELD
 
 switch
-    brekout_sup => sup_is_res := true
-    sup_holds   => sup_is_res := false
+    brekout_sup => supportState := BROKEN
+    sup_holds   => supportState := HELD
 
+// Derive each role on its own bar. Breaks and retests use the previous bar's role.
+bool res_is_sup = resistanceState == BROKEN
+bool sup_is_res = supportState == BROKEN
 
 // ---------------------------------------------------------------------------------------------------------------------}
 // 𝙑𝙄𝙎𝙐𝘼𝙇𝙄𝙕𝘼𝙏𝙄𝙊𝙉
@@ -177,9 +179,9 @@ plotchar(res_holds, "Resistance Holds", "◆",
 plotchar(sup_holds, "Support Holds",    "◆", 
              color = #20ca26, size = size.tiny, location = location.belowbar, offset = -1)
 
-plotchar(brekout_res and res_is_sup[1], "Resistance as Support Holds", "◆", 
+plotchar(brekout_res and res_is_sup[1], "Resistance as Support Holds", "◆",
              color = #20ca26, size = size.tiny, location = location.belowbar, offset = -1)
-plotchar(brekout_sup and sup_is_res[1], "Support as Resistance Holds", "◆", 
+plotchar(brekout_sup and sup_is_res[1], "Support as Resistance Holds", "◆",
              color = #e92929,   size = size.tiny, location = location.abovebar, offset = -1)
 
 // Break Out Labels

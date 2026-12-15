@@ -2,7 +2,7 @@
 name: quant-backtest-run
 description: 用 GlossaQuant 试跑策略、调整参数、比较成本或续跑单次回测。适用于「按日线试试」「只改快线」「加上手续费还赚吗」。
 metadata:
-  version: "2026.12.15.1"
+  version: "2026.12.15.2"
 ---
 
 # 从想法到回测

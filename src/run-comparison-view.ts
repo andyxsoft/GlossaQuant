@@ -72,8 +72,11 @@ const labels = {
   jumped: ['已定位至 {time}', 'Jumped to {time}'], jump: ['在净值图定位 {time}', 'Jump to {time} on the equity chart'],
   metrics: ['回测指标', 'Backtest metrics'], metric: ['指标', 'Metric'], delta: ['差值', 'Delta'],
   initialCapital: ['初始资金', 'Initial capital'], finalEquity: ['期末净值', 'Final equity'], realizedProfit: ['已实现盈亏', 'Realized P&L'],
-  netProfit: ['净盈亏', 'Net P&L'], openProfit: ['持仓盈亏', 'Open P&L'], maxDrawdown: ['最大回撤金额', 'Max drawdown amount'],
-  drawdownPercent: ['最大回撤比例', 'Max drawdown percentage'], percentPoints: [' 个百分点', ' pp'],
+  netProfit: ['净盈亏', 'Net P&L'], openProfit: ['持仓盈亏', 'Open P&L'], maxDrawdown: ['引擎最大回撤金额', 'Engine max drawdown amount'],
+  drawdownPercent: ['引擎最大回撤', 'Engine max drawdown'],
+  closeDrawdown: ['收盘净值最大回撤', 'Max closing equity drawdown'],
+  pineVersion: ['Pine 版本', 'Pine version'], marginLong: ['多头保证金 (%)', 'Long margin (%)'],
+  marginShort: ['空头保证金 (%)', 'Short margin (%)'], percentPoints: [' 个百分点', ' pp'],
   closedTrades: ['平仓笔数', 'Closed trades'], openTrades: ['持仓笔数', 'Open trades'], fills: ['归档成交腿', 'Archived entry and exit legs'],
   changes: ['成本、执行与输入设置', 'Costs, execution and inputs'], setting: ['设置', 'Setting'],
   inputsChanged: ['有变更的输入', 'Changed inputs'], engine: ['运行引擎', 'Engine'], strategyKind: ['策略类型', 'Strategy type'],
@@ -111,6 +114,7 @@ const fieldLabels: Record<string, Label> = {
   commission_value: 'commissionValue', commissionValue: 'commissionValue', process_orders_on_close: 'processOrdersOnClose',
   processOrdersOnClose: 'processOrdersOnClose', calc_on_order_fills: 'calcOnOrderFills', calcOnOrderFills: 'calcOnOrderFills',
   slippage: 'slippage', source_hash: 'source', count: 'recordCount', entryTime: 'entryTime', entry_time: 'entryTime', exitTime: 'exitTime',
+  pine_version: 'pineVersion', margin_long: 'marginLong', margin_short: 'marginShort',
   tick_size: 'tickSize', default_qty_type: 'defaultQtyType', default_qty_value: 'defaultQtyValue',
   exit_time: 'exitTime', entryPrice: 'entryPrice', entry_price: 'entryPrice', exitPrice: 'exitPrice', exit_price: 'exitPrice',
   size: 'size', side: 'side', commission: 'commission', profit: 'profit', time: 'chartTime', value: 'value', price: 'price',
@@ -122,7 +126,8 @@ const enumValueLabels: Record<string, Label> = { percent: 'commissionPercent', c
 const metricLabels: [string, Label, 'currency' | 'count' | 'percent'][] = [
   ['initial_capital', 'initialCapital', 'currency'], ['final_equity', 'finalEquity', 'currency'], ['realized_profit', 'realizedProfit', 'currency'],
   ['net_profit', 'netProfit', 'currency'], ['open_profit', 'openProfit', 'currency'], ['max_drawdown', 'maxDrawdown', 'currency'],
-  ['max_drawdown_percent', 'drawdownPercent', 'percent'], ['closed_trades', 'closedTrades', 'count'],
+  ['max_drawdown_percent', 'drawdownPercent', 'percent'], ['max_close_drawdown_percent', 'closeDrawdown', 'percent'],
+  ['closed_trades', 'closedTrades', 'count'],
   ['open_trades', 'openTrades', 'count'], ['fill_records', 'fills', 'count'],
 ];
 

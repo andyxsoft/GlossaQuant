@@ -2,7 +2,7 @@
 name: pine-script-authoring
 description: 编写或检查 TradingView Pine v5/v6 指标、策略和本地 PineTS 兼容性。适用于「把这个条件画出来」「写成策略」「这信号会重绘吗」。
 metadata:
-  version: "2026.12.15.1"
+  version: "2026.12.15.2"
 ---
 
 # 把规则写成 Pine

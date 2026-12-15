@@ -479,7 +479,7 @@ const tools = {
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
   get_report: {
-    description: '按 run_id 获取策略、快照和回测摘要，并分页读取模拟成交。',
+    description: '按 run_id 获取策略、快照和回测摘要，按同一 limit、offset 独立分页读取 trades 成交和 orders 开仓委托。orders 为 null 表示未记录，需核对 stats.orderAudit.omitted。',
     inputSchema: z.strictObject({run_id: z.string().max(96), limit, offset}),
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
@@ -494,7 +494,7 @@ const tools = {
     annotations: {openWorldHint: false, readOnlyHint: true},
   },
   get_run_performance: {
-    description: '读取归档策略收益、买入持有、超额收益、收盘净值回撤及模拟手续费。可按交易日、周、月、季或年分页读取同一计分窗口的分期绩效。',
+    description: '读取归档策略收益、买入持有、超额收益、收盘回撤、可得的 Pine 柱内回撤、峰谷及收盘恢复时间和模拟手续费。可按交易日、周、月、季或年分页读取同一计分窗口的分期绩效。',
     inputSchema: z.strictObject({run_id: runId, period: z.enum(['day', 'week', 'month', 'quarter', 'year']).optional(), limit, offset}),
     annotations: {openWorldHint: false, readOnlyHint: true},
   },

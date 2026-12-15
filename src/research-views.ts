@@ -1,3 +1,4 @@
+import { renderBacktestAudit } from './backtest-audit-view';
 import { workspaceStorage } from './workspace-storage';
 import { backtestDefaults, bindPythonDefaultFields, onBacktestDefaultsChange } from './backtest-defaults';
 import { backtestSampleDates, fillBacktestRangeOptions, isBacktestSampleRange, visibleBacktestRange } from './backtest-sample-range';
@@ -116,6 +117,7 @@ function createSummary(host: HTMLElement, focus: ResearchTradeFocus & {
   canNavigate: (scope: ResearchTradeFocusScope) => boolean;
 }) {
   host.innerHTML = `<p class="meta" data-sample></p><dl class="backtest-metrics"></dl>
+    <div data-summary-audit></div>
     <div class="research-equity"></div>
     <details class="backtest-trades" open><summary></summary><div data-trade-table></div></details>`;
   const performanceView = createBacktestPerformanceView(host.querySelector<HTMLElement>('.research-equity')!);
@@ -151,7 +153,8 @@ function createSummary(host: HTMLElement, focus: ResearchTradeFocus & {
     const metrics = [
       ['初始资金', amount(result.initialCapital)], ['期末净值', amount(result.finalEquity)],
       ['已实现净盈亏', amount(result.netProfit)], ['持仓净盈亏', amount(result.openProfit)],
-      ['最大回撤', `${formatNumber(Math.abs(result.maxDrawdownPercent))}%`],
+      [result.pineVersion || result.marginLong !== undefined ? '柱内最大回撤' : '引擎最大回撤', `${formatNumber(Math.abs(result.maxDrawdownPercent))}%`],
+      ['收盘净值最大回撤', performance?.maxCloseDrawdown === undefined ? '—' : `${formatNumber(performance.maxCloseDrawdown)}%`],
       ...backtestBenchmarkMetrics(performance).map(({ label, value, unit }) => [label,
         unit === 'points' ? t('{value} 个百分点', { value: percent.format(value) }) : `${percent.format(value)}%`,
         value > 0 ? 'profit' : value < 0 ? 'loss' : '']),
@@ -164,6 +167,7 @@ function createSummary(host: HTMLElement, focus: ResearchTradeFocus & {
       if (tone) item.children[1].className = tone;
       return item;
     }));
+    if (performance) renderBacktestAudit(host.querySelector('[data-summary-audit]')!, result, performance, dataset.interval, getLocale(), translateLabel);
     summary.textContent = t('模拟成交');
   }
 

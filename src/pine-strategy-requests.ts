@@ -86,6 +86,21 @@ function readArguments(tokens: readonly Token[], pairs: ReadonlyMap<number, numb
   return args;
 }
 
+// PineTS 0.13.1 static props default to 100 even for v5. Distinguish
+// omitted margins from explicit literals and non-literal expressions.
+export function declaredStrategyMargins(source: string) {
+  const tokens = tokenize(source);
+  const start = tokens.findIndex((token, i) => tokenIs(token, 'strategy') && tokenIs(tokens[i + 1], '('));
+  const args = readArguments(tokens, delimiterPairs(tokens), start + 1);
+  const supplied = new Set<string>();
+  for (const [index, arg] of args.entries()) {
+    if (arg[0]?.kind === 'word' && tokenIs(arg[1], '=')) supplied.add(arg[0].value);
+    // Positional strategy() arguments after close_entries_rule.
+    else if (index === 20 || index === 21) supplied.add(index === 20 ? 'margin_long' : 'margin_short');
+  }
+  return supplied;
+}
+
 function bindArguments(args: readonly Token[][]) {
   const bound = new Map<Parameter, readonly Token[]>();
   let named = false;

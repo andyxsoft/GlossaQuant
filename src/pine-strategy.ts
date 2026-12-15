@@ -1,4 +1,6 @@
 import type { Context, Indicator, PineTS } from 'pinets';
+import { createPineAudit } from './pine-audit';
+import { closingDrawdowns } from './backtest-performance';
 import type { Candle } from './data';
 import type { EntryGate, BacktestRiskEvent, ClosedStrategyTrade, StrategyResult, StrategyTrade } from './pine';
 import type { PineTradeProperties } from './pine-trade-properties';
@@ -55,7 +57,7 @@ function strategyWarnings(context: Context, state: BrokerState, syntax: string, 
   return [...warnings];
 }
 
-function prepareStrategyOrderGate(script: Indicator, warmupBars: number, halted: () => boolean,
+function observeStrategyOrders(script: Indicator, audit: ReturnType<typeof createPineAudit>, warmupBars: number, halted: () => boolean,
   gate?:EntryGate, signals:NonNullable<StrategyResult['eventSignals']>=[]) {
   const prepared = script.prepare();
   const { fn } = prepared;
@@ -67,27 +69,33 @@ function prepareStrategyOrderGate(script: Indicator, warmupBars: number, halted:
       // The current PineTS namespace binds these commands on the primary context.
       // Keep indicator and strategy configuration evaluation during warm-up.
       for (const name of ['order', 'entry', 'exit', 'close', 'close_all', 'cancel', 'cancel_all']) {
+        if (!warmupBars && name !== 'entry' && name !== 'order') continue;
         const original = strategy[name];
         if (typeof original !== 'function') throw new Error('当前 Pine 引擎无法隔离预热阶段的模拟委托。');
         strategy[name] = (...args: unknown[]) => {
-          const opensPosition = name === 'entry' || name === 'order';
-          if (context.idx < warmupBars || (opensPosition && halted())) return;
-          if (!gate || !opensPosition) return original.apply(strategy, args);
-          if (name !== 'entry') throw new Error('事件窗口仅支持 strategy.entry 市价开仓。');
+          if (context.idx < warmupBars) return;
+          if (name !== 'entry' && name !== 'order') return original.apply(strategy, args);
+          if (halted()) return audit.record(context, name, undefined, 'halted');
+          if (gate && name !== 'entry') throw new Error('事件窗口仅支持 strategy.entry 市价开仓。');
+          const bar = gate?.bars[context.idx];
+          if (gate && (!bar || bar.inside === null)) throw new Error('该收盘缺少有效事件输入。');
           const state = context.strategy!;
-          const bar = gate.bars[context.idx];
-          if (!bar || bar.inside === null) throw new Error('该收盘缺少有效事件输入。');
-          // Let the broker perform its native sizing and pyramiding checks. A filtered
-          // reversal still closes the existing position at the next regular open.
+          // PineTS appends new orders, replacing any pending order with the same ID.
           const before = state.pending_orders;
+          const previous = before.at(-1);
           const result = original.apply(strategy, args);
-          const order = state.pending_orders.find(o => o.category === 'entry' && !before.includes(o));
-          if (!order) return result;
+          const last = state.pending_orders.at(-1);
+          const order = last !== previous && last?.category !== 'exit' ? last : undefined;
+          if (!gate || !order || !bar || bar.inside === null) {
+            audit.record(context, name, order);
+            return result;
+          }
           if (order.type !== 'market' || before.some(o => o.category === 'entry') ||
               signals.at(-1)?.time === bar.time) throw new Error('事件窗口仅支持每根一次市价开仓。');
           const allowed = gate.mode === 'off' || bar.inside === (gate.mode === 'inside');
           const exitOnly = !allowed && order.direction * state.position_size < 0;
           signals.push({time:bar.time,direction:order.direction,inside:bar.inside,allowed,exitOnly});
+          audit.record(context, name, order, allowed ? undefined : 'filtered');
           if (!allowed) {
             state.pending_orders = before;
             if (exitOnly) strategy.close_all();
@@ -159,7 +167,8 @@ export async function runStrategy(engine: PineTS, script: Indicator, candles: re
   let context: Context | undefined;
   const risk = createRiskMonitor(settings);
   const signals:NonNullable<StrategyResult['eventSignals']> = [];
-  if (gate || warmupBars || settings.max_drawdown_pct) prepareStrategyOrderGate(script, warmupBars, risk.halted, gate, signals);
+  const audit = createPineAudit(candles, warmupBars);
+  observeStrategyOrders(script, audit, warmupBars, risk.halted, gate, signals);
 
   // The paginated PineTS API exposes broker state after each bar, including
   // fills processed after the script. A Pine plot of strategy.equity can miss those fills.
@@ -188,7 +197,10 @@ export async function runStrategy(engine: PineTS, script: Indicator, candles: re
     if (!Number.isFinite(state.equity)) throw new Error('策略返回了无效净值，请检查行情或策略参数');
     const time = timeOfBar(candles, page.idx);
     equity.push({ time, value: state.equity });
-    if (page.idx >= warmupBars) risk.afterBar(context, state, time, candles[page.idx].close);
+    if (page.idx >= warmupBars) {
+      risk.afterBar(context, state, time, candles[page.idx].close);
+      audit.afterBar(context, page.idx);
+    }
   }
 
   const state = context?.strategy;
@@ -196,7 +208,11 @@ export async function runStrategy(engine: PineTS, script: Indicator, candles: re
   const closedTrades = state.closedtrades.map((trade) => readClosedTrade(trade, candles));
   const openTrades = state.opentrades.map((trade) => readTrade(trade, candles));
   const netProfit = closedTrades.reduce((sum, trade) => sum + trade.profit, 0);
+  const { closeDrawdown, maxCloseDrawdown } = closingDrawdowns(equity.slice(warmupBars), state.initial_capital);
   const strategy: StrategyResult = {
+    pineVersion: context.pineVersion ?? undefined,
+    maxCloseDrawdownPercent: maxCloseDrawdown,
+    closeDrawdown,
     ...(gate && { eventSignals: signals }),
     initialCapital: state.initial_capital,
     finalEquity: state.equity,
@@ -221,7 +237,7 @@ export async function runStrategy(engine: PineTS, script: Indicator, candles: re
     equity,
     closedTrades,
     openTrades,
-    warnings: strategyWarnings(context, state, syntax, confirmedMarketRequests),
+    ...audit.result(strategyWarnings(context, state, syntax, confirmedMarketRequests)),
   };
   return { context, strategy };
 }

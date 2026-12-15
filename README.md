@@ -347,6 +347,8 @@ A project keeps the exact script versions, symbols and prices you used together.
 
 Align the signal rules, starting capital, order sizes, fees, and fill timing. Compare the outputs the engines share, such as simulated trades, fees, and equity.
 
+[Review a Pine backtest](docs/agent.md#pine-backtest-review) to see why an order went unfilled and why closing equity drawdown can exceed intrabar drawdown.
+
 ![English independent verification report comparing an SMA backtest in PineTS and OpenPineScript](readme/images/independent-verification.png)
 
 *The English report shows PineTS and OpenPineScript checks for the SMA demo. ML4T independently matched ending equity on the same sample.*

@@ -3,12 +3,13 @@ import { pineRequestMethods, validateStrategyMarketRequests } from './pine-strat
 
 export function readPineSource(input: string) {
   const source = input.trim();
-  if (!/^\/\/@version\s*=\s*[56]\s*$/m.test(source)) throw new Error('请提供带有 //@version=5 或 //@version=6 的 Pine 源码');
+  const declarationVersion = /^\/\/@version\s*=\s*([56])\s*$/m.exec(source);
+  if (!declarationVersion) throw new Error('请提供带有 //@version=5 或 //@version=6 的 Pine 源码');
   if (source.length > maxScriptSize) throw new Error('脚本超过当前版本的长度上限');
   const syntax = source.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*/g, '');
   const declaration = /^\s*(indicator|strategy)\s*\(/m.exec(syntax)?.[1];
   if (!declaration) throw new Error('请提供 indicator() 指标或 strategy() 策略脚本');
-  return { source, syntax, declaration };
+  return { source, syntax, declaration, pineVersion: Number(declarationVersion[1]) };
 }
 
 export function readPineMarketRequests({ source, syntax }: ReturnType<typeof readPineSource>) {

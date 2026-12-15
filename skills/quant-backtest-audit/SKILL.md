@@ -2,7 +2,7 @@
 name: quant-backtest-audit
 description: 在 GlossaQuant 查原始成交和净值，解释「这笔怎么算的」「为什么没有胜率」「两份结果从哪里开始不一样」，或检查未来数据和引擎差异。
 metadata:
-  version: "2026.12.15.1"
+  version: "2026.12.15.2"
 ---
 
 # 从存档还原结果

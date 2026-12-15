@@ -50,7 +50,7 @@ h1, h2, h3, p, dl, ul { margin: 0; }
 .report-nav a:hover { text-decoration: underline; }
 .report-metrics {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 1px;
   margin-block: 14px;
   overflow: hidden;

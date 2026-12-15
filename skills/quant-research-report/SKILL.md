@@ -2,7 +2,7 @@
 name: quant-research-report
 description: 用 GlossaQuant 已有项目记录回答「哪组更稳」「上次结论是什么」「把这次结果记下来」。适用于比较、总结或按要求保存研究结论。
 metadata:
-  version: "2026.12.15.1"
+  version: "2026.12.15.2"
 ---
 
 # 将结论定位到证据

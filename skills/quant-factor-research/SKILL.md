@@ -2,7 +2,7 @@
 name: quant-factor-research
 description: 在 GlossaQuant 研究消息、议息、动量或波动与价格的关系，判断是否值得作为开仓条件。适用于「这个消息真有用吗」「财报后是不是更容易大涨大跌」。
 metadata:
-  version: "2026.12.15.1"
+  version: "2026.12.15.2"
 ---
 
 # 从研究假设到可执行信号

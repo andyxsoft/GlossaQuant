@@ -2,7 +2,7 @@
 name: quant-research-planning
 description: 在 GlossaQuant 设计或恢复一批对照实验。适用于「多空分开测」「把成本也算进去」「接着上次那批跑」「换一段时间还行吗」。
 metadata:
-  version: "2026.12.15.1"
+  version: "2026.12.15.2"
 ---
 
 # 编排和恢复研究任务

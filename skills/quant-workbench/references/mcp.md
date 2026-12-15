@@ -94,6 +94,10 @@ plot(slow, "Slow")
 
 3. 把返回的 `run_id` 传给 `get_report` 查看摘要和逐笔成交。用 `create_report_page` 生成离线 HTML，或在已授权的界面通过 `open_run` 打开。汇报时标明合成数据。
 
+### 复核资金和回撤
+
+`get_run_inputs.settings` 有当次 Pine 版本和多空保证金时，以该记录为准。`get_report` 用相同的 `limit` 和 `offset` 返回 `trades` 与 `orders`，分别检查总数。旧档委托明细可为 null。`get_run_performance.performance` 的 `max_close_drawdown_percent` 按当前周期收盘净值计算，工作台停机也按此判断。`close_drawdown` 和 `intrabar_drawdown` 记录可定位的峰谷和首次收盘恢复。缺少独立日线时 `max_daily_close_drawdown_percent` 为空。
+
 ## 故障排查
 
 | 表现 | 恢复方式 |

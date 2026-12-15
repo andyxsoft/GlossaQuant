@@ -1,3 +1,4 @@
+import { renderBacktestAudit } from '../src/backtest-audit-view';
 import { CandlestickSeries, ColorType, createChart, createSeriesMarkers, CrosshairMode, LineSeries, LineStyle,
   type SeriesMarker, type UTCTimestamp } from 'lightweight-charts';
 import { buildBacktestPerformance, performanceReturn } from '../src/backtest-performance';
@@ -6,6 +7,7 @@ import { createBacktestPeriodsView } from '../src/backtest-periods-view';
 import { canFocusBacktestTrade, createBacktestTradeFocus, type BacktestTradeTarget } from '../src/backtest-trade-focus';
 import { createBacktestTradeTable } from '../src/backtest-trade-table';
 import type { Dataset } from '../src/data';
+import { englishPineAuditWarnings } from '../src/pine';
 import type { ClosedStrategyTrade, PineInputValue, StrategyResult, StrategyTrade } from '../src/pine';
 import type { ResearchCoverage } from '../src/research-coverage';
 import type { ResearchEvaluation } from '../src/backtest-performance';
@@ -79,7 +81,9 @@ const copy = {
   initial: ['初始资金', 'Initial capital'],
   final: ['期末净值', 'Final equity'],
   yield: ['总收益率', 'Total return'],
-  drawdown: ['最大回撤', 'Max drawdown'],
+  drawdown: ['引擎最大回撤', 'Engine max drawdown'],
+  intrabar: ['柱内最大回撤', 'Max intrabar drawdown'],
+  worstClose: ['收盘净值最大回撤', 'Max closing equity drawdown'],
   profit: ['已实现净盈亏', 'Realized net P&L'],
   closed: ['已平仓', 'Closed trades'],
   openTrades: ['持仓中', 'Open trades'],
@@ -398,6 +402,7 @@ function showReport(root: HTMLElement, data: ReportData) {
       </nav>
     </header>
     <dl id="report-metrics" class="report-metrics"></dl>
+    <div id="report-audit"></div>
     <div class="report-columns">
       <section id="report-chart" class="report-panel" aria-labelledby="report-chart-title">
         <header class="report-panel-header"><div><h2 id="report-chart-title" data-copy="chart"></h2><p id="report-range"></p></div>
@@ -811,9 +816,12 @@ function showReport(root: HTMLElement, data: ReportData) {
       `${say('bars')} ${count(candles.length)}`].filter(Boolean).join(' · ');
     const totalReturn = finite(strategy.initialCapital) && strategy.initialCapital > 0 && finite(strategy.finalEquity)
       ? (strategy.finalEquity / strategy.initialCapital - 1) * 100 : null;
+    renderBacktestAudit(find('#report-audit'), strategy, performance, dataset.interval, locale, pair => pair[locale === 'en' ? 1 : 0]);
+    const riskPercent = (value?: number) => finite(value) ? new Intl.NumberFormat(locale, { maximumFractionDigits: 5 }).format(value) + '%' : '—';
     find('#report-metrics').replaceChildren(field(say('initial'), currency(strategy.initialCapital)), field(say('final'), currency(strategy.finalEquity)),
       field(say('yield'), percent(totalReturn), { tone: signed(totalReturn) }),
-      field(say('drawdown'), percent(finite(strategy.maxDrawdownPercent) ? Math.abs(strategy.maxDrawdownPercent) : undefined)),
+      field(say(strategy.pineVersion || strategy.marginLong !== undefined ? 'intrabar' : 'drawdown'), riskPercent(Math.abs(strategy.maxDrawdownPercent))),
+      field(say('worstClose'), riskPercent(performance.maxCloseDrawdown)),
       field(say('profit'), currency(strategy.netProfit), { tone: signed(strategy.netProfit) }),
       field(say('closed'), count(strategy.closedTrades?.length ?? 0)));
     if (benchmarkLine) {
@@ -979,7 +987,8 @@ function showReport(root: HTMLElement, data: ReportData) {
     periodsView.refresh();
     paintVerification();
     const warnings = [...new Set([...(run.warnings ?? []), ...(strategy.warnings ?? [])])].filter(Boolean)
-      .map((warning) => warning === copy.forwardCaveat[0] ? say('forwardCaveat') : warning);
+      .map((warning) => warning === copy.forwardCaveat[0] ? say('forwardCaveat')
+        : locale === 'en' && Object.hasOwn(englishPineAuditWarnings, warning) ? englishPineAuditWarnings[warning] : warning);
     find('#report-warnings').hidden = !warnings.length;
     if (warnings.length) find('#report-warnings .report-section-body').replaceChildren(notesList(warnings));
   }

@@ -330,6 +330,8 @@ npm run dev
 
 交叉驗證前先確認訊號規則、初始資金、下單數量、費用與成交時點一致，再比較各引擎共同涵蓋的模擬成交、費用與權益曲線。
 
+若委託未成交，或收盤回撤大於盤中回撤，可依照 [Pine 回測複核指南](../docs/agent.md#pine-backtest-review)核對保證金、手續費與淨值前高。
+
 ![英文獨立驗證報告，比較 PineTS 和 OpenPineScript 的 SMA 策略結果](images/independent-verification.png)
 
 *圖中是 SMA 示範的 PineTS 與 OpenPineScript 驗證結果。ML4T 在同一份樣本上獨立計算的期末權益也一致。*

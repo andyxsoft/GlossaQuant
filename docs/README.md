@@ -10,6 +10,7 @@
 | --- | --- |
 | Compare Supertrend entries around FOMC announcements · 复现议息事件研究 | [Research projects · 项目入门](projects.md) |
 | Set up MCP and confirm the active workspace · 安装 Skill 并核对权限 | [Agent setup · 接入指南](agent.md) |
+| Explain unfilled orders and drawdowns · 复核委托、资金和回撤，复跑独立研究 | [Pine backtest review · 回测复核](agent.md#pine-backtest-review) |
 | Check how data, scripts and results fit together · 了解数据流与复现条件 | [Architecture and workflow · 运行架构](architecture.md) |
 
 The guides above ship with the workbench. The installation links at the top refer to the source repository. For a local installation, use the Agent access settings to check the active data directory.

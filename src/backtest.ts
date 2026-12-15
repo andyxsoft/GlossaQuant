@@ -1,3 +1,5 @@
+import './backtest-audit-view.css';
+import { renderBacktestAudit } from './backtest-audit-view';
 import './backtest-trade-table.css';
 import { backtestBenchmarkMetrics, buildBacktestPerformance, type BacktestPerformance } from './backtest-performance';
 import { createBacktestPerformanceView } from './backtest-performance-view';
@@ -50,13 +52,15 @@ export function createBacktestReport(
     const { initialCapital, finalEquity, closedTrades, wins, netProfit, openProfit, maxDrawdownPercent } = result;
     const totalReturn = initialCapital > 0 ? (finalEquity / initialCapital - 1) * 100 : null;
     const currency = result.currency ? ` ${result.currency}` : '';
+    if (performance) renderBacktestAudit(find('backtest-audit'), result, performance, dataset.interval, getLocale(), translateLabel);
     const stats = [
       ['初始资金', `${amount.format(initialCapital)}${currency}`, ''],
       ['期末净值', `${amount.format(finalEquity)}${currency}`, ''],
       ['总收益率', totalReturn === null ? '—' : `${amount.format(totalReturn)}%`, changeTone(totalReturn ?? 0)],
       ['已实现净盈亏', amount.format(netProfit), changeTone(netProfit)],
       ['持仓净盈亏', amount.format(openProfit), changeTone(openProfit)],
-      ['最大回撤', `${amount.format(Math.abs(maxDrawdownPercent))}%`, ''],
+      [result.pineVersion || result.marginLong !== undefined ? '柱内最大回撤' : '引擎最大回撤', `${precision.format(Math.abs(maxDrawdownPercent))}%`, ''],
+      ['收盘净值最大回撤', performance?.maxCloseDrawdown === undefined ? '—' : `${precision.format(performance.maxCloseDrawdown)}%`, ''],
       ['平仓胜率', closedTrades.length ? `${amount.format(wins / closedTrades.length * 100)}%` : '—', ''],
       ...backtestBenchmarkMetrics(performance).map(({ label, value, unit }) => [label,
         unit === 'points' ? t('{value} 个百分点', { value: amount.format(value) }) : `${amount.format(value)}%`, changeTone(value)]),

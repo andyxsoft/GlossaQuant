@@ -81,7 +81,7 @@ import type { ChartIndicatorOption } from './multi-chart-indicators';
 import type { ChartSlot } from './multi-chart-layout';
 import { createParameterControls } from './parameters';
 import { createQuickSearch, type QuickSearchCommand } from './quick-search';
-import { maxScriptSize, type PineResult, type Placement } from './pine';
+import { maxScriptSize, newStrategySource, type PineResult, type Placement } from './pine';
 import { runChartScripts, runPine } from './pine-worker-client';
 import { createDeferredEditor, deferredView } from './lazy-workbench';
 import type { PineScreenerScript } from './pine-screener-model';
@@ -2761,7 +2761,8 @@ function openNewScript(kind?: 'indicator' | 'strategy') {
   if (kind) {
     const name = t(kind === 'indicator' ? '未命名指标' : '未命名策略');
     setEditorName(name);
-    source.load(`//@version=6\n${kind}(${JSON.stringify(name)})\nplot(close)\n`);
+    const header = kind === 'strategy' ? newStrategySource(name, 1_000_000, false) : `//@version=6\nindicator(${JSON.stringify(name)})`;
+    source.load(`${header}\nplot(close)\n`);
   }
   layout.open('pine');
   scriptName.focus();

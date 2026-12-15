@@ -84,7 +84,7 @@ const types = {
   resolve_market_symbol: opt({ status: str, symbol: str, candidates: rows }),
   prepare_market_sample: opt({ snapshot_id: str, coverage: record, symbol: str }),
   run_market_backtest: opt(desktop),
-  get_report: opt({ ...run, summary: record, trades: record }),
+  get_report: opt({ ...run, summary: record, trades: record, orders: z.looseObject({ ...page, items: rows }).nullable() }),
   get_pine_script: opt({ script_id: str, source: str, name: str }),
 };
 for (const m of [

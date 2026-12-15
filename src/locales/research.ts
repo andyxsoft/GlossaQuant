@@ -1,3 +1,5 @@
+import { englishPineAuditWarnings } from '../pine';
+
 export const researchMessages: Record<string, string> = {
   '参数与成本实验': 'Parameter and cost experiments',
   '成本实验': 'Cost experiment',
@@ -31,6 +33,9 @@ export const researchMessages: Record<string, string> = {
   '成本场景': 'Cost scenario',
   '待运行': 'Queued',
   '可恢复': 'Interrupted · ready to resume',
+  '柱内最大回撤': 'Max intrabar drawdown',
+  '引擎最大回撤': 'Engine max drawdown',
+  ...englishPineAuditWarnings,
   '收盘净值最大回撤': 'Max closing equity drawdown',
   '平仓笔数': 'Closed trades',
   '沿用基线': 'Use baseline',

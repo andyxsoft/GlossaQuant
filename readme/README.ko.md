@@ -330,6 +330,8 @@ npm run dev
 
 신호 규칙, 초기 자금, 주문 수량, 수수료, 체결 시점을 맞춘 뒤 모의 체결, 수수료, 자산 가치 등 엔진에 공통으로 제공되는 결과를 비교하세요.
 
+주문이 체결되지 않은 이유나 종가 기준 낙폭이 봉 내부 낙폭보다 큰 이유는 [Pine 백테스트 검토 가이드](../docs/agent.md#pine-backtest-review)에서 확인할 수 있습니다.
+
 ![PineTS와 OpenPineScript의 SMA 전략 결과를 비교한 영어 독립 검증 보고서](images/independent-verification.png)
 
 *영어 보고서에는 SMA 데모의 PineTS와 OpenPineScript 검증 결과가 표시됩니다. ML4T로 같은 샘플을 독립 실행한 최종 자산 가치도 일치했습니다.*

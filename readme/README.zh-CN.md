@@ -351,6 +351,8 @@ npm run dev
 
 交叉验证时，先对齐信号规则、初始资金、下单数量、费用和成交时点，再对比各引擎共同覆盖的模拟成交、费用和净值。
 
+遇到委托未成交，或收盘回撤大于柱内回撤时，可按 [Pine 回测复核指南](../docs/agent.md#pine-backtest-review)核对保证金、费用和净值前高。
+
 ![英文独立复验报告，逐项核对 PineTS 与 OpenPineScript 的 SMA 策略结果](images/independent-verification.png)
 
 *图中是 SMA 演示的 PineTS 与 OpenPineScript 复验结果。ML4T 在同一份样本上独立计算出的期末净值也一致。*

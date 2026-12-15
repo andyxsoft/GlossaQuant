@@ -1,3 +1,5 @@
+import { buildBacktestPerformance } from '../src/backtest-performance.ts';
+
 const finite = (value) => Number.isFinite(value) ? value : null;
 const text = (value) => typeof value === 'string' && value.trim() ? value : null;
 const boolean = (value) => typeof value === 'boolean' ? value : null;
@@ -119,6 +121,9 @@ function comparisonScope(baseline, candidate, left, right, hasSample) {
   for (const [name, field, normalize] of [
     ['defaultQtyType', 'default_qty_type', text],
     ['defaultQtyValue', 'default_qty_value', finite],
+    ['pineVersion', 'pine_version', finite],
+    ['marginLong', 'margin_long', finite],
+    ['marginShort', 'margin_short', finite],
   ]) {
     const original = normalize(baseline.result?.strategy?.[name]);
     const revised = normalize(candidate.result?.strategy?.[name]);
@@ -157,6 +162,7 @@ function strategyMetrics(strategy = {}) {
     open_profit: finite(strategy.openProfit),
     max_drawdown: finite(strategy.maxDrawdown),
     max_drawdown_percent: finite(strategy.maxDrawdownPercent),
+    max_close_drawdown_percent: finite(buildBacktestPerformance({ candles: [] }, strategy).maxCloseDrawdown),
     closed_trades: closed,
     open_trades: open,
     // An archived closed lot carries two legs. Multiple lots can come from one broker fill.
