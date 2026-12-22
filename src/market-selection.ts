@@ -3,7 +3,7 @@ import { browserScreen } from './browser-screen';
 import type { MarketTradeSessions } from './data';
 import type { MarketSelection, MarketSnapshot } from './market-feed';
 import { isCustomMarketPeriod, marketPeriodSeconds, normalizeMarketPeriod } from './market-periods';
-import { workbenchHost } from './workbench-host';
+import { resumeBrowserPage, workbenchHost } from './workbench-host';
 import { lastDemoInterval, workbenchPreferences } from './workbench-preferences';
 import { workspaceStorage } from './workspace-storage';
 
@@ -52,9 +52,13 @@ export function lastRegularSessionPreference(): boolean {
   return workbenchPreferences().chartSession === 'intraday';
 }
 
+export function startupMode() {
+  return resumeBrowserPage || (browserScreen && browserScreen > 1) ? 'last' : workbenchPreferences().startup;
+}
+
 export function startupSelection() {
   const prefs = workbenchPreferences();
-  const mode = browserScreen && browserScreen > 1 ? 'last' : prefs.startup;
+  const mode = startupMode();
   if (mode === 'layout' || (mode === 'last' && lastDemoInterval())) return;
   const { symbol, period } = mode === 'last' ? lastMarketSelection()
     : { symbol: prefs.symbol, period: prefs.chartPeriod || '5m' };

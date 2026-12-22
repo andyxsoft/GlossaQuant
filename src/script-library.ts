@@ -111,6 +111,20 @@ export async function loadScriptLibrary(legacy: WorkspaceScript[]): Promise<Scri
 
 let operation: Promise<unknown> = Promise.resolve();
 let desktopLibraryLoaded = false;
+const libraryChanges = browserScreen && typeof BroadcastChannel !== 'undefined'
+  ? new BroadcastChannel('quant-workbench-library') : undefined;
+
+// Share committed library changes, never another screen's chart instances or editor buffer.
+export function onScriptLibraryChange(update: (library: Omit<ScriptLibraryState, 'workspace'>) => void) {
+  if (!libraryChanges || !desktopBridge) return;
+  const host = desktopBridge;
+  libraryChanges.onmessage = () => {
+    void persist(async () => {
+      const snapshot = await host.core.invoke<ScriptLibraryState>('load_script_library', { presets: [], screen: browserScreen });
+      update({ entries: snapshot.entries.map(declaredKind), favoriteIds: favoriteIds(snapshot.favoriteIds) });
+    }).catch(() => { /* Keep the current catalog until the next update or reload. */ });
+  };
+}
 
 function persist<T>(write: () => T | Promise<T>) {
   const next = operation.then(write);
@@ -125,7 +139,8 @@ export function saveScriptWorkspace(scripts: readonly WorkspaceScript[], entries
   return persist(() => {
     if (desktopBridge) {
       if (!desktopLibraryLoaded) throw new Error('Script library did not initialize');
-      return desktopBridge.core.invoke<void>('save_script_workspace', { scripts: snapshot, entries: library, screen: browserScreen });
+      return desktopBridge.core.invoke<void>('save_script_workspace', { scripts: snapshot, entries: library, screen: browserScreen })
+        .then(() => { if (library.length) libraryChanges?.postMessage('changed'); });
     }
     if (library.length) saveStoredEntries(library);
     localStorage.setItem(workspaceScriptsKey, JSON.stringify(snapshot));
@@ -137,7 +152,8 @@ export function saveLibraryEntry(entry: LibraryEntry) {
   return persist(() => {
     if (desktopBridge) {
       if (!desktopLibraryLoaded) throw new Error('Script library did not initialize');
-      return desktopBridge.core.invoke<LibraryEntry>('save_library_script', { entry });
+      return desktopBridge.core.invoke<LibraryEntry>('save_library_script', { entry })
+        .then(saved => { libraryChanges?.postMessage('changed'); return saved; });
     }
     return saveStoredEntries([entry]).find((saved) => saved.id === entry.id) ?? entry;
   });
@@ -147,7 +163,8 @@ export function saveScriptFavorite(id: string, favorite: boolean) {
   return persist(() => {
     if (desktopBridge) {
       if (!desktopLibraryLoaded) throw new Error('Script library did not initialize');
-      return desktopBridge.core.invoke<void>('set_script_favorite', { id, favorite });
+      return desktopBridge.core.invoke<void>('set_script_favorite', { id, favorite })
+        .then(() => libraryChanges?.postMessage('changed'));
     }
     const saved = new Set(browserFavorites());
     if (favorite) saved.add(id);

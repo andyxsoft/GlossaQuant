@@ -1,3 +1,4 @@
+import { createBacktestReplayDialog } from './backtest-report-replay';
 import { renderBacktestAudit } from './backtest-audit-view';
 import { workspaceStorage } from './workspace-storage';
 import { backtestDefaults, bindPythonDefaultFields, onBacktestDefaultsChange } from './backtest-defaults';
@@ -51,6 +52,7 @@ export interface ResearchContext {
   csvDatasetId?: string;
   market?: MarketSelection;
   run?: StoredRun;
+  preview?: { name: string; result: StrategyResult };
   pine?: { id: string; name: string; revision?: string; prepare?(sample: Dataset): ResearchPineRequest };
   pineIdentity?: { id: string; revision?: string };
   chartSource?: ResearchChartSource;
@@ -264,6 +266,9 @@ export function createResearchViews(
   const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const panel = { pine: pinePanel, verification: verificationPanel, python: pythonPanel };
   const buttons = Object.fromEntries(tabs.map((tab) => [tab, byId<HTMLButtonElement>(`research-tab-${tab}`)])) as Record<Tab, HTMLButtonElement>;
+  const replayButton = byId<HTMLButtonElement>('replay-backtest');
+  const autoReplay = byId<HTMLInputElement>('auto-replay-backtest');
+  const openReplay = createBacktestReplayDialog();
   const configs = byId<HTMLDetailsElement>('research-sample');
   const chartSelect = byId<HTMLSelectElement>('backtest-chart-select');
   const chartChoice = chartSelect.closest('label')!;
@@ -490,6 +495,39 @@ export function createResearchViews(
     if (lastFrozenCheck.matches) return { runId: run.id, snapshotId: run.snapshot_id, engine: verdict.engine };
   }
 
+  function replaySource({ run, preview, dataset, chartSource, locked }: ResearchContext) {
+    if (locked || task) return;
+    if (tab === 'verification') {
+      const verdict = verification?.id === run?.id ? verification?.verdict : undefined;
+      if (run && verdict?.dataset && verdict.result?.strategy && verifyTradeScope(run, verdict)) {
+        return { dataset: verdict.dataset, strategy: verdict.result.strategy, name: run.name, origin: verdict.engine };
+      }
+      return;
+    }
+    if (run && (tab === 'python') === pythonRun(run)) {
+      return { dataset: run.dataset, strategy: run.result.strategy, name: run.name, origin: run.engine };
+    }
+    if (tab === 'pine' && preview) {
+      return { dataset, strategy: preview.result, name: preview.name, origin: chartSource?.label };
+    }
+  }
+
+  function showReplay(source: ReturnType<typeof replaySource>, autoplay = false) {
+    if (!source) return;
+    const { dataset, strategy, name, origin } = source;
+    const description = [origin, dataset.demo ? t(dataset.name) : dataset.name,
+      t(dataset.cadenceLabel ?? dataset.pineTimeframe ?? ''), name].filter(Boolean).join(' · ');
+    openReplay(dataset, strategy, description, autoplay);
+  }
+  replayButton.onclick = () => showReplay(replaySource(context()));
+
+  function openCompletedRun(saved: StoredRun) {
+    openRun(saved);
+    if (autoReplay.checked && !document.querySelector('dialog[open]')) {
+      showReplay({ dataset: saved.dataset, strategy: saved.result.strategy, name: saved.name, origin: saved.engine }, true);
+    }
+  }
+
   function refresh() {
     const owner = context();
     const { dataset, market, chartSource, run, pine, locked } = owner;
@@ -548,6 +586,9 @@ export function createResearchViews(
     const verdict = loadedVerdict && (loadedVerdict.run_id === undefined || loadedVerdict.run_id === run?.id)
       && (loadedVerdict.snapshot_id === undefined || loadedVerdict.snapshot_id === run?.snapshot_id) ? loadedVerdict : undefined;
     const verifyScope = verifyTradeScope(run, verdict);
+    replayButton.disabled = !replaySource(owner)?.dataset.candles.length;
+    autoReplay.closest('label')!.hidden = !desktop || Boolean(run) || tab === 'verification';
+    autoReplay.disabled = locked || Boolean(task) || (tab === 'pine' && !pine);
     const pythonScope = tradeFocus && run?.snapshot_id && archivedPython
       ? { runId: run.id, snapshotId: run.snapshot_id, engine: run.engine } : undefined;
     const nextScope = tab === 'verification' ? verifyScope : tab === 'python' ? pythonScope : undefined;
@@ -730,7 +771,7 @@ export function createResearchViews(
       });
       const saved = await loadRun(result.run_id);
       assertResearchScope(owner);
-      openRun(saved);
+      openCompletedRun(saved);
     });
   };
 
@@ -786,7 +827,7 @@ export function createResearchViews(
   });
   translateChrome(parent);
   select(tab);
-  return { refresh, refreshSample: refreshCoverage, makeSample, makePineRequest, workspaceConfiguration(owner = context()) {
+  return { refresh, openCompletedRun, refreshSample: refreshCoverage, makeSample, makePineRequest, workspaceConfiguration(owner = context()) {
     setSampleScope(owner);
     const python = tab === 'python' && !owner.run ? Object.fromEntries(
       Array.from(pythonForm.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[name], select[name]'),

@@ -1,6 +1,5 @@
 import { chartPineCacheKey, createChartPineCache } from './chart-pine-cache';
 import { expensivePreview, recordPreviewTime, runChartLayers } from './chart-layers';
-import { browserScreen } from './browser-screen';
 import { exactSymbol } from './symbols';
 import { marketDataSourceState, onMarketDataSourceChange, requireMarketData, selectMarketDataSource, supportsMarketData, type MarketDataSource } from './market-data-gateway';
 import { workspaceStorage } from './workspace-storage';
@@ -64,7 +63,7 @@ import { createForwardHistoryView } from './forward-history-view';
 import { getLocale, initializeLocale, onLocaleChange, t } from './i18n';
 import { createIndicatorTemplates } from './indicator-templates';
 import { createLiveWorkspace } from './live-workspace';
-import { startupMarket } from './market-selection';
+import { startupMarket, startupMode } from './market-selection';
 import { bindStockHistoryDialog } from './stock-history-dialog';
 import { readRecentStockHistory, stockPriceBasisLabel, stockSourceCapabilities, stockSourceLabel, type OnlineStockSource } from './stock-history';
 import { bindMarketExchangeStatus, createMarketExchangeStatusSource } from './market-exchange-status';
@@ -96,7 +95,7 @@ import { readWorkspaceScripts, type WorkspaceScript as Script } from './script-c
 import { createScriptImport, maxTradingViewScriptUrlLength, parseTradingViewScriptUrl, pineScriptKind, type PublishedScript } from './script-import';
 import { alertPlots, type ScriptAlertCandidate, type ScriptAlertRule } from './script-alerts';
 import { connectScriptAlerts } from './script-alert-workspace';
-import { loadScriptLibrary, presetEntries, saveLibraryEntry, saveScriptFavorite, saveScriptWorkspace, workspaceScriptsKey, type LibraryEntry } from './script-library';
+import { loadScriptLibrary, onScriptLibraryChange, presetEntries, saveLibraryEntry, saveScriptFavorite, saveScriptWorkspace, workspaceScriptsKey, type LibraryEntry } from './script-library';
 import { createScriptSidebar, showLibraryEntries, showScriptFavorites, type LibraryActions } from './script-library-view';
 import { connectScreeners } from './screener-workspace';
 import { connectWatchlistAlerts } from './watchlist-alerts';
@@ -194,7 +193,7 @@ interface SecondaryScriptResult { dataset: Dataset; script: Script; result: Pine
 const secondaryResults = new WeakMap<typeof view, Map<string, SecondaryScriptResult>>();
 const secondaryScriptIssues = new WeakMap<typeof view, { dataset: Dataset; messages: Map<string, string> }>();
 let notes = new Map<string, string[]>();
-const previousDemo = workbenchPreferences().startup === 'last' ? lastDemoInterval() : undefined;
+const previousDemo = startupMode() === 'last' ? lastDemoInterval() : undefined;
 let demoInterval: 300 | 3600 = previousDemo ?? (workbenchPreferences().chartPeriod === '5m' ? 300 : 3600);
 let pendingDemoInterval: 300 | 3600 | undefined;
 let dataset = makeDemo(demoInterval);
@@ -910,7 +909,7 @@ view.chart.timeScale().subscribeVisibleTimeRangeChange(() => scheduleBacktestSam
 live.onPeriodChoicesChange(() => {
   researchViews.refresh();
 });
-const research = createResearchWorkspace(researchViews.makePineRequest, openStoredRun, leaveStoredRun, exclusively);
+const research = createResearchWorkspace(researchViews.makePineRequest, openStoredRun, leaveStoredRun, exclusively, researchViews.openCompletedRun);
 connectResearchProjects((id) => exclusively(async () => openStoredRun(await research.getRun(id))), (symbol,kind,signal)=>{
   if(!newsOptions||!canReadSymbolNews())throw Error('请先在实时工作图启用长桥资讯。');
   return newsOptions.load(symbol,{kind,refresh:true,signal});
@@ -1181,7 +1180,7 @@ function loadTimeAxes(): ChartTimeAxes {
 function loadChartPresentation(): ChartPresentation {
   const preferences = workbenchPreferences();
   const initial = { style: preferences.chartStyle };
-  if (preferences.startup === 'symbol') return readChartPresentation(initial, defaultChartAxes());
+  if (startupMode() === 'symbol') return readChartPresentation(initial, defaultChartAxes());
   const fallback = loadTimeAxes();
   try { return readChartPresentation(JSON.parse(workspaceStorage.getItem(presentationKey) ?? 'null') ?? initial, fallback); }
   catch { return readChartPresentation(initial, fallback); }
@@ -1882,6 +1881,7 @@ function researchBacktestContext() {
   const range = chart?.chart.timeScale().getVisibleRange();
   const visibleRange = typeof range?.from === 'number' && typeof range.to === 'number' ? { from: range.from, to: range.to } : undefined;
   return { dataset: source.dataset, market: source.selection, run: storedRun, visibleRange,
+    preview: !storedRun && strategy ? report.preview(source.dataset, String(backtestSlot)) : undefined,
     csvDatasetId: !storedRun && !backtestSlot && source.dataset.source === 'csv' ? currentCsvDatasetId : undefined,
     pine: strategy && { id: strategy.id, name: strategy.name,
       revision: strategyRevision(strategy), prepare: (sample: Dataset) => researchRequest(strategy, sample) },
@@ -3711,11 +3711,17 @@ view.subscribeHistoryEdge(() => { void loadEarlierCandles(); });
 
 async function startWorkbench() {
   setBusy(true);
-  const { startup: preferredStartup, profileId, symbol, chartPeriod, chartSession } = workbenchPreferences();
-  const startup = browserScreen && browserScreen > 1 ? 'last' : preferredStartup;
+  const { profileId, symbol, chartPeriod, chartSession } = workbenchPreferences();
+  const startup = startupMode();
   if (startup === 'last' && !previousDemo) live.preloadLastSelection();
   let storageWarning = '';
   try {
+    onScriptLibraryChange(({ entries, favoriteIds }) => {
+      libraryEntries = entries;
+      scriptFavoriteIds = new Set(favoriteIds);
+      renderLibrary();
+      for (const notify of scriptFavoriteListeners) notify();
+    });
     const stored = await loadScriptLibrary(scripts);
     scripts = stored.workspace;
     libraryEntries = stored.entries;

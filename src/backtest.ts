@@ -145,6 +145,7 @@ export function createBacktestReport(
       if (current) picker.value = current.id;
     },
     select,
+    preview: (data: Dataset, scope: string) => dataset === data && chartScope === scope ? current : undefined,
     clearTradeSelection: trades.clearSelection,
   };
 }

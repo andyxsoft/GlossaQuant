@@ -1,4 +1,5 @@
-import { browserScreen, screenFromSearch, type WorkbenchScreen } from './browser-screen';
+import { browserScreen, prepareBrowserScreen, requestPageTicket, screenFromSearch, screenName,
+  type WorkbenchScreen } from './browser-screen';
 import { withMarketDataGateway, type MarketDataSource } from './market-data-gateway';
 
 export interface WorkbenchHost {
@@ -11,14 +12,29 @@ export const nativeWorkbenchHost = typeof window === 'undefined'
   : (window as Window & { __TAURI__?: WorkbenchHost }).__TAURI__;
 
 const sessionKey = 'quant-workbench.browser-session';
-const screenName = (screen: WorkbenchScreen) => `quant-workbench-screen-${screen}`;
+const launchTicket = browserScreen ? new URLSearchParams(location.hash.slice(1)).get('workbench-session') : null;
+if (launchTicket !== null) history.replaceState(history.state, '', location.pathname + location.search);
+const authorized = browserScreen && !nativeWorkbenchHost ? browserSession(launchTicket).catch(() => null) : undefined;
+export const resumeBrowserPage = Boolean(browserScreen && launchTicket === null);
+
+export async function prepareBrowserPage() {
+  if (!authorized) return;
+  if (!await authorized) return 'invalid';
+  const fixed = launchTicket !== null && new URLSearchParams(location.search).has('screen');
+  const ready = await prepareBrowserScreen(() => workbenchHost!.core.invoke<string>('create_browser_screen_ticket', {}), fixed);
+  if (!ready) {
+    if (fixed && window.opener) window.close();
+    return fixed ? 'occupied' : 'full';
+  }
+}
+
 export const marketReconnectEvent = 'workbench-market-reconnected';
 
 export async function openWorkbenchScreen(screen: WorkbenchScreen, reservedTicket?: string) {
   if (!browserScreen || !workbenchHost) return;
   if (screen === browserScreen) return;
-  const target = window.open('', screenName(screen), 'popup,width=1240,height=900');
-  if (!target) throw new Error('请允许工作台打开新窗口。');
+  const target = window.open('', screenName(screen));
+  if (!target) throw new Error('请允许工作台打开新标签页。');
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('screen', String(screen));
   let empty = false;
@@ -41,17 +57,19 @@ export async function openWorkbenchScreen(screen: WorkbenchScreen, reservedTicke
 
 async function browserSession(ticket: string | null): Promise<string | null> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (!ticket) {
+  if (ticket === null) {
     let previous: string | null;
     try { previous = sessionStorage.getItem(sessionKey); } catch { return null; }
-    if (!previous) return null;
-    // A duplicated tab can inherit sessionStorage, but Agent permission belongs to one page.
-    headers.Authorization = `Bearer ${previous}`;
+    if (previous) headers.Authorization = `Bearer ${previous}`;
+    else {
+      ticket = await requestPageTicket();
+      if (!ticket) return null;
+    }
   }
   const response = await fetch('/_workbench/session', {
     method: 'POST',
     headers,
-    body: JSON.stringify(ticket ? { ticket } : {}),
+    body: JSON.stringify(ticket !== null ? { ticket } : {}),
   });
   if (!response.ok) return null;
   const body: { session: string } = await response.json();
@@ -97,13 +115,6 @@ async function listenForEvents(
 
 function browserWorkbenchHost(): WorkbenchHost | undefined {
   if (!browserScreen) return undefined;
-  window.name = screenName(browserScreen);
-
-  const fragment = new URLSearchParams(location.hash.slice(1));
-  const ticket = fragment.get('workbench-session');
-  if (ticket) history.replaceState(window.history.state, '', location.pathname + location.search);
-
-  const authorized = browserSession(ticket).catch(() => null);
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   let events: AbortController | undefined;
 

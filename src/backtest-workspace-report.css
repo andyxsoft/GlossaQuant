@@ -45,10 +45,3 @@
 .backtest-workspace-report-details dd { margin: 0; overflow-wrap: anywhere; }
 .backtest-workspace-report-notes { color: var(--warning); font-size: 12px; }
 .backtest-workspace-report-notes ul { margin: 4px 0; padding-inline-start: 18px; }
-.backtest-replay-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.backtest-replay-controls label { display: flex; align-items: center; gap: 6px; }
-.backtest-replay-controls input[type='range'] { flex: 1 1 12rem; min-width: 0; accent-color: var(--accent); }
-.backtest-replay-status { margin: 7px 0; }
-.backtest-replay-plot { block-size: clamp(320px, 53dvh, 700px); border: 1px solid var(--edge); border-radius: 7px; overflow: hidden; }
-.backtest-replay-events { margin-block: 8px; padding-inline-start: 18px; }
-.backtest-replay-events:empty { display: none; }

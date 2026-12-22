@@ -128,7 +128,7 @@ export function createWorkspaceLayout() {
       button.addEventListener('click', () => {
         status.hidden = true;
         void openWorkbenchScreen(screen).then(() => { screens.open = false; }, () => {
-          status.textContent = t('无法打开分屏，请允许工作台打开新窗口后重试。');
+          status.textContent = t('无法打开分屏，请允许工作台打开新标签页后重试。');
           status.hidden = false;
         });
       });

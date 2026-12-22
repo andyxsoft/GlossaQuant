@@ -43,6 +43,8 @@ export const researchMessages: Record<string, string> = {
   '一个实验最多包含 24 个回测组合。': 'An experiment can contain up to 24 backtests.',
   '还没有已保存的实验。': 'No saved experiments yet.',
   '界面语言': 'Language',
+  '数据回放': 'Data replay',
+  '运行后回放': 'Replay after run',
   '回测引擎': 'Backtest engines',
   '回测图表': 'Backtest chart',
   '买入持有收益率': 'Buy-and-hold return',

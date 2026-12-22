@@ -201,7 +201,7 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
     tab = next;
     for (const node of panes) node.hidden = node.dataset.bwrPanel !== tab;
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.bwrTab === tab));
-    find('[data-bwr-metrics]').hidden = next === 'replay';
+    find('[data-bwr-metrics]').hidden = find('[data-bwr-audit]').hidden = next === 'replay';
     replay.show(tab === 'replay');
     paintPrice();
   }
@@ -352,7 +352,15 @@ export function createBacktestWorkspaceReport(host: HTMLElement) {
   localize();
   choosePane(tab);
 
-  return { pause: replay.pause, choosePane, tab: () => tab, set(run?: StoredRun) {
+  function playReplay() {
+    choosePane('replay');
+    const control = find<HTMLButtonElement>('[data-replay="play"]');
+    control.focus({ preventScroll: true });
+    find('[data-bwr-run]').scrollIntoView({ block: 'nearest' });
+    replay.play();
+  }
+
+  return { pause: replay.pause, playReplay, choosePane, tab: () => tab, set(run?: StoredRun) {
     if (run === active) return;
     const changed = run?.id !== active?.id;
     active = run;

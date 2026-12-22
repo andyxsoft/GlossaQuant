@@ -259,6 +259,8 @@
           <div class="backtest-panel-layout">
             <div class="research-toolbar" id="research-toolbar">
               <div class="research-workspace-actions">
+                <label class="backtest-auto-replay" hidden><input id="auto-replay-backtest" type="checkbox">运行后回放</label>
+                <button id="replay-backtest" class="button" type="button" aria-haspopup="dialog" aria-controls="backtest-replay-dialog" disabled>数据回放</button>
                 <button id="open-backtest-funding" class="button subtle" type="button" aria-controls="independent-backtest" hidden>配置资金与仓位</button>
                 <button id="maximize-backtest-workspace" class="button" type="button" aria-controls="independent-backtest" hidden>最大化回测</button>
               </div>
@@ -640,7 +642,7 @@
               <label><input id="agent-action-watchlist" type="checkbox" disabled /> 允许编辑自选（批量或移除需确认）</label>
               <label><input id="agent-action-screener" type="checkbox" disabled /> 允许启动和取消筛选</label>
               <label><input id="agent-action-alerts" type="checkbox" disabled /> 允许准备提醒（启用需确认）</label>
-              <label id="agent-follow-windows-setting" hidden><input id="agent-follow-windows" type="checkbox" disabled /> 本次会话允许控制随任务新开的工作台窗口</label>
+              <label id="agent-follow-windows-setting" hidden><input id="agent-follow-windows" type="checkbox" disabled /> 本次会话允许控制随任务新开的工作台标签页</label>
               <p class="settings-description">控制许可仅在当前界面打开期间有效。MCP 研究工具可在界面关闭后使用。</p>
               <p class="settings-description">开启后关闭设置，试着说「用超级趋势做空三倍做多中国，看看日线回测」。</p>
               <dl class="settings-agent-identity">

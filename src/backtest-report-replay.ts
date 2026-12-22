@@ -1,4 +1,7 @@
-import { CandlestickSeries, LineSeries, createChart, createSeriesMarkers, type ISeriesApi, type SeriesMarker, type Time } from 'lightweight-charts';
+import { CandlestickSeries, HistogramSeries, LineSeries, createChart, createSeriesMarkers, type ISeriesApi, type SeriesMarker, type Time } from 'lightweight-charts';
+import './backtest-report-replay.css';
+import { bindReplayScreen } from './backtest-replay-screen';
+import { replayModel } from './backtest-replay-data';
 import type { Dataset } from './data';
 import { getLocale, onLocaleChange, translateLabel } from './i18n';
 import type { BacktestRiskEvent, StrategyResult } from './pine';
@@ -8,7 +11,10 @@ const labels = {
   start: ['回到首根', 'First bar'], previous: ['上一根', 'Previous bar'], next: ['下一根', 'Next bar'],
   play: ['播放', 'Play'], pause: ['暂停', 'Pause'], speed: ['速度', 'Speed'], position: ['持仓', 'Position'],
   scrub: ['回放进度', 'Replay position'], equity: ['收盘净值', 'Closing equity'], entry: ['入场', 'Entry'], exit: ['出场', 'Exit'],
-  drawdown: ['当前收盘回撤', 'Current closing drawdown'],
+  drawdown: ['收盘回撤', 'Closing drawdown'], profit: ['累计盈亏', 'Total P&L'], warmup: ['预热', 'Warm-up'],
+  open: ['开', 'O'], high: ['高', 'H'], low: ['低', 'L'], close: ['收', 'C'], volume: ['量', 'Vol'],
+  priceOnly: ['仅看 K 线', 'Candles only'], showEquity: ['显示净值', 'Show equity'],
+  replay: ['重新播放', 'Replay'], title: ['数据回放', 'Data replay'], leave: ['退出回放', 'Exit replay'],
 } as const;
 const riskLabels = {
   stop_loss: ['触发持仓止损', 'Position stop loss triggered'],
@@ -23,46 +29,10 @@ export function riskEventLabel(kind: BacktestRiskEvent['kind']) {
   return translateLabel(riskLabels[kind]);
 }
 
-type Fill = { kind: 'entry' | 'exit'; time: number; price: number; size: number };
 type Model = ReturnType<typeof replayModel>;
 
-function replayModel(dataset: Dataset, strategy: StrategyResult) {
-  const end = strategy.scoringWindow?.through ?? Infinity;
-  const candles = dataset.candles.filter(({ time }) => time <= end);
-  const fills = new Map<number, Fill[]>();
-  function addFill(fill: Fill) {
-    const group = fills.get(fill.time);
-    if (group) group.push(fill);
-    else fills.set(fill.time, [fill]);
-  }
-
-  for (const trade of [...strategy.closedTrades, ...strategy.openTrades]) {
-    addFill({ kind: 'entry', time: trade.entryTime, price: trade.entryPrice, size: trade.size });
-  }
-  for (const trade of strategy.closedTrades) {
-    addFill({ kind: 'exit', time: trade.exitTime, price: trade.exitPrice, size: -trade.size });
-  }
-  const risks = new Map<number, BacktestRiskEvent[]>();
-  for (const event of strategy.riskEvents ?? []) {
-    const group = risks.get(event.time);
-    if (group) group.push(event);
-    else risks.set(event.time, [event]);
-  }
-
-  const equity = new Map(strategy.equity.map(({ time, value }) => [time, value]));
-  let position = 0;
-  let peak = strategy.initialCapital;
-  return { interval: dataset.interval, currency: strategy.currency, frames: candles.map(candle => {
-    const moves = fills.get(candle.time) ?? [];
-    for (const { size } of moves) position += size;
-    const value = equity.get(candle.time) ?? (candle.time < (strategy.scoringWindow?.from ?? -Infinity) ? strategy.initialCapital : undefined);
-    if (value !== undefined) peak = Math.max(peak, value);
-    const drawdown = value === undefined || peak <= 0 ? undefined : 1 - value / peak;
-    return { candle, position, value, drawdown, fills: moves, risks: risks.get(candle.time) ?? [] };
-  }) };
-}
-
 export function createBacktestReportReplay(host: HTMLElement) {
+  host.classList.add('backtest-replay');
   host.innerHTML = `<div class="backtest-replay-controls">
     <button class="button" type="button" data-replay="start"></button>
     <button class="button" type="button" data-replay="previous"></button>
@@ -70,8 +40,13 @@ export function createBacktestReportReplay(host: HTMLElement) {
     <button class="button" type="button" data-replay="next"></button>
     <label><span data-replay="speed-label"></span><select data-replay="speed"><option value="1">1×</option><option value="4">4×</option><option value="16">16×</option></select></label>
     <input type="range" min="0" value="0" data-replay="scrub">
+    <button class="button" type="button" data-replay="price-only" aria-pressed="false"></button>
+    <button class="button" type="button" data-replay="fullscreen"></button>
   </div>
-  <p class="meta backtest-replay-status" data-replay="status"></p>
+  <div class="backtest-replay-readings">
+    <p class="meta" data-replay="bar"></p>
+    <dl class="backtest-replay-status" data-replay="status"></dl>
+  </div>
   <div class="backtest-replay-plot" data-replay="chart"></div>
   <ul class="backtest-replay-events meta" data-replay="events"></ul>`;
   const find = <T extends HTMLElement>(name: string) => host.querySelector<T>(`[data-replay="${name}"]`)!;
@@ -79,14 +54,29 @@ export function createBacktestReportReplay(host: HTMLElement) {
     start: find<HTMLButtonElement>('start'), previous: find<HTMLButtonElement>('previous'),
     play: find<HTMLButtonElement>('play'), next: find<HTMLButtonElement>('next'),
   };
+  const leaveScreen = bindReplayScreen(host, find('fullscreen'));
+  const priceOnly = find<HTMLButtonElement>('price-only');
   const speed = find<HTMLSelectElement>('speed');
   const scrub = find<HTMLInputElement>('scrub');
+  const bar = find('bar');
   const status = find('status');
+  const metrics = ['position', 'equity', 'profit', 'drawdown'] as const;
+  const values = metrics.map(key => {
+    const item = document.createElement('div');
+    const name = document.createElement('dt');
+    const value = document.createElement('dd');
+    value.dataset.replay = key;
+    item.append(name, value);
+    status.append(item);
+    return { name, value, key };
+  });
   const events = find('events');
   const plot = find('chart');
   let chart: ReturnType<typeof createChart> | undefined;
   let price: ISeriesApi<'Candlestick'>;
-  let equity: ISeriesApi<'Line'>;
+  let volume: ISeriesApi<'Histogram'>;
+  let equity: ISeriesApi<'Line'> | undefined;
+  let onlyPrice = false;
   let markers: ReturnType<typeof createSeriesMarkers<Time>>;
   let shown: SeriesMarker<Time>[] = [];
   let model: Model | undefined;
@@ -94,6 +84,8 @@ export function createBacktestReportReplay(host: HTMLElement) {
   let index = 0;
   let painted = -1;
   let timer: number | undefined;
+  let number: Intl.NumberFormat;
+  let percent: Intl.NumberFormat;
 
   function initialize() {
     if (chart) return;
@@ -102,40 +94,51 @@ export function createBacktestReportReplay(host: HTMLElement) {
     chart = createChart(plot, { ...appearance, autoSize: true, layout: { ...appearance.layout, attributionLogo: false } });
     price = chart.addSeries(CandlestickSeries, { upColor: colors.rising, downColor: colors.falling,
       wickUpColor: colors.rising, wickDownColor: colors.falling, borderVisible: false });
-    equity = chart.addSeries(LineSeries, { color: colors.line, lineWidth: 2, priceLineVisible: false }, 1);
+    volume = chart.addSeries(HistogramSeries, { priceScaleId: 'volume-overlay', priceFormat: { type: 'volume' },
+      priceLineVisible: false, lastValueVisible: false });
+    volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    chart.panes()[0].setStretchFactor(3);
     markers = createSeriesMarkers(price, []);
   }
 
   function syncControls() {
     const last = (model?.frames.length ?? 0) - 1;
+    priceOnly.textContent = translateLabel(labels[onlyPrice ? 'showEquity' : 'priceOnly']);
+    priceOnly.setAttribute('aria-pressed', String(onlyPrice));
     scrub.disabled = last < 1;
     scrub.max = String(Math.max(last, 0));
     scrub.value = String(index);
     controls.start.disabled = controls.previous.disabled = index === 0;
     controls.next.disabled = index >= last;
-    controls.play.disabled = index >= last && timer === undefined;
-    controls.play.textContent = translateLabel(labels[timer === undefined ? 'play' : 'pause']);
+    controls.play.disabled = speed.disabled = last < 1;
+    controls.play.textContent = translateLabel(labels[timer !== undefined ? 'pause' : index === last ? 'replay' : 'play']);
   }
 
   function paintStatus() {
     const frame = model?.frames[index];
     syncControls();
+    status.hidden = !frame;
     if (!frame || !model) {
-      status.textContent = '';
+      bar.textContent = '';
+      scrub.removeAttribute('aria-valuetext');
       events.replaceChildren();
       return;
     }
-    const number = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 6 });
-    const percent = new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 2 });
-    const { candle, value, drawdown, position, fills, risks } = frame;
+    const { candle, fills, risks } = frame;
     const stamp = new Date(candle.time * 1000).toISOString().replace('T', ' ').slice(0, model.interval >= 86400 ? 10 : 19);
-    status.textContent = [
-      `${index + 1} / ${model.frames.length}`, `${stamp} UTC`,
-      `${translateLabel(labels.equity)} ${value === undefined ? '—' : number.format(value)} ${model.currency}`,
-      `${translateLabel(labels.drawdown)} ${drawdown === undefined ? '—' : percent.format(drawdown)}`,
-      `${translateLabel(labels.position)} ${number.format(position)}`,
-    ].join(' · ');
-    scrub.setAttribute('aria-valuetext', status.textContent);
+    const position = [`${index + 1} / ${model.frames.length}`, `${stamp} UTC`, frame.warmup && translateLabel(labels.warmup)]
+      .filter(Boolean).join(' · ');
+    scrub.setAttribute('aria-valuetext', position);
+    const { hasVolume } = model;
+    bar.textContent = [model.name, position, ...(['open', 'high', 'low', 'close', 'volume'] as const)
+      .filter(key => key !== 'volume' || hasVolume)
+      .map(key => `${translateLabel(labels[key])} ${number.format(candle[key])}`)].join(' · ');
+    for (const { key, value } of values) {
+      const n = frame[key];
+      const unit = key === 'equity' || key === 'profit' ? model.currency : '';
+      value.textContent = n === undefined ? '—' : key === 'drawdown' ? percent.format(n) : [number.format(n), unit].filter(Boolean).join(' ');
+      if (key === 'profit') value.className = n && n > 0 ? 'profit' : n && n < 0 ? 'loss' : '';
+    }
     const lines = fills.map(fill => `${translateLabel(labels[fill.kind])} · ${number.format(fill.size)} @ ${number.format(fill.price)}`);
     for (const risk of risks) {
       const distance = risk.distancePercent;
@@ -152,8 +155,13 @@ export function createBacktestReportReplay(host: HTMLElement) {
   function showMarkers(frames: Model['frames']) {
     const colors = chartPalette();
     for (const { candle, fills, risks } of frames) {
-      if (fills.some(fill => fill.kind === 'entry')) shown.push({ time: candle.time, position: 'belowBar', color: colors.rising, shape: 'arrowUp' });
-      if (fills.some(fill => fill.kind === 'exit')) shown.push({ time: candle.time, position: 'aboveBar', color: colors.falling, shape: 'circle' });
+      for (const kind of ['entry', 'exit'] as const) {
+        const fill = fills.find(item => item.kind === kind);
+        if (!fill) continue;
+        const buy = fill.size > 0;
+        shown.push({ time: candle.time, position: buy ? 'belowBar' : 'aboveBar', color: buy ? colors.rising : colors.falling,
+          shape: kind === 'exit' ? 'circle' : buy ? 'arrowUp' : 'arrowDown' });
+      }
       if (risks.length) shown.push({ time: candle.time, position: 'aboveBar', color: colors.closing, shape: 'square' });
     }
     markers.setMarkers(shown);
@@ -163,16 +171,29 @@ export function createBacktestReportReplay(host: HTMLElement) {
     paintStatus();
     if (!visible || !model?.frames.length || index === painted) return;
     initialize();
-    chart!.timeScale().applyOptions({ timeVisible: model.interval < 86400, secondsVisible: model.interval < 60 });
+    const colors = chartPalette();
+    const { hasVolume } = model;
+    const volumeBar = ({ candle }: Model['frames'][number]) => ({
+      time: candle.time, value: candle.volume, color: (candle.close >= candle.open ? colors.rising : colors.falling) + '75',
+    });
+    if (painted < 0) {
+      chart!.timeScale().applyOptions({ timeVisible: model.interval < 86400, secondsVisible: model.interval < 60 });
+      price.priceScale().applyOptions({ scaleMargins: { top: 0.12, bottom: hasVolume ? 0.24 : 0.1 } });
+      if (!onlyPrice && !equity) {
+        equity = chart!.addSeries(LineSeries, { color: colors.line, lineWidth: 2, priceLineVisible: false, title: translateLabel(labels.equity) }, 1);
+      }
+    }
     const frame = model.frames[index];
     if (painted >= 0 && index === painted + 1) {
       price.update(frame.candle);
-      if (frame.value !== undefined) equity.update({ time: frame.candle.time, value: frame.value });
+      if (hasVolume) volume.update(volumeBar(frame));
+      if (frame.equity !== undefined) equity?.update({ time: frame.candle.time, value: frame.equity });
       if (frame.risks.length || frame.fills.length) showMarkers([frame]);
     } else {
       const history = model.frames.slice(0, index + 1);
       price.setData(history.map(({ candle }) => candle));
-      equity.setData(history.flatMap(({ candle, value }) => value === undefined ? [] : [{ time: candle.time, value }]));
+      volume.setData(hasVolume ? history.map(volumeBar) : []);
+      equity?.setData(history.flatMap(({ candle, equity: value }) => value === undefined ? [] : [{ time: candle.time, value }]));
       shown = [];
       showMarkers(history);
     }
@@ -188,7 +209,7 @@ export function createBacktestReportReplay(host: HTMLElement) {
   }
 
   function playNext() {
-    if (!visible || !host.getClientRects().length || !model || index >= model.frames.length - 1) {
+    if (!visible || document.hidden || !host.getClientRects().length || !model || index >= model.frames.length - 1) {
       pause();
       return;
     }
@@ -207,16 +228,38 @@ export function createBacktestReportReplay(host: HTMLElement) {
     paint();
   }
 
+  priceOnly.onclick = () => {
+    onlyPrice = !onlyPrice;
+    if (onlyPrice && equity) {
+      chart!.removeSeries(equity);
+      equity = undefined;
+    }
+    painted = -1;
+    paint();
+  };
   controls.start.onclick = () => seek(0);
   controls.previous.onclick = () => seek(index - 1);
   controls.next.onclick = () => seek(index + 1);
-  controls.play.onclick = () => { if (timer === undefined) playNext(); else pause(); };
+  function play() {
+    if (timer !== undefined || !model?.frames.length) return;
+    if (index === model.frames.length - 1) seek(0);
+    playNext();
+  }
+  controls.play.onclick = () => { if (timer === undefined) play(); else pause(); };
+  speed.onchange = () => {
+    if (timer !== undefined) { pause(); playNext(); }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   scrub.oninput = () => seek(scrub.valueAsNumber);
 
   function localize() {
+    number = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 6 });
+    percent = new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 2 });
+    for (const { name, key } of values) name.textContent = translateLabel(labels[key]);
     for (const key of ['start', 'previous', 'next'] as const) controls[key].textContent = translateLabel(labels[key]);
     find('speed-label').textContent = translateLabel(labels.speed);
     scrub.setAttribute('aria-label', translateLabel(labels.scrub));
+    equity?.applyOptions({ title: translateLabel(labels.equity) });
     chart?.applyOptions({ localization: { locale: getLocale() } });
     paintStatus();
   }
@@ -226,7 +269,7 @@ export function createBacktestReportReplay(host: HTMLElement) {
     if (!chart) return;
     chart.applyOptions(chartAppearance(colors));
     price.applyOptions({ upColor: colors.rising, downColor: colors.falling, wickUpColor: colors.rising, wickDownColor: colors.falling });
-    equity.applyOptions({ color: colors.line });
+    equity?.applyOptions({ color: colors.line });
     painted = -1;
     paint();
   });
@@ -238,13 +281,49 @@ export function createBacktestReportReplay(host: HTMLElement) {
       model = dataset && strategy ? replayModel(dataset, strategy) : undefined;
       index = 0;
       painted = -1;
+      if (!model?.frames.length && chart) {
+        price.setData([]);
+        volume.setData([]);
+        equity?.setData([]);
+        shown = [];
+        markers.setMarkers(shown);
+      }
       paint();
     },
     show(next: boolean) {
       visible = next;
       if (next) paint();
-      else pause();
+      else { pause(); leaveScreen(); }
     },
-    pause,
+    play, pause,
+  };
+}
+
+export function createBacktestReplayDialog() {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'backtest-replay-dialog';
+  dialog.dataset.i18nIgnore = '';
+  dialog.setAttribute('aria-labelledby', 'backtest-replay-title');
+  dialog.innerHTML = `<header><div><h2 id="backtest-replay-title"></h2><p class="meta"></p></div>
+    <button class="button" type="button"></button></header><section></section>`;
+  document.body.append(dialog);
+  const host = dialog.querySelector('section')!;
+  const replay = createBacktestReportReplay(host);
+  const exit = dialog.querySelector('button')!;
+  exit.onclick = () => dialog.close();
+  dialog.onclose = () => {
+    replay.show(false);
+    replay.set();
+  };
+  return (dataset: Dataset, strategy: StrategyResult, description: string, autoplay = false) => {
+    if (dialog.open || !dataset.candles.length) return;
+    dialog.querySelector('h2')!.textContent = translateLabel(labels.title);
+    dialog.querySelector('p')!.textContent = description;
+    exit.textContent = translateLabel(labels.leave);
+    replay.set(dataset, strategy);
+    dialog.showModal();
+    replay.show(true);
+    if (autoplay) replay.play();
+    host.querySelector<HTMLButtonElement>('[data-replay="play"]')!.focus({ preventScroll: true });
   };
 }

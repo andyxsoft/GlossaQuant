@@ -53,6 +53,7 @@ export function createResearchWorkspace(
   showRun: (run: StoredRun) => void,
   leaveRun: () => void,
   exclusively: (work: () => Promise<void>) => Promise<void>,
+  showCompletedRun: (run: StoredRun) => void,
 ) {
   const entry = find<HTMLButtonElement>('open-research-runs');
   const save = find<HTMLButtonElement>('save-research-run');
@@ -166,7 +167,7 @@ export function createResearchWorkspace(
         savedId = run.run_id;
         const saved = await getRun(savedId);
         assertScope?.();
-        showRun(saved);
+        showCompletedRun(saved);
       });
       saveStatus.hidden = true;
       leave.focus();

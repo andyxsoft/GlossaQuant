@@ -5,7 +5,7 @@ import { nativeWorkbenchHost, workbenchHost, type WorkbenchHost } from './workbe
 type Updates = Record<string, string | null>;
 const fixedKeys = new Set(keys.fixed);
 const screenKeys = new Set(keys.screen);
-const screenPrefix = browserScreen && browserScreen > 1 ? `screen:${browserScreen}:` : undefined;
+let screenPrefix: string | undefined;
 const screenMarker = 'initialized';
 
 function scope(key: string) {
@@ -118,6 +118,7 @@ function existingSettings(): Record<string, string> {
 
 export async function connectWorkspaceStorage() {
   if (!workbenchHost) return;
+  screenPrefix = browserScreen && browserScreen > 1 ? `screen:${browserScreen}:` : undefined;
   try {
     const saved = await workbenchHost.core.invoke<Record<string, string>>('load_workspace_preferences', {
       legacy: nativeWorkbenchHost ? existingSettings() : null,

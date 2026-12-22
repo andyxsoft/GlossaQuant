@@ -239,8 +239,8 @@ Add these from **Indicators and strategies → Built-in indicators**. The screen
 ## Monitor four screens
 
 1. Open the **installed browser workbench**. On macOS, use **GlossaQuant Browser.app** or choose **Open in Browser** from the native app.
-2. In the top toolbar, choose **Multi-screen → Open screen 2**, then open screens 3 and 4 as needed. Drag each window onto the display you want to use.
-3. Set the symbol, interval, indicators, and layout in each window. Reopen the same screen number to restore its chart setup. For live charts, connect a Longbridge account with streaming access for the instruments you want to follow.
+2. In the top toolbar, choose **Multi-screen → Open screen 2**, then open screens 3 and 4 as needed. Each opens in a browser tab. Drag a tab to a different display if needed.
+3. Set the symbol, interval, indicators, and layout in each tab. Reopen the same screen number to restore its chart setup. For live charts, connect a Longbridge account with streaming access for the instruments you want to follow.
 
 | Screen | What to look for |
 | --- | --- |
@@ -251,7 +251,7 @@ Add these from **Indicators and strategies → Built-in indicators**. The screen
 
 Find the presets under **Indicators and strategies**, or search by script name or author. [Community indicator sources](src/community-presets.ts)
 
-All windows share the same watchlists, script library, historical data, and saved research. The local service reuses one live subscription when windows request the same symbol, source interval, and trading session. It also shares equivalent history requests and recent quote snapshots. Closing a window releases its subscriptions once the remaining windows no longer need them.
+Opening the homepage twice in the same browser gives each tab an independent chart session. Reloading a valid session restores its screen. All tabs share the same watchlists, script library, historical data, and saved research. The local service reuses one live subscription when tabs request the same symbol, source interval, and trading session. It also shares equivalent history requests and recent quote snapshots. Closing a tab releases its subscriptions once the remaining tabs no longer need them.
 
 ## Choose a free market data source
 
@@ -344,6 +344,8 @@ A project keeps the exact script versions, symbols and prices you used together.
 | **PineTS** | Run compatible Pine strategies on the chart or a frozen sample, then inspect equity, drawdown, and simulated trades. |
 | **OpenPineScript** | Independently rerun a supported Pine strategy using the original source, frozen market data, and inputs. The report shows what was checked and the first difference for each field. |
 | **ML4T Backtest (Python)** | Run a built-in SMA or EMA crossover template on the same frozen sample. Compare it with the corresponding Pine rules using matching assumptions. |
+
+Choose **Data replay** in the strategy backtest panel to play the selected chart preview or a saved run. Check **Replay after run** to start playback when the next backtest finishes. Candles, volume, simulated fills and closing equity advance together. In **Full screen**, use **Candles only** to expand the price chart. Switching views preserves your place.
 
 Align the signal rules, starting capital, order sizes, fees, and fill timing. Compare the outputs the engines share, such as simulated trades, fees, and equity.
 

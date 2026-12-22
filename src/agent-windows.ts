@@ -47,11 +47,11 @@ export async function registerAgentWindow() {
     if (state.launch && !offered) {
       offered = true;
       if (state.authorized) {
-        notice(t('Agent 正在控制此窗口'), t('撤销控制'), async () => {
+        notice(t('Agent 正在控制此标签页'), t('撤销控制'), async () => {
           await bridge.core.invoke('set_agent_control', { enabled: false });
         });
       } else {
-        notice(t('Agent 请求在此窗口继续'), t('接手并继续'), async () => {
+        notice(t('Agent 请求在此标签页继续'), t('接手并继续'), async () => {
           await bridge.core.invoke('set_agent_control', { enabled: true });
           offered = false;
           await update();
@@ -87,7 +87,7 @@ export async function openAgentWindow(args: Extract<ViewRequest,{method:'open_wo
     const launch = () => openWorkbenchScreen(result.screen, ticket);
     try { await launch(); }
     catch {
-      notice(t('浏览器未打开新窗口'), t('打开屏幕 {screen}', { screen: result.screen }), launch);
+      notice(t('浏览器未打开新标签页'), t('打开屏幕 {screen}', { screen: result.screen }), launch);
       return { ...result, status: 'user_action_required', next_action: '请点击工作台的打开屏幕按钮，再按原请求号查询。' };
     }
   }

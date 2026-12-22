@@ -124,7 +124,9 @@ export function createIndependentBacktest(options: {
   root.innerHTML = `
     <header class="independent-backtest-header">
       <div><button type="button" class="button subtle" data-btw="return">← 返回图表</button><h1 data-i18n>策略回测</h1></div>
-      <div><button type="button" class="button" data-btw="experiments">参数与成本实验</button><button type="button" class="button" data-btw="history">历史回测</button><button type="button" class="button" data-btw="new">新建回测</button><button type="button" class="button primary" data-btw="run">运行回测</button></div>
+      <div><button type="button" class="button" data-btw="experiments">参数与成本实验</button><button type="button" class="button" data-btw="history">历史回测</button><button type="button" class="button" data-btw="new">新建回测</button>
+        <label class="backtest-auto-replay"><input type="checkbox" data-btw="auto-replay">运行后回放</label>
+        <button type="button" class="button primary" data-btw="run">运行回测</button></div>
     </header>
     <p class="meta" data-btw="status" role="status" hidden></p>
     <p class="meta" data-btw="stale" role="status" hidden>配置已修改 · 当前显示原报告</p>
@@ -361,6 +363,7 @@ export function createIndependentBacktest(options: {
     find('funding-loading').hidden = !selecting;
     for (const section of ['parameter-section', 'funding-fields', 'risk-fields']) find(section).hidden = selecting;
     button('run').disabled = !desktopBridge || busy || selecting || !picker.value;
+    field('auto-replay').disabled = busy;
     button('history').disabled = !desktopBridge || busy;
     button('experiments').disabled = button('history').disabled;
     button('new').disabled = busy;
@@ -864,6 +867,7 @@ export function createIndependentBacktest(options: {
   }
 
   async function runSelected() {
+    report.pause();
     await inspectPending;
     if (inputError) throw inputError;
     const selected = activeDraft ?? knownStrategies.get(picker.value);
@@ -899,7 +903,12 @@ export function createIndependentBacktest(options: {
       : draft ? invokeResearch<{ run_id: string }>('run_workspace_draft_backtest', {
         snapshot_id, draft_id: draft.draft_id, revision: draft.revision, parameters, ...timing,
       }) : invokeResearch<{ run_id: string }>('run_backtest', { snapshot_id, name: selected!.name, source: selected!.source, parameters, ...timing });
-    await openRecord((await task).run_id);
+    await showCompletedRun((await task).run_id);
+  }
+
+  async function showCompletedRun(id: string) {
+    await openRecord(id);
+    if (!root.hidden && field('auto-replay').checked) report.playReplay();
   }
 
   function editing() { return !find('source-pane').hidden && !find('editor').hidden; }
@@ -1262,9 +1271,10 @@ export function createIndependentBacktest(options: {
   find<HTMLFormElement>('history-form').addEventListener('submit', event => { event.preventDefault(); openHistoryRecord(field('history-id').value.trim()); });
   button('rerun').addEventListener('click', () => { void work(async () => {
     if (!run || !reportOrigin(run)) return;
+    report.pause();
     showMessage(t('正在用原样本和设置复跑…'));
     const result = await invokeResearch<{ run_id: string }>('rerun_backtest', { run_id: run.id });
-    await openRecord(result.run_id);
+    await showCompletedRun(result.run_id);
   }); });
   button('browser').addEventListener('click', () => { void work(async () => {
     if (!run || !desktopBridge || !reportOrigin(run)) return;
