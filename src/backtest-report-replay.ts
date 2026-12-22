@@ -1,7 +1,8 @@
 import { CandlestickSeries, HistogramSeries, LineSeries, createChart, createSeriesMarkers, type ISeriesApi, type SeriesMarker, type Time } from 'lightweight-charts';
 import './backtest-report-replay.css';
+import { createTradeMarkers, fillLabel } from './chart-trade-markers';
 import { bindReplayScreen } from './backtest-replay-screen';
-import { replayModel } from './backtest-replay-data';
+import { replayModel, type TradeFill } from './backtest-replay-data';
 import type { Dataset } from './data';
 import { getLocale, onLocaleChange, translateLabel } from './i18n';
 import type { BacktestRiskEvent, StrategyResult } from './pine';
@@ -79,6 +80,8 @@ export function createBacktestReportReplay(host: HTMLElement) {
   let onlyPrice = false;
   let markers: ReturnType<typeof createSeriesMarkers<Time>>;
   let shown: SeriesMarker<Time>[] = [];
+  let tradeMarkers: ReturnType<typeof createTradeMarkers>;
+  let trades: TradeFill[] = [];
   let model: Model | undefined;
   let visible = false;
   let index = 0;
@@ -99,6 +102,7 @@ export function createBacktestReportReplay(host: HTMLElement) {
     volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     chart.panes()[0].setStretchFactor(3);
     markers = createSeriesMarkers(price, []);
+    tradeMarkers = createTradeMarkers(chart, () => price);
   }
 
   function syncControls() {
@@ -139,7 +143,7 @@ export function createBacktestReportReplay(host: HTMLElement) {
       value.textContent = n === undefined ? '—' : key === 'drawdown' ? percent.format(n) : [number.format(n), unit].filter(Boolean).join(' ');
       if (key === 'profit') value.className = n && n > 0 ? 'profit' : n && n < 0 ? 'loss' : '';
     }
-    const lines = fills.map(fill => `${translateLabel(labels[fill.kind])} · ${number.format(fill.size)} @ ${number.format(fill.price)}`);
+    const lines = fills.map(fill => `${translateLabel(labels[fill.kind])} · ${fillLabel(fill)} · ${number.format(Math.abs(fill.size))} @ ${number.format(fill.price)}`);
     for (const risk of risks) {
       const distance = risk.distancePercent;
       lines.push(distance === undefined ? riskEventLabel(risk.kind)
@@ -155,16 +159,11 @@ export function createBacktestReportReplay(host: HTMLElement) {
   function showMarkers(frames: Model['frames']) {
     const colors = chartPalette();
     for (const { candle, fills, risks } of frames) {
-      for (const kind of ['entry', 'exit'] as const) {
-        const fill = fills.find(item => item.kind === kind);
-        if (!fill) continue;
-        const buy = fill.size > 0;
-        shown.push({ time: candle.time, position: buy ? 'belowBar' : 'aboveBar', color: buy ? colors.rising : colors.falling,
-          shape: kind === 'exit' ? 'circle' : buy ? 'arrowUp' : 'arrowDown' });
-      }
+      trades.push(...fills);
       if (risks.length) shown.push({ time: candle.time, position: 'aboveBar', color: colors.closing, shape: 'square' });
     }
     markers.setMarkers(shown);
+    tradeMarkers.set(trades);
   }
 
   function paint() {
@@ -195,6 +194,7 @@ export function createBacktestReportReplay(host: HTMLElement) {
       volume.setData(hasVolume ? history.map(volumeBar) : []);
       equity?.setData(history.flatMap(({ candle, equity: value }) => value === undefined ? [] : [{ time: candle.time, value }]));
       shown = [];
+      trades = [];
       showMarkers(history);
     }
     painted = index;
@@ -286,6 +286,8 @@ export function createBacktestReportReplay(host: HTMLElement) {
         volume.setData([]);
         equity?.setData([]);
         shown = [];
+        trades = [];
+        tradeMarkers.set(trades);
         markers.setMarkers(shown);
       }
       paint();

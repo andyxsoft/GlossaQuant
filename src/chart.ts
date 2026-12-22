@@ -1,12 +1,14 @@
 import { chartStyleOptions, type ChartStyle } from './chart-styles';
 import {
   AreaSeries, BarSeries, BaselineSeries, CandlestickSeries, CrosshairMode, HistogramSeries, LineSeries, LineStyle, LineType,
-  createChartEx, createSeriesMarkers, type IChartApiBase, type IPaneApi, type IPriceLine, type ISeriesApi, type ISeriesPrimitive, type LineWidth,
-  type SeriesMarker, type SeriesType, type Time, type UTCTimestamp,
+  createChartEx, type IChartApiBase, type IPaneApi, type IPriceLine, type ISeriesApi, type ISeriesPrimitive, type LineWidth,
+  type SeriesType, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import type { Candle, Dataset } from './data';
 import type { DisplayQuote } from './quote-book';
 import { createLiveIndicators, type LivePreview } from './live-indicators';
+import { createTradeMarkers } from './chart-trade-markers';
+import { strategyFills } from './backtest-replay-data';
 import { canFocusBacktestTrade, createBacktestTradeFocus, type BacktestTradeTarget } from './backtest-trade-focus';
 import { createBarCloseCountdown } from './chart-bar-close-countdown';
 import { createChartCompanyEventLayer } from './chart-company-event-layer';
@@ -223,7 +225,7 @@ export function createWorkspaceChart(element: HTMLElement, {
     priceScaleId: 'volume-overlay', priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false,
   });
   volume.priceScale().applyOptions({ scaleMargins: { top: 0.79, bottom: 0 } });
-  const markers = createSeriesMarkers(price, []);
+  const markers = createTradeMarkers(chart, activePriceSeries);
   let renderedScripts: VisibleScript[] = [];
   const liveIndicators = createLiveIndicators<VisibleScript>(scripts => render(scripts));
   let renderedStrategy: StrategyResult | undefined;
@@ -574,6 +576,7 @@ export function createWorkspaceChart(element: HTMLElement, {
     priceColumns.setActive(columns);
     volumeCandles.setActive(priceStyle === 'volume-candles');
     hlcArea.refresh();
+    markers.refresh();
     tradeFocus.refresh();
   }
 
@@ -751,7 +754,7 @@ export function createWorkspaceChart(element: HTMLElement, {
     paneLegends.setTime();
     candleTimes = new Set(data.candles.map((bar) => bar.time));
     renderedStrategy = undefined;
-    markers.setMarkers([]);
+    markers.set([]);
     layersInvalid = true;
     paintedBarColors.clear();
     paintPrices(data.candles);
@@ -935,28 +938,8 @@ export function createWorkspaceChart(element: HTMLElement, {
 
   function setStrategyTrades(strategy?: StrategyResult) {
     renderedStrategy = strategy;
-    if (!tradeMarkersVisible) {
-      markers.setMarkers([]);
-      return;
-    }
-    const trades: SeriesMarker<Time>[] = [];
-    const seen = new Set<string>();
-    function add(time: number, fillPrice: number, order: string, long: boolean, exit: boolean) {
-      const key = JSON.stringify([time, fillPrice, order, long, exit]);
-      if (!candleTimes.has(time) || !Number.isFinite(fillPrice) || seen.has(key)) return;
-      seen.add(key);
-      trades.push({ time: time as UTCTimestamp, price: fillPrice, position: exit ? 'atPriceMiddle' : long ? 'atPriceBottom' : 'atPriceTop',
-        shape: exit ? 'circle' : long ? 'arrowUp' : 'arrowDown', color: exit ? colors.closing : long ? colors.rising : colors.falling,
-        text: t(exit ? (long ? '平多' : '平空') : (long ? '开多' : '开空')) });
-    }
-    if (strategy) {
-      for (const trade of strategy.closedTrades) {
-        add(trade.entryTime, trade.entryPrice, trade.entryId, trade.size > 0, false);
-        add(trade.exitTime, trade.exitPrice, trade.exitId, trade.size > 0, true);
-      }
-      for (const trade of strategy.openTrades) add(trade.entryTime, trade.entryPrice, trade.entryId, trade.size > 0, false);
-    }
-    markers.setMarkers(trades.sort((a, b) => Number(a.time) - Number(b.time)));
+    const trades = tradeMarkersVisible && strategy ? strategyFills(strategy) : [];
+    markers.set(trades.filter(fill => candleTimes.has(fill.time)).sort((a, b) => a.time - b.time));
   }
 
   function buildLayer(script: VisibleScript, layer: ScriptLayer) {
