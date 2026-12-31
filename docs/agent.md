@@ -22,7 +22,7 @@ Codex、Claude Code 和 Qoder 使用工作台生成的安装命令。[WorkBuddy 
 | `mcp_version`、`contract_version`、`skill_bundle_version` | 当前 MCP 和随包 Skill 的版本，可与 App **设置 → Agent 接入** 对照。 |
 | `desktop.available` | MCP 是否连到当前已授权的工作台。关闭界面或撤销本机控制会终止桌面连接。 |
 
-使用 `WORKBENCH_INSTALL_DIR` 自定义安装目录后，按新程序生成的命令核对客户端注册。如果 MCP 尚未连接，可在设置页查看接入命令，或用 `codex mcp get quant_workbench` 核对已有注册。macOS 随包文档位于 `Contents/Resources/docs/`，Ubuntu 和 Windows 的文档位于工作台程序旁的 `docs/`。
+使用 `WORKBENCH_INSTALL_DIR` 自定义安装目录后，按新程序生成的命令核对客户端注册。如果 MCP 尚未连接，可在设置页查看接入命令，或用 `codex mcp get quant_workbench` 核对已有注册。三个平台的独立网页版文档都位于工作台程序旁的 `docs/`。macOS 原生版文档位于应用包内的 `Contents/Resources/docs/`。
 
 研究工具可在工作台窗口关闭时使用。操作图表和脚本库前，用户需要在当前工作台界面开启本机控制。
 
@@ -36,16 +36,16 @@ If you installed v0.4.1 from its release tag or use an older build, run the orig
 
 ## 升级工作台
 
-先问「GlossaQuant 有更新吗？」。确认要安装时再说「帮我升级」。Skill 会沿用当前工作区。也可以直接把下面的参数传给「设置 → Agent 接入」中 `--agent-setup` 前面的程序。以 Mac 上默认安装的桌面版为例，独立网页版请把 `exe` 换成对应目录里的 `trading-workbench`。
+先问「GlossaQuant 有更新吗？」。确认要安装时再说「帮我升级」。Skill 会沿用当前工作区。也可以直接把下面的参数传给「设置 → Agent 接入」中 `--agent-setup` 前面的程序。以下是 macOS 独立网页版的默认路径。若使用原生版，请将 `exe` 改为 `"$HOME/Applications/GlossaQuant.app/Contents/MacOS/trading-workbench"`。
 
 ```sh
-exe="$HOME/Applications/GlossaQuant.app/Contents/MacOS/trading-workbench"
+exe="$HOME/Library/Application Support/GlossaQuant/web/trading-workbench"
 "$exe" --version
 "$exe" --check-update
 "$exe" --upgrade
 ```
 
-如果是从 v0.4.1 标签或更早的代码安装的，请先按原安装方式在原位置更新一次。旧程序遇到不认识的参数可能会打开窗口。Mac 独立网页版请从更新后的源码目录执行下面的命令，把路径换成原来的程序目录，工作区应单独存放。
+如果是从 v0.4.1 标签或更早的代码安装的，请先按原安装方式在原位置更新一次。旧程序遇到不认识的参数可能会打开窗口。Mac 独立网页版可以在任意目录运行[一键安装命令](../readme/README.zh-CN.md#一键安装)。自定义安装时，请先设置原来的程序和工作区路径。已有最新源码时也可以在源码目录运行下面的命令。
 
 ```sh
 WORKBENCH_INSTALL_DIR="/path/to/existing/web" sh scripts/setup.sh --browser-only
@@ -60,14 +60,14 @@ WORKBENCH_INSTALL_DIR="/path/to/existing/web" sh scripts/setup.sh --browser-only
 WorkBuddy connects to the same local MCP service through a [custom connector](https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Connector). In the installed workbench, open **Settings → Agent access**. Read the executable path before `--agent-setup` in the displayed command. You can use this path without running the Skill installer for another client.
 
 1. 在本机工作台打开 **设置 → Agent 接入**，从安装命令中找到 `--agent-setup` 前的程序绝对路径。只复制路径，去掉命令行引号和 PowerShell 起始的 `&`。WorkBuddy 使用自定义连接器，无需执行其他客户端的安装命令。
-2. 在 WorkBuddy 打开 **连接器 → 自定义连接器 → 添加 MCP**。下面以 macOS 的默认应用位置为例。已有其他连接时，把 `quant_workbench` 这一项合入现有的 `mcpServers`，保留其他服务。
+2. 在 WorkBuddy 打开 **连接器 → 自定义连接器 → 添加 MCP**。下面以 macOS 独立网页版的默认位置为例。已有其他连接时，把 `quant_workbench` 这一项合入现有的 `mcpServers`，保留其他服务。
 
 ```json
 {
   "mcpServers": {
     "quant_workbench": {
       "type": "stdio",
-      "command": "/Users/YOUR_NAME/Applications/GlossaQuant.app/Contents/MacOS/trading-workbench",
+      "command": "/Users/YOUR_NAME/Library/Application Support/GlossaQuant/web/trading-workbench",
       "args": ["--research-mcp"]
     }
   }

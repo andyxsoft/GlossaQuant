@@ -14,28 +14,22 @@
 
 ## 一键安装
 
-展开对应系统，复制整段命令到终端执行。安装器联网下载并构建公开仓库的 `main` 分支。下面的演示使用模拟行情，无需券商账号。 [安装位置与环境要求](#在浏览器中运行-glossaquant)
+打开终端，在任意目录复制并执行对应系统的一条命令。安装器会从 GitHub 下载 `main` 分支源码，准备构建工具和依赖，在本机编译安装，完成后清理临时源码。无需提前安装 Git、Node.js 或 Rust。首次编译需要联网，请等终端提示安装完成。
 
-<details>
-<summary><strong>macOS 13.5+</strong></summary>
+**macOS 13.5+ · Ubuntu 24.04 Desktop**
 
 ```sh
 bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
-</details>
-
-<details>
-<summary><strong>Windows 11 x64（PowerShell）</strong></summary>
+**Windows 11 x64 · PowerShell**
 
 ```powershell
 & ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
-</details>
-
 <details>
-<summary><strong>Ubuntu 24.04 Desktop</strong></summary>
+<summary>Ubuntu 还没装 curl？展开复制这条命令</summary>
 
 ```bash
 bash -o pipefail -c '
@@ -51,7 +45,15 @@ bash -o pipefail -c '
 
 </details>
 
-macOS 打开 **GlossaQuant Browser**，Windows 和 Ubuntu 从应用菜单打开 **GlossaQuant**。
+安装完成后可以关掉终端。打开下方图标，工作台会启动本机服务，在默认浏览器中显示行情图。首次使用可以选择 **模拟行情**，无需券商账号，也可以接入自己的行情源。
+
+| 系统 | 从哪里打开 |
+| --- | --- |
+| macOS | 在访达按 **⇧⌘G**，输入 `~/Applications`，双击 **GlossaQuant Browser.app**。 |
+| Windows | 开始菜单 → **GlossaQuant** |
+| Ubuntu | 应用菜单 → **GlossaQuant** |
+
+[安装位置与可选配置](#在浏览器中运行-glossaquant)
 
 关掉最后一个网页后，有 60 秒可以重新打开。没有桌面窗口或有效提醒时，服务会等手头的请求处理完再退出。暂停或过期的提醒不会让服务一直运行。
 
@@ -166,17 +168,28 @@ macOS 打开 **GlossaQuant Browser**，Windows 和 Ubuntu 从应用菜单打开 
 
 ## 在浏览器中运行 GlossaQuant
 
-GlossaQuant 在本机运行服务，通过默认浏览器打开完整工作台。安装命令会下载源码，补齐缺少的构建工具，安装项目依赖和研究引擎，并创建启动入口。
+macOS 若提示安装 Apple 命令行工具，请在安装完成后重跑命令。Ubuntu 安装系统依赖时可能要求输入 `sudo` 密码。Windows 安装 C++ 构建工具或 Windows SDK 时可能需要管理员批准。
 
-安装需要联网。macOS 可能提示安装 Apple 命令行工具。Windows 安装 C++ 构建工具或 Windows SDK 时可能需要管理员批准。
+Windows 和 Ubuntu 会一并安装独立研究引擎。macOS 独立网页版沿用工作区已有的引擎。
 
-> 如果旧版检查更新失败，请在原安装位置重新执行一次页首对应系统的命令。安装命令获取 `main` 最新源码，应用内升级按[正式标签](https://github.com/andyxsoft/GlossaQuant/tags)推送。
+<details>
+<summary>macOS 可选安装方式 · 同时安装原生窗口和浏览器入口</summary>
+
+需要 **GlossaQuant.app** 和独立研究引擎，或想更新原有的原生版时，请执行下面这条命令。两个入口默认使用同一工作区。
+
+```sh
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh -s -- --desktop'
+```
+
+</details>
+
+> 更新旧版时，请先关闭工作台，在原安装位置重装。macOS 原生版使用上方的可选安装命令，网页版使用页首命令。安装命令获取 `main` 最新源码，应用内升级按[正式标签](https://github.com/andyxsoft/GlossaQuant/tags)推送。
 
 ### 默认安装位置
 
 | 系统 | 新装目录 | 启动入口 |
 | --- | --- | --- |
-| macOS | `~/Applications/` | 从访达打开 **GlossaQuant Browser.app**。**GlossaQuant.app** 会在桌面窗口打开同一个工作台。 |
+| macOS | `~/Library/Application Support/GlossaQuant/web/` | 启动图标位于 `~/Applications/GlossaQuant Browser.app`。 |
 | Ubuntu | `~/.local/opt/GlossaQuant/` | 从应用菜单打开 **GlossaQuant**。 |
 | Windows | `%LOCALAPPDATA%\GlossaQuant\` | 从开始菜单打开 **GlossaQuant**。 |
 
@@ -195,13 +208,15 @@ export WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant"
 $env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'
 ```
 
-macOS 在 `~/Applications` 为两个应用包创建链接。Ubuntu 默认写入 `~/.local/share/applications/quant-workbench.desktop`，设置了 `XDG_DATA_HOME` 时使用其 `applications/` 目录。Windows 的开始菜单快捷方式位于 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`。
+自定义工作区时，将 `WORKBENCH_DATA_DIR` 设为与安装目录分开的绝对路径，启动图标会记住工作区。重装时请沿用这两项设置。
 
-已有源码时，可在仓库根目录直接运行以下命令安装。
+启动图标位于 `~/Applications/GlossaQuant Browser.app`。 Ubuntu 默认写入 `~/.local/share/applications/quant-workbench.desktop`，设置了 `XDG_DATA_HOME` 时使用其 `applications/` 目录。Windows 的开始菜单快捷方式位于 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`。
+
+已有源码、Node.js 22.20+ 和 npm 时，在仓库根目录执行 `npm run workbench:install`。只检查环境用 `npm run workbench:install -- --check`。没有 npm 时可以直接用下表中的脚本。
 
 | 系统 | 命令 |
 | --- | --- |
-| macOS | `sh scripts/setup.sh` |
+| macOS | `sh scripts/setup.sh --browser-only` |
 | Ubuntu | `sh scripts/setup-linux.sh` |
 | Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1` |
 

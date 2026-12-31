@@ -14,28 +14,22 @@
 
 ## コマンド一つでインストール
 
-お使いの OS を展開し、コマンド全体をターミナルで実行します。公開リポジトリの `main` をダウンロードしてビルドします。デモは模擬データを使うため、証券口座は不要です。 [インストール先と必要な環境](#ブラウザーで-glossaquant-を起動)
+任意のフォルダーでターミナルを開き、OS に合うコマンドを一つ実行します。GitHub の `main` からソースを取得し、必要なツールと依存パッケージを用意して、このコンピューターでビルドします。インストール後に一時ファイルは削除されます。Git、Node.js、Rust の事前インストールは不要です。完了するまでネットワークに接続しておいてください。
 
-<details>
-<summary><strong>macOS 13.5+</strong></summary>
+**macOS 13.5+ · Ubuntu 24.04 Desktop**
 
 ```sh
 bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
-</details>
-
-<details>
-<summary><strong>Windows 11 x64（PowerShell）</strong></summary>
+**Windows 11 x64 · PowerShell**
 
 ```powershell
 & ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
-</details>
-
 <details>
-<summary><strong>Ubuntu 24.04 Desktop</strong></summary>
+<summary>Ubuntu に curl がない場合はこちら</summary>
 
 ```bash
 bash -o pipefail -c '
@@ -51,7 +45,15 @@ bash -o pipefail -c '
 
 </details>
 
-macOS では **GlossaQuant Browser** を、Windows と Ubuntu ではアプリ一覧から **GlossaQuant** を開きます。
+インストールが終わったらターミナルを閉じて、下のアイコンを開きます。ローカルサービスが起動し、既定のブラウザーにチャートが表示されます。初回は証券口座のいらないデモ相場を試すか、相場データの取得先を選んでください。
+
+| OS | アイコンの場所 |
+| --- | --- |
+| macOS | Finder で **⇧⌘G** を押し、`~/Applications` と入力して **GlossaQuant Browser.app** をダブルクリックします。 |
+| Windows | スタート → **GlossaQuant** |
+| Ubuntu | アプリケーション → **GlossaQuant** |
+
+[インストール先とオプション](#ブラウザーで-glossaquant-を起動)
 
 最後のタブを閉じても、60 秒以内ならそのまま接続し直せます。デスクトップのウィンドウが閉じていて、監視中のアラートもなければ、処理中のリクエストが終わり次第サービスは終了します。一時停止中や期限切れのアラートは対象外です。
 
@@ -166,17 +168,28 @@ macOS では **GlossaQuant Browser** を、Windows と Ubuntu ではアプリ一
 
 ## ブラウザーで GlossaQuant を起動
 
-GlossaQuant はローカルサービスを起動し、既定のブラウザーでワークベンチを開きます。インストーラーはソースコードを取得し、不足しているビルドツール、依存パッケージ、検証エンジンを準備して、起動用のショートカットを作成します。
+macOS で Apple のコマンドラインツールのインストールを求められたら、完了後に同じコマンドを再実行します。Ubuntu ではシステムパッケージの導入に `sudo` が、Windows では C++ ビルドツールや Windows SDK の導入に管理者の承認が必要になる場合があります。
 
-インターネット接続が必要です。macOS では Apple のコマンドラインツールのインストールを求められる場合があります。Windows で C++ ビルドツールや Windows SDK をインストールするには、管理者の承認が必要な場合があります。
+Windows と Ubuntu では独立した検証エンジンもインストールします。macOS のブラウザー版はワークスペースに導入済みのエンジンを使います。
 
-> 旧版で更新を確認できない場合は、元のインストール先を指定してページ冒頭の該当コマンドを一度実行してください。コマンドは `main` の最新ソースを取得します。アプリ内の更新通知は[正式版タグ](https://github.com/andyxsoft/GlossaQuant/tags)に基づきます。
+<details>
+<summary>macOS のオプション · ネイティブアプリとブラウザー起動用アイコンをまとめてインストール</summary>
+
+**GlossaQuant.app** と独立した検証エンジンをインストールする場合や、既存のネイティブ版を更新する場合はこちらを使います。既定では両方のアイコンから同じワークスペースを開けます。
+
+```sh
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh -s -- --desktop'
+```
+
+</details>
+
+> 旧版を更新するときはワークベンチを閉じ、元の場所に再インストールします。macOS ネイティブ版には上のオプション、ブラウザー版にはページ冒頭のコマンドを使います。インストール時には `main` の最新ソースを取得します。アプリ内の更新通知は[正式版タグ](https://github.com/andyxsoft/GlossaQuant/tags)に基づきます。
 
 ### 既定のインストール先
 
 | OS | 新規インストール先 | 起動方法 |
 | --- | --- | --- |
-| macOS | `~/Applications/` | Finder から **GlossaQuant Browser.app** を開きます。**GlossaQuant.app** は同じワークベンチをデスクトップウィンドウで開きます。 |
+| macOS | `~/Library/Application Support/GlossaQuant/web/` | 起動アイコンは `~/Applications/GlossaQuant Browser.app` にあります。 |
 | Ubuntu | `~/.local/opt/GlossaQuant/` | アプリケーションメニューから **GlossaQuant** を開きます。 |
 | Windows | `%LOCALAPPDATA%\GlossaQuant\` | スタートメニューから **GlossaQuant** を開きます。 |
 
@@ -195,13 +208,15 @@ export WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant"
 $env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'
 ```
 
-macOS では `~/Applications` に両方の App のリンクを作成します。Ubuntu の既定のショートカットは `~/.local/share/applications/quant-workbench.desktop` にあり、`XDG_DATA_HOME` が設定されている場合はその `applications/` に作成されます。Windows のショートカットは `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk` です。
+ワークスペースを変更するには `WORKBENCH_DATA_DIR` にインストール先とは別の絶対パスを指定します。起動アイコンにその場所が保存されます。再インストール時も同じパスを指定してください。
 
-ソースコードが手元にある場合は、リポジトリのルートで次のコマンドを使えます。
+起動アイコンは `~/Applications/GlossaQuant Browser.app` にあります。 Ubuntu の既定のショートカットは `~/.local/share/applications/quant-workbench.desktop` にあり、`XDG_DATA_HOME` が設定されている場合はその `applications/` に作成されます。Windows のショートカットは `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk` です。
+
+ソースコード、Node.js 22.20 以降、npm がある場合はリポジトリのルートで `npm run workbench:install` を実行します。環境の確認だけなら `npm run workbench:install -- --check` を使います。npm がない場合は下表のコマンドを使えます。
 
 | OS | コマンド |
 | --- | --- |
-| macOS | `sh scripts/setup.sh` |
+| macOS | `sh scripts/setup.sh --browser-only` |
 | Ubuntu | `sh scripts/setup-linux.sh` |
 | Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1` |
 

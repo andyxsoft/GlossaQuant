@@ -12,7 +12,8 @@
     "presets:test": "node --test scripts/test-technical-presets.mjs",
     "architecture:test": "tsc -p tsconfig.research.json && node scripts/test-architecture.mjs",
     "research:build": "node scripts/prepare-research-node.mjs && node scripts/build-research.mjs",
-    "workbench:install": "node scripts/install-browser-workbench.mjs",
+    "workbench:install": "node scripts/setup-workbench.mjs",
+    "workbench:deploy": "node scripts/install-browser-workbench.mjs",
     "desktop:dev": "sh scripts/tauri.sh dev",
     "desktop:build": "sh scripts/tauri.sh build --bundles app"
   },

@@ -14,28 +14,22 @@
 
 ## 명령 하나로 설치하기
 
-운영체제를 펼치고 명령 전체를 터미널에 붙여 넣어 실행하세요. 공개 저장소의 `main` 브랜치를 내려받아 빌드합니다. 예제는 모의 시세를 사용하므로 증권 계좌가 필요 없습니다. [설치 위치와 요구 사항](#브라우저에서-glossaquant-실행)
+아무 폴더에서나 터미널을 열고 운영체제에 맞는 명령 하나를 실행하세요. GitHub의 `main` 브랜치에서 소스를 받고 빌드 도구와 의존성을 준비한 다음 이 컴퓨터에서 컴파일하고 설치합니다. 설치가 끝나면 임시 소스 파일이 삭제됩니다. Git, Node.js, Rust를 미리 설치할 필요가 없습니다. 설치가 완료될 때까지 인터넷 연결을 유지하세요.
 
-<details>
-<summary><strong>macOS 13.5+</strong></summary>
+**macOS 13.5+ · Ubuntu 24.04 Desktop**
 
 ```sh
 bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
-</details>
-
-<details>
-<summary><strong>Windows 11 x64(PowerShell)</strong></summary>
+**Windows 11 x64 · PowerShell**
 
 ```powershell
 & ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
-</details>
-
 <details>
-<summary><strong>Ubuntu 24.04 Desktop</strong></summary>
+<summary>Ubuntu에 curl이 없는 경우 사용할 명령</summary>
 
 ```bash
 bash -o pipefail -c '
@@ -51,7 +45,15 @@ bash -o pipefail -c '
 
 </details>
 
-macOS에서는 **GlossaQuant Browser**를, Windows와 Ubuntu에서는 앱 메뉴의 **GlossaQuant**를 여세요.
+설치가 끝나면 터미널을 닫고 아래 아이콘을 여세요. 로컬 서비스가 시작되고 기본 브라우저에 차트가 표시됩니다. 처음에는 증권 계좌 없이 모의 시세를 사용하거나 원하는 시세 소스를 연결할 수 있습니다.
+
+| 운영체제 | 아이콘 위치 |
+| --- | --- |
+| macOS | Finder에서 **⇧⌘G**를 누르고 `~/Applications`를 입력한 뒤 **GlossaQuant Browser.app**을 두 번 클릭하세요. |
+| Windows | 시작 메뉴 → **GlossaQuant** |
+| Ubuntu | 앱 메뉴 → **GlossaQuant** |
+
+[설치 경로와 옵션](#브라우저에서-glossaquant-실행)
 
 마지막 탭을 닫아도 60초 안에 다시 연결할 수 있습니다. 데스크톱 창이 닫혀 있고 감시 중인 알림도 없으면 남은 요청을 처리한 뒤 서비스가 종료됩니다. 일시 정지했거나 만료된 알림은 제외됩니다.
 
@@ -166,17 +168,28 @@ macOS에서는 **GlossaQuant Browser**를, Windows와 Ubuntu에서는 앱 메뉴
 
 ## 브라우저에서 GlossaQuant 실행
 
-GlossaQuant는 로컬 서비스를 실행하고 기본 브라우저에서 전체 작업대를 엽니다. 설치 프로그램은 소스를 내려받고, 부족한 빌드 도구와 프로젝트 의존성, 연구 엔진을 설치한 뒤 바로가기를 만듭니다.
+macOS에서 Apple 명령줄 도구를 설치하라는 메시지가 나오면 설치를 마친 뒤 같은 명령을 다시 실행하세요. Ubuntu에서 시스템 패키지를 설치할 때 `sudo` 암호를 요청할 수 있습니다. Windows에서 C++ 빌드 도구나 Windows SDK를 설치하려면 관리자 승인이 필요할 수 있습니다.
 
-인터넷 연결이 필요합니다. macOS에서 Apple 명령줄 도구 설치를 요청할 수 있습니다. Windows에서 C++ 빌드 도구나 Windows SDK를 설치하려면 관리자 승인이 필요할 수 있습니다.
+Windows와 Ubuntu에서는 독립 연구 엔진도 설치합니다. macOS 웹 버전은 작업 공간에 이미 설치된 엔진을 사용합니다.
 
-> 기존 버전에서 업데이트를 확인할 수 없다면 페이지 상단의 해당 명령으로 원래 위치에 한 번 다시 설치하세요. 설치 명령은 `main`의 최신 소스를 가져옵니다. 앱은 [정식 버전 태그](https://github.com/andyxsoft/GlossaQuant/tags)를 기준으로 업데이트를 알립니다.
+<details>
+<summary>macOS 선택 사항 · 네이티브 앱과 브라우저 바로 가기 함께 설치</summary>
+
+**GlossaQuant.app**과 독립 연구 엔진을 설치하거나 기존 네이티브 앱을 업데이트하려면 아래 명령을 사용하세요. 두 아이콘은 기본적으로 같은 작업 공간을 엽니다.
+
+```sh
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh -s -- --desktop'
+```
+
+</details>
+
+> 이전 버전을 업데이트하려면 작업대를 닫고 원래 위치에 다시 설치하세요. macOS 네이티브 앱은 위의 선택 명령을, 웹 버전은 페이지 상단의 명령을 사용하세요. 설치 명령은 `main`의 최신 소스를 가져옵니다. 앱은 [정식 버전 태그](https://github.com/andyxsoft/GlossaQuant/tags)를 기준으로 업데이트를 알립니다.
 
 ### 기본 설치 경로
 
 | 운영체제 | 새 설치 경로 | 실행 방법 |
 | --- | --- | --- |
-| macOS | `~/Applications/` | Finder에서 **GlossaQuant Browser.app**을 엽니다. **GlossaQuant.app**은 같은 작업대를 데스크톱 창에서 엽니다. |
+| macOS | `~/Library/Application Support/GlossaQuant/web/` | 실행 아이콘은 `~/Applications/GlossaQuant Browser.app`에 있습니다. |
 | Ubuntu | `~/.local/opt/GlossaQuant/` | 응용 프로그램 메뉴에서 **GlossaQuant**를 엽니다. |
 | Windows | `%LOCALAPPDATA%\GlossaQuant\` | 시작 메뉴에서 **GlossaQuant**를 엽니다. |
 
@@ -195,13 +208,15 @@ export WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant"
 $env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'
 ```
 
-macOS는 `~/Applications`에 두 앱의 링크를 만듭니다. Ubuntu의 기본 바로 가기는 `~/.local/share/applications/quant-workbench.desktop`이며, `XDG_DATA_HOME`을 설정하면 그 아래 `applications/` 디렉터리에 생성됩니다. Windows 시작 메뉴 바로 가기는 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`에 있습니다.
+작업 공간을 지정하려면 `WORKBENCH_DATA_DIR`을 설치 경로와 별개의 절대 경로로 설정하세요. 바로 가기에 작업 공간 경로가 저장됩니다. 다시 설치할 때도 같은 경로를 지정하세요.
 
-소스가 있다면 저장소 루트에서 운영체제에 맞는 명령으로 설치할 수 있습니다.
+실행 아이콘은 `~/Applications/GlossaQuant Browser.app`에 있습니다. Ubuntu의 기본 바로 가기는 `~/.local/share/applications/quant-workbench.desktop`이며, `XDG_DATA_HOME`을 설정하면 그 아래 `applications/` 디렉터리에 생성됩니다. Windows 시작 메뉴 바로 가기는 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`에 있습니다.
+
+소스와 Node.js 22.20 이상, npm이 있으면 저장소 루트에서 `npm run workbench:install`을 실행하세요. 환경만 확인하려면 `npm run workbench:install -- --check`를 사용하세요. npm이 없으면 아래 명령을 사용할 수 있습니다.
 
 | 운영체제 | 명령 |
 | --- | --- |
-| macOS | `sh scripts/setup.sh` |
+| macOS | `sh scripts/setup.sh --browser-only` |
 | Ubuntu | `sh scripts/setup-linux.sh` |
 | Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1` |
 

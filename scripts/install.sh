@@ -8,6 +8,7 @@ install_workbench() (
     Linux) installer=setup-linux.sh ;;
     *) printf '%s\n' '此命令支持 macOS 和 Ubuntu。Windows 请使用 PowerShell 安装命令。' >&2; exit 1 ;;
   esac
+  [ "$#" -le 1 ] || { printf '%s\n' '一次只能指定一种安装方式。' >&2; exit 2; }
 
   workbench_temp=$(mktemp -d "${TMPDIR:-/tmp}/quant-workbench.XXXXXXXX")
   trap 'rm -rf -- "$workbench_temp"' EXIT
@@ -22,6 +23,13 @@ install_workbench() (
   mkdir "$workbench_temp/source"
   tar -xzf "$workbench_temp/source.tar.gz" -C "$workbench_temp/source" --strip-components=1
   cd "$workbench_temp/source"
+  if [ "$installer" = setup.sh ]; then
+    # The bootstrap and the main archive can be cached independently by GitHub.
+    case "${1:-}" in
+      '') if [ -f scripts/create-macos-launcher.sh ]; then set -- --browser-only; fi ;;
+      --desktop) shift ;;
+    esac
+  fi
   sh "scripts/$installer" "$@"
 )
 

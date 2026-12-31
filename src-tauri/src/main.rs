@@ -466,9 +466,22 @@ fn main() {
             }
             return;
         }
-        Some("--browser") => Startup::Browser,
-        Some("--browser-service") => Startup::Service,
-        Some("--stop-browser") => Startup::Stop,
+        Some(action @ ("--browser" | "--browser-service" | "--stop-browser")) => {
+            // Menu shortcuts do not inherit the terminal's workspace setting.
+            if let Some(flag) = args.next() {
+                let path = args.next().map(std::path::PathBuf::from).unwrap_or_default();
+                if flag != "--data-dir" || !path.is_absolute() || args.next().is_some() {
+                    eprintln!("用法：trading-workbench {action} [--data-dir 工作区绝对路径]");
+                    std::process::exit(2);
+                }
+                std::env::set_var("WORKBENCH_DATA_DIR", path);
+            }
+            match action {
+                "--browser" => Startup::Browser,
+                "--browser-service" => Startup::Service,
+                _ => Startup::Stop,
+            }
+        }
         _ if cfg!(target_os = "macos") => Startup::Desktop,
         _ => Startup::Browser,
     };

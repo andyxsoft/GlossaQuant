@@ -139,13 +139,8 @@ ditto "$app" "$stage/new.app" || fail '复制新 App 失败，已有 App 保留�
   codesign --verify --deep --strict "$stage/new.app" ||
   fail 'App 标识或签名校验失败，已有 App 保留。'
 
-app_name_literal=$(node -p 'JSON.stringify(process.argv[1])' -- "$app_name")
-/usr/bin/osacompile -o "$stage/$browser_name" -e "property workbenchBundleName : $app_name_literal" \
-  -e "$(cat "$(dirname "$0")/macos-browser-launcher.applescript")" || fail '无法生成网页启动器。'
-/usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string $browser_id" \
-  -c 'Add :LSUIElement bool true' "$stage/$browser_name/Contents/Info.plist" &&
-  codesign --force --sign - "$stage/$browser_name" &&
-  codesign --verify --deep --strict "$stage/$browser_name" || fail '网页启动器签名校验失败。'
+sh "$(dirname "$0")/create-macos-launcher.sh" "$stage/$browser_name" "$browser_id" "$app_name" ||
+  fail '无法生成或验证网页启动器。'
 
 if [ -n "${WORKBENCH_UPDATE_FROM_VERSION:-}" ]; then
   installed_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$destination/Contents/Info.plist")

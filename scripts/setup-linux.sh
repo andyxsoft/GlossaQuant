@@ -125,4 +125,4 @@ if ! find_rust; then
   find_rust
 fi
 npm ci --include=dev --include=optional --no-audit --no-fund
-npm run workbench:install
+npm run workbench:deploy

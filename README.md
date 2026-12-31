@@ -14,28 +14,22 @@
 
 ## Install in one command
 
-Expand your platform and paste the entire block into a terminal. It downloads and builds the public `main` branch. The demos use simulated prices and need no brokerage account. [Install locations and prerequisites](#run-glossaquant-in-your-browser)
+Open a terminal in any folder and run the command for your system. It downloads `main` from GitHub, sets up the build tools and dependencies, compiles GlossaQuant locally and removes the temporary source files. You can start without Git, Node.js or Rust. Stay online until the installation finishes.
 
-<details>
-<summary><strong>macOS 13.5+</strong></summary>
+**macOS 13.5+ · Ubuntu 24.04 Desktop**
 
 ```sh
 bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
-</details>
-
-<details>
-<summary><strong>Windows 11 x64 (PowerShell)</strong></summary>
+**Windows 11 x64 · PowerShell**
 
 ```powershell
 & ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
-</details>
-
 <details>
-<summary><strong>Ubuntu 24.04 Desktop</strong></summary>
+<summary>Ubuntu without curl</summary>
 
 ```bash
 bash -o pipefail -c '
@@ -51,7 +45,15 @@ bash -o pipefail -c '
 
 </details>
 
-Open **GlossaQuant Browser** on macOS or **GlossaQuant** from the app menu on Windows or Ubuntu.
+Once installed, close the terminal and open the icon below. It starts the local service and opens a chart in your default browser. On a fresh workspace, try the demo prices without a brokerage account or connect a market data source.
+
+| System | Where to find the icon |
+| --- | --- |
+| macOS | In Finder, press **⇧⌘G**, enter `~/Applications` and double-click **GlossaQuant Browser.app**. |
+| Windows | Start → **GlossaQuant** |
+| Ubuntu | Applications → **GlossaQuant** |
+
+[Install locations and options](#run-glossaquant-in-your-browser)
 
 Closed the tab by accident? You have 60 seconds to reconnect. Once pending requests finish, the service shuts down unless a desktop window is open or an active alert still needs monitoring. Paused and expired alerts don't keep it running.
 
@@ -166,17 +168,28 @@ Both demos use built-in simulated data. Open either image for a full-size view.
 
 ## Run GlossaQuant in your browser
 
-GlossaQuant runs a local service and opens the full workbench in your default browser. The installer downloads the source and any missing build tools, installs the project's dependencies and research engines, and creates a launcher.
+If macOS prompts for Apple Command Line Tools, finish installing them and rerun the command. Ubuntu may ask for `sudo` to install system packages. Windows may ask for administrator approval for C++ Build Tools or the Windows SDK.
 
-Installation needs internet access. macOS may prompt you to install Apple Command Line Tools. Windows may prompt for administrator approval when installing Build Tools or the Windows SDK.
+On Ubuntu and Windows, the installer also prepares the independent research engines. On macOS, the browser installer reuses any engines already in your workspace.
 
-> If an older installation can no longer check for updates, run the matching command at the top of this page once in the original install location. These commands install the latest source from `main`. The in-app updater follows [version tags](https://github.com/andyxsoft/GlossaQuant/tags).
+<details>
+<summary>Optional on macOS · Install the native app alongside the browser launcher</summary>
+
+Use this command for **GlossaQuant.app** and the independent research engines, including when updating an existing native installation. Both launchers use the same workspace by default.
+
+```sh
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh -s -- --desktop'
+```
+
+</details>
+
+> To update an older installation, close the workbench and reinstall in the same location. Use the macOS option above for a native installation, or the command at the top of the page for the browser version. The installer builds the latest `main`. The in-app updater follows [version tags](https://github.com/andyxsoft/GlossaQuant/tags).
 
 ### Default install locations
 
 | Platform | Fresh install location | Launcher |
 | --- | --- | --- |
-| macOS | `~/Applications/` | Open **GlossaQuant Browser.app** in Finder. **GlossaQuant.app** opens the same workbench in a desktop window. |
+| macOS | `~/Library/Application Support/GlossaQuant/web/` | The launcher stays at `~/Applications/GlossaQuant Browser.app`. |
 | Ubuntu | `~/.local/opt/GlossaQuant/` | Open **GlossaQuant** from the applications menu. |
 | Windows | `%LOCALAPPDATA%\GlossaQuant\` | Open **GlossaQuant** from the Start menu. |
 
@@ -195,13 +208,15 @@ export WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant"
 $env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'
 ```
 
-macOS creates links for both app bundles in `~/Applications`. Ubuntu creates `~/.local/share/applications/quant-workbench.desktop` by default, or places it in `$XDG_DATA_HOME/applications/` when set. Windows creates `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`.
+Use a separate absolute path for `WORKBENCH_DATA_DIR` to choose a workspace. The launcher remembers it. Set the same paths again when reinstalling.
 
-If you already have the source, run the installer for your platform from the repository root.
+The launcher stays at `~/Applications/GlossaQuant Browser.app`. Ubuntu creates `~/.local/share/applications/quant-workbench.desktop` by default, or places it in `$XDG_DATA_HOME/applications/` when set. Windows creates `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`.
+
+With an existing checkout and Node.js 22.20+ with npm, run `npm run workbench:install` in the repository root. Use `npm run workbench:install -- --check` to check prerequisites only. Without npm, use the scripts below.
 
 | Platform | Command |
 | --- | --- |
-| macOS | `sh scripts/setup.sh` |
+| macOS | `sh scripts/setup.sh --browser-only` |
 | Ubuntu | `sh scripts/setup-linux.sh` |
 | Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1` |
 

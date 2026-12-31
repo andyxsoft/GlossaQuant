@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 在任意目录运行[一键安装命令](readme/README.zh-CN.md#一键安装)，自动从 GitHub 下载源码并创建网页图标。Mac 默认安装独立网页版，Windows 和 Ubuntu 从系统菜单打开。已有源码时三个系统都可用 `npm run workbench:install`。
 - 新增 27 个指标，包括 VWAP、TWAP、传统枢轴点、RSI 背离、结构突破、FVG 和 HalfTrend。主图与副图可显示阶梯线。[逐项核对 TradingView 覆盖范围](docs/indicators/tradingview-coverage.zh-CN.md)。
 - [指标与策略](docs/indicators/README.zh-CN.md#查找与预览)可按类型、列表、用途和多个关键词组合筛选。侧栏、快捷搜索、副图和脚本列表支持缩写及作者查询。
 

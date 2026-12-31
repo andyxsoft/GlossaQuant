@@ -4,9 +4,9 @@ set -eu
 usage() {
   printf '%s\n' '用法：sh scripts/setup.sh [--check|--browser-only]' \
     '默认检测环境、构建并安装 App。--check 只检测。' \
-    '--browser-only 只安装网页服务，需指定独立的 WORKBENCH_INSTALL_DIR。' \
-    '安装目录默认为 ~/Applications，可通过 WORKBENCH_INSTALL_DIR 指定绝对路径。' \
-    '使用自定义目录时，访达的 ~/Applications 中会保留应用入口。'
+    '--browser-only 安装独立网页版和 ~/Applications 中的启动图标。' \
+    '原生版默认装到 ~/Applications，独立网页版默认装到 ~/Library/Application Support/GlossaQuant/web。' \
+    '用 WORKBENCH_INSTALL_DIR 指定绝对路径，访达的 ~/Applications 中会保留应用入口。'
 }
 
 fail() {
@@ -20,9 +20,6 @@ case "${1:-}" in
   *) usage >&2; exit 2 ;;
 esac
 mode=${1:-install}
-if [ "$mode" = --browser-only ] && [ -z "${WORKBENCH_INSTALL_DIR:-}" ]; then
-  fail '网页服务需要单独指定 WORKBENCH_INSTALL_DIR。'
-fi
 
 cd "$(dirname "$0")/.."
 repo=$(pwd -P)
@@ -91,6 +88,7 @@ esac
 missing_source=0
 for input in package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock \
   src-tauri/tauri.conf.json scripts/install-macos-bundles.sh scripts/macos-browser-launcher.applescript \
+  scripts/create-macos-launcher.sh scripts/browser-shortcuts.mjs scripts/install-browser-workbench.mjs src-tauri/icons/icon.icns \
   skills/quant-workbench/SKILL.md \
   skills/pine-script-authoring/SKILL.md skills/quant-backtest-run/SKILL.md \
   skills/quant-project/SKILL.md \
@@ -186,7 +184,7 @@ app="$target/release/bundle/macos/$product_name.app"
 printf '%s\n' '安装锁定的项目依赖…'
 npm ci --include=dev --include=optional --no-audit --no-fund || fail 'npm ci 失败，已有安装保留。'
 if [ "$mode" = --browser-only ]; then
-  npm run workbench:install
+  npm run workbench:deploy
   exit 0
 fi
 printf '%s\n' '构建桌面 App…'

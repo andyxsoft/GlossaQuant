@@ -14,28 +14,22 @@
 
 ## 一鍵安裝
 
-展開對應的系統，將整段指令貼到終端機執行。安裝程式會連網下載並建置公開儲存庫的 `main` 分支。下方示範使用模擬行情，無需券商帳號。 [安裝位置與環境需求](#在瀏覽器中執行-glossaquant)
+在任意目錄開啟終端機，複製並執行適用於作業系統的一條指令。安裝程式會從 GitHub 下載 `main` 分支的原始碼，準備建置工具和相依套件，在本機編譯安裝，完成後刪除暫存原始碼。無須預先安裝 Git、Node.js 或 Rust。首次編譯需要連網，請等候安裝完成。
 
-<details>
-<summary><strong>macOS 13.5+</strong></summary>
+**macOS 13.5+ · Ubuntu 24.04 Desktop**
 
 ```sh
 bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh'
 ```
 
-</details>
-
-<details>
-<summary><strong>Windows 11 x64（PowerShell）</strong></summary>
+**Windows 11 x64 · PowerShell**
 
 ```powershell
 & ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing -ErrorAction Stop 'https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.ps1').Content))
 ```
 
-</details>
-
 <details>
-<summary><strong>Ubuntu 24.04 Desktop</strong></summary>
+<summary>Ubuntu 尚未安裝 curl 時使用這條指令</summary>
 
 ```bash
 bash -o pipefail -c '
@@ -51,7 +45,15 @@ bash -o pipefail -c '
 
 </details>
 
-macOS 請開啟 **GlossaQuant Browser**，Windows 和 Ubuntu 請從應用程式選單開啟 **GlossaQuant**。
+安裝完成後即可關閉終端機。開啟下方圖示，工作台會啟動本機服務，在預設瀏覽器顯示走勢圖。首次使用可試用示範行情，不需要券商帳號，也可連接自己的行情來源。
+
+| 系統 | 啟動方式 |
+| --- | --- |
+| macOS | 在 Finder 按 **⇧⌘G**，輸入 `~/Applications`，按兩下 **GlossaQuant Browser.app**。 |
+| Windows | 開始功能表 → **GlossaQuant** |
+| Ubuntu | 應用程式選單 → **GlossaQuant** |
+
+[安裝位置與選項](#在瀏覽器中執行-glossaquant)
 
 關掉最後一個分頁後，還有 60 秒可以重新連線。只要桌面視窗已關閉，也沒有需要監看的提醒，服務就會在處理完手上的請求後結束。暫停或過期的提醒不算在內。
 
@@ -166,17 +168,28 @@ macOS 請開啟 **GlossaQuant Browser**，Windows 和 Ubuntu 請從應用程式�
 
 ## 在瀏覽器中執行 GlossaQuant
 
-GlossaQuant 在本機執行服務，並在預設瀏覽器開啟完整工作台。安裝指令會下載原始碼、補齊缺少的建置工具、安裝專案相依套件和研究引擎，並建立啟動捷徑。
+macOS 若提示安裝 Apple 命令列工具，請完成安裝後重新執行指令。Ubuntu 安裝系統套件時可能要求輸入 `sudo` 密碼。Windows 安裝 C++ 建置工具或 Windows SDK 時可能需要系統管理員核准。
 
-安裝需要網路。macOS 可能提示安裝 Apple 命令列工具。Windows 安裝 C++ 建置工具或 Windows SDK 時可能需要系統管理員核准。
+Windows 與 Ubuntu 會一併安裝獨立研究引擎。macOS 網頁版沿用工作區已有的引擎。
 
-> 若舊版無法檢查更新，請在原安裝位置重新執行一次頁首對應系統的指令。安裝指令會取得 `main` 的最新原始碼，應用程式則依[正式標籤](https://github.com/andyxsoft/GlossaQuant/tags)提示更新。
+<details>
+<summary>macOS 選用安裝方式 · 同時安裝原生視窗與瀏覽器捷徑</summary>
+
+若需要 **GlossaQuant.app** 與獨立研究引擎，或要更新原生版，請執行下方指令。兩個入口預設使用相同的工作區。
+
+```sh
+bash -o pipefail -c 'curl -q -fsSL --proto =https --proto-redir =https https://raw.githubusercontent.com/andyxsoft/GlossaQuant/main/scripts/install.sh | sh -s -- --desktop'
+```
+
+</details>
+
+> 更新舊版時，請先關閉工作台，在原安裝位置重新安裝。macOS 原生版使用上方的選用安裝指令，網頁版使用頁首指令。安裝指令取得 `main` 的最新原始碼，應用程式依[正式標籤](https://github.com/andyxsoft/GlossaQuant/tags)提示更新。
 
 ### 預設安裝位置
 
 | 平台 | 全新安裝位置 | 啟動方式 |
 | --- | --- | --- |
-| macOS | `~/Applications/` | 從 Finder 開啟 **GlossaQuant Browser.app**。**GlossaQuant.app** 會在桌面視窗開啟同一個工作台。 |
+| macOS | `~/Library/Application Support/GlossaQuant/web/` | 啟動圖示位於 `~/Applications/GlossaQuant Browser.app`。 |
 | Ubuntu | `~/.local/opt/GlossaQuant/` | 在應用程式選單開啟 **GlossaQuant**。 |
 | Windows | `%LOCALAPPDATA%\GlossaQuant\` | 在開始功能表開啟 **GlossaQuant**。 |
 
@@ -195,13 +208,15 @@ export WORKBENCH_INSTALL_DIR="$HOME/Tools/GlossaQuant"
 $env:WORKBENCH_INSTALL_DIR = 'D:\Apps\GlossaQuant'
 ```
 
-macOS 在 `~/Applications` 建立兩個應用程式的連結。Ubuntu 預設寫入 `~/.local/share/applications/quant-workbench.desktop`，有設定 `XDG_DATA_HOME` 時會使用其 `applications/` 目錄。Windows 開始功能表捷徑位於 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`。
+如需指定工作區，請將 `WORKBENCH_DATA_DIR` 設為與安裝目錄分開的絕對路徑。捷徑會記住這個工作區。重新安裝時請沿用這兩項設定。
 
-已有原始碼時，可在儲存庫根目錄執行對應指令安裝。
+啟動圖示位於 `~/Applications/GlossaQuant Browser.app`。 Ubuntu 預設寫入 `~/.local/share/applications/quant-workbench.desktop`，有設定 `XDG_DATA_HOME` 時會使用其 `applications/` 目錄。Windows 開始功能表捷徑位於 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\GlossaQuant.lnk`。
+
+已有原始碼、Node.js 22.20+ 和 npm 時，在儲存庫根目錄執行 `npm run workbench:install`。只檢查環境請執行 `npm run workbench:install -- --check`。沒有 npm 時可使用下列指令。
 
 | 平台 | 指令 |
 | --- | --- |
-| macOS | `sh scripts/setup.sh` |
+| macOS | `sh scripts/setup.sh --browser-only` |
 | Ubuntu | `sh scripts/setup-linux.sh` |
 | Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1` |
 
