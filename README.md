@@ -45,13 +45,15 @@ bash -o pipefail -c '
 
 </details>
 
-Once installed, close the terminal and open the icon below. It starts the local service and opens a chart in your default browser. On a fresh workspace, try the demo prices without a brokerage account or connect a market data source.
+When installation finishes, close the terminal. Open the icon for your system to start the local service and load the chart in your default browser.
 
 | System | Where to find the icon |
 | --- | --- |
 | macOS | In Finder, press **⇧⌘G**, enter `~/Applications` and double-click **GlossaQuant Browser.app**. |
 | Windows | Start → **GlossaQuant** |
 | Ubuntu | Applications → **GlossaQuant** |
+
+For a first look without a brokerage account, click **Switch demo** above the chart. To load market data, choose **Market data source**.
 
 [Install locations and options](#run-glossaquant-in-your-browser)
 
@@ -222,7 +224,7 @@ With an existing checkout and Node.js 22.20+ with npm, run `npm run workbench:in
 
 </details>
 
-For a first backtest in the installed workbench, select **Simulated prices**, add **EMA crossover backtest** under **Indicators and strategies → Built-in strategies**, then choose **Backtest** beside the strategy in **Chart strategies**.
+For a first backtest in the installed workbench, click **Switch demo**, add **EMA crossover backtest** under **Indicators and strategies → Built-in strategies**, then choose **Backtest** beside the strategy in **Chart strategies**.
 
 ## Run the frontend from source
 
