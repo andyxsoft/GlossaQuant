@@ -1,6 +1,10 @@
 import { technicalIndicators, technicalStrategies } from './technical-presets';
 import { communityPresets } from './community-presets';
 
+// One browsing location per preset. Additional topics are filters, not duplicate catalog rows.
+export const topicNames = ['均线', '趋势', '动量', '波动', '量价', '形态', '突破', '均值回归', '支撑阻力', '风险'] as const;
+export type PresetTopic = typeof topicNames[number];
+
 export interface Preset {
   id: string;
   name: string;
@@ -12,7 +16,8 @@ export interface Preset {
   minBars?: number;
   license?: string;
   hint?: string;
-  category?: string;
+  category: PresetTopic;
+  topics?: readonly PresetTopic[];
   aliases?: readonly string[];
   description?: string;
   anchor?: { time: string; price: string };
@@ -44,7 +49,7 @@ if sell
 
 export const examples: readonly Preset[] = [
   {
-    id: 'example-0', category: '均线', minBars: 50, aliases: ['EMA 交叉', 'EMA Cross', '双均线'],
+    id: 'example-0', category: '均线', topics: ['趋势'], minBars: 50, aliases: ['EMA 交叉', 'EMA Cross', '双均线'],
     name: '均线交叉',
     kind: 'indicator',
     source: `//@version=6
@@ -85,7 +90,7 @@ plot(macd, "MACD", #a5a0ff)
 plot(signal, "信号线", #f1b77c)`,
   },
   {
-    id: 'bollinger', category: '波动', minBars: 20, aliases: ['布林', 'BB', 'BOLL', 'Bollinger', 'Bollinger Bands'],
+    id: 'bollinger', category: '波动', topics: ['均值回归'], minBars: 20, aliases: ['布林', 'BB', 'BOLL', 'Bollinger', 'Bollinger Bands'],
     name: '布林带',
     kind: 'indicator',
     source: `//@version=6
@@ -106,7 +111,7 @@ indicator("Supertrend", overlay=true)
 ${supertrend}`,
   },
   {
-    id: 'ema-strategy', category: '趋势', minBars: 51, aliases: ['均线交叉', 'EMA 交叉', 'EMA Cross', 'EMA Cross Backtest'],
+    id: 'ema-strategy', category: '趋势', topics: ['均线'], minBars: 51, aliases: ['均线交叉', 'EMA 交叉', 'EMA Cross', 'EMA Cross Backtest'],
     name: '均线交叉回测',
     kind: 'strategy',
     source: `//@version=6
@@ -136,7 +141,7 @@ ${supertrend}
 ${trendOrders}`,
   },
   {
-    id: 'sma-validation', category: '趋势', minBars: 27, aliases: ['SMA 交叉', 'SMA Crossover'],
+    id: 'sma-validation', category: '趋势', topics: ['均线'], minBars: 27, aliases: ['SMA 交叉', 'SMA Crossover'],
     name: 'SMA 交叉复验',
     kind: 'strategy',
     source: `//@version=6
@@ -157,20 +162,3 @@ plot(enter ? 1 : exit ? -1 : 0, "Decision")`,
   ...technicalStrategies,
   ...communityPresets,
 ];
-
-const keywords = new Map(examples.map(({ id, aliases, category }) =>
-  [`preset:${id}`, [...(aliases ?? []), ...(category ? [category] : [])]]));
-
-export function presetKeywords(scriptId: string): readonly string[] {
-  return keywords.get(scriptId) ?? [];
-}
-
-// Only known short codes need token boundaries. "BB" can occur inside BBI or an author's name.
-const shortCodes = new Set(examples.flatMap(p => (p.aliases ?? [])
-  .map(a => a.toLowerCase()).filter(a => /^[a-z]{2,3}$/.test(a))));
-
-export function matchesScriptTerms(content: string, terms: readonly string[]) {
-  return terms.every(term => shortCodes.has(term)
-    ? content.split(/[^a-z0-9]+/).includes(term)
-    : content.includes(term));
-}

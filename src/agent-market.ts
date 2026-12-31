@@ -1,4 +1,4 @@
-import { presetKeywords } from './examples';
+import { scriptQuery } from './preset-search';
 import { AgentOperationError, type AgentRequest } from './agent-workspace';
 import { backtestDefaults } from './backtest-defaults';
 import { backtestSampleDates, defaultBacktestSampleRange } from './backtest-sample-range';
@@ -14,14 +14,9 @@ import { listingDirectory, readRecentSymbols, relatedListings, resolveSymbolQuer
 
 type Args<M extends 'prepare_market_sample' | 'resolve_market_symbol'> = Extract<AgentRequest, { method: M }>['args'];
 
-const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-
 export function agentScriptMatch(entry: LibraryEntry, query: string): 'id' | 'exact' | 'partial' | undefined {
-  const term = normalize(query);
-  if (entry.id === query) return 'id';
-  const names = [entry.name, ...presetKeywords(entry.id)].map(normalize);
-  if (term && names.includes(term)) return 'exact';
-  if ([...names, normalize(entry.id), normalize(entry.author ?? '')].some(field => field.includes(term))) return 'partial';
+  const score = scriptQuery(query)(entry);
+  if (score !== undefined) return score === 0 ? 'id' : score === 1 ? 'exact' : 'partial';
 }
 
 export async function resolveAgentSymbol({ query, market }: Args<'resolve_market_symbol'>, extra: readonly SymbolItem[],

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { indicatorReference } from './fixtures/indicator-reference.mjs';
 import { createServer } from 'vite';
 
 const dataDir = await mkdtemp(join(tmpdir(), 'quant-catalog-'));
@@ -56,10 +57,98 @@ test('stable IDs and aliases resolve to editable scripts', () => {
   assert.equal(new Set(examples.map(p => p.source)).size, examples.length);
   for (const [term, id] of [['BB', 'bollinger'], ['布林', 'bollinger'], ['Bollinger', 'bollinger'],
     ['超级趋势', 'supertrend'], ['ＫＤＪ', 'kdj'], ['ADX', 'dmi-adx'], ['布林带回归', 'bollinger-reversion'],
+    ['BBP', 'bb-percent'], ['Bull Bear Power', 'bull-bear'], ['VWAP', 'vwap'], ['BOS', 'structure'], ['CHoCH', 'structure'], ['FVG', 'fvg'], ['PSAR', 'psar'],
+    ['UT Bot', 'ut-trail'], ['WT', 'wavetrend'], ['NVI', 'volume-index'], ['HalfTrend', 'halftrend'],
     ['Ichimoku', 'ichimoku'], ['HV Rank', 'hv-rank'], ['孕线', 'engulfing'], ['吞没策略', 'engulfing-reversal']]) {
     const entry = presetEntries.find(x => x.id === 'preset:' + id);
     assert.equal(agentScriptMatch(entry, term), 'exact', term);
   }
+});
+
+test('every preset is discoverable by topic, identity, type and source', async () => {
+  const { topicNames } = await load('examples');
+  const { scriptTopics, scriptQuery } = await load('preset-search');
+  for (const preset of examples) {
+    const id = 'preset:' + preset.id;
+    const entry = presetEntries.find(p => p.id === id);
+    const topics = scriptTopics(id);
+    assert.equal(topics[0], preset.category, id);
+    assert.equal(topics.length, new Set(topics).size);
+    for (const topic of topics) {
+      assert(topicNames.includes(topic), topic);
+      assert.notEqual(scriptQuery(topic)(entry), undefined, id);
+    }
+    assert.equal(scriptQuery(id)(entry), 0);
+    assert.equal(scriptQuery(preset.name)(entry), 1);
+    for (const alias of preset.aliases ?? []) assert.equal(scriptQuery(alias)(entry), 1, alias);
+    assert.notEqual(scriptQuery(preset.kind)(entry), undefined);
+    assert.equal(scriptQuery(preset.kind === 'indicator' ? '策略' : '指标')(entry), undefined);
+    assert.notEqual(scriptQuery(preset.sourceUrl ? '社区' : '内置')(entry), undefined);
+    assert.equal(scriptQuery(preset.sourceUrl ? 'builtin' : 'community')(entry), undefined);
+  }
+});
+
+test('script lookup ranks exact names first and intersects author, purpose and type', async () => {
+  const { scriptQuery } = await load('preset-search');
+  const find = q => {
+    const rank = scriptQuery(q);
+    return presetEntries.flatMap(e => {
+      const score = rank(e);
+      const match = agentScriptMatch(e, q);
+      assert.equal(match, score === undefined ? undefined : score === 0 ? 'id' : score === 1 ? 'exact' : 'partial');
+      return score === undefined ? [] : [{ score, id: e.id.slice(7) }];
+    }).sort((a, b) => a.score - b.score).map(e => e.id);
+  };
+  assert.deepEqual(find(' ＢＢ '), ['bollinger', 'bb-width', 'bb-percent', 'bollinger-reversion']);
+  assert.deepEqual(find('bb 策略'), ['bollinger-reversion']);
+  assert.equal(find('BBP')[0], 'bb-percent');
+  assert.equal(find('RSI')[0], 'example-1');
+  assert.deepEqual(find('RSI 背离'), ['rsi-divergence']);
+  assert.deepEqual(find('rsi背离'), ['rsi-divergence']);
+  assert.deepEqual(find('指标RSI背离'), ['rsi-divergence']);
+  assert.deepEqual(find('放量突破策略'), ['volume-breakout']);
+  assert(!presetEntries.some(e => agentScriptMatch(e, '量价') === 'exact'));
+  assert.deepEqual(find('放量，突破 策略'), ['volume-breakout']);
+  assert.deepEqual(find('量价 突破 strategy'), ['volume-breakout']);
+  assert.deepEqual(find('community @EVERGET 风险'), ['chandelier-exit-everget']);
+  assert.deepEqual(find('趋势 @everget').sort(), ['chandelier-exit-everget', 'halftrend']);
+  assert.deepEqual(find('社区 突破 策略'), ['donchian-channel-rafaelpiccolo']);
+  assert.deepEqual(find('rsi-2 mean reversion'), ['rsi-2-tomazetti']);
+  assert.deepEqual(find('内置 @everget'), []);
+  assert.deepEqual(find('RSI strategy 指标'), []);
+  assert.deepEqual(find('不存在的用途'), []);
+  assert.equal(find('').length, examples.length);
+  const user = { id: 'local:my-strategy', name: 'BBI 组合', kind: 'strategy', author: 'wbburgin' };
+  assert.equal(agentScriptMatch(user, 'BB'), undefined);
+  assert.equal(agentScriptMatch(user, '@wbb 组合 策略'), 'partial');
+  assert.equal(agentScriptMatch(user, 'ＢＢＩ 组合'), 'exact');
+});
+
+test('coverage table partitions the help directory and points only to shipped indicator IDs', async () => {
+  const docs = await readFile('docs/indicators/tradingview-coverage.zh-CN.md', 'utf8');
+  const indicators = examples.filter(p => p.kind === 'indicator');
+  const ids = new Set(indicators.map(p => p.id));
+  const covered = [...docs.matchAll(/(\d+) [^|\n]+? → `([\w-]+)`/g)];
+  for (const [, , id] of covered) assert(ids.has(id), id);
+  const pending = docs.split('### 剩余的')[1].split('下一批')[0].split('\n')
+    .filter(row => /^\| [^|]+ \| \d+/.test(row)).flatMap(row => row.split('|')[3].trim().split('、').map(n => parseInt(n)));
+  const excluded = docs.match(/排除序号为 ([^。]+)/)[1].split('、').flatMap(range => {
+    const [a, b = a] = range.split('–').map(Number);
+    return Array.from({ length: b - a + 1 }, (_, i) => i + a);
+  });
+  assert.deepEqual([covered.length, pending.length, excluded.length], [70, 55, 85]);
+  assert.deepEqual([...excluded, ...covered.map(g => +g[1]), ...pending].sort((a, b) => a - b),
+    Array.from({ length: 210 }, (_, i) => i + 1));
+  const sample = [...docs.split('### 热门与精选')[1].matchAll(/\/script\/(\w{8})\//g)].map(m => m[1]);
+  assert.equal(new Set(sample).size, 47);
+  const community = indicators.filter(p => p.sourceUrl);
+  assert(!community.some(p => sample.includes(p.sourceUrl.split('/script/')[1].slice(0, 8))));
+  assert(docs.includes('增至 ' + indicators.length + '**'));
+  assert(docs.includes('和 ' + community.length + ' 个作者版'));
+  const catalog = await readFile('docs/indicators/README.zh-CN.md', 'utf8');
+  assert(catalog.includes(indicators.length + ' 个指标、' + (examples.length - indicators.length) + ' 个策略'));
+  const illustrated = new Set([...catalog.matchAll(/\/catalog\/([\w-]+)\.png/g)].map(match => match[1]));
+  assert.deepEqual(illustrated, new Set(examples.map(p => p.id)));
 });
 
 // Independent calculation on ordinary arrays. Include both endpoints of each window.
@@ -153,6 +242,7 @@ function reference() {
   const losses = smooth(change.map(x => Math.max(0, -x)), 14, 1 / 14, 1);
   const rsi = gains.map((v, i) => 100 * v / (v + losses[i]));
   const tr = bars.map((b, i) => Math.max(b.high, close[i - 1] ?? b.high) - Math.min(b.low, close[i - 1] ?? b.low));
+  const indicators = indicatorReference(bars, rsi, { at, mean, sum, smooth });
   const signals = signalReference(close, tr, change);
   const up = bars.map((b, i) => b.high - bars[i - 1]?.high);
   const down = bars.map((b, i) => bars[i - 1]?.low - b.low);
@@ -177,7 +267,7 @@ function reference() {
     const c = at(close, i, 20), v = at(volume, i, 20), r = at(rsi, i, 14), f = at(flows, i, 14);
     const prices = at(typical, i, 20), m = mean(prices);
     return {
-      ...signals[i],
+      ...signals[i], ...indicators[i], other: { ...signals[i].other, ...indicators[i].extra },
       vol: ['Volume MA', mean(v)], drawdown: ['Drawdown %', 100 * (b.close / Math.max(...at(close, i, 60)) - 1)],
       bbi: ['BBI', mean([3, 6, 12, 24].map(n => mean(at(close, i, n))))],
       bias: ['BIAS %', 100 * (b.close - mean(c)) / mean(c)], mom: ['MOM', b.close - close[i - 10]],
@@ -206,11 +296,12 @@ for (const { id, source, minBars } of technicalIndicators) test('indicator ' + i
   const key = golden.at(-1)[id][0];
   assert(alertPlots(result).includes(key));
   const data = result.plots[key].data;
-  const first = ({ obv: 0, stochastic: 13, 'hammer-star': 0, pvt: 0,
+  const first = ({ 'pivot-standard': 24, obv: 0, stochastic: 13, 'hammer-star': 0, pvt: 0,
     fractals: golden.findIndex(g => Number.isFinite(g.fractals[1])) })[id] ?? minBars - 1;
   assert.equal(data.findIndex(p => Number.isFinite(p.value)), first);
   for (let i = first; i < bars.length; i++) near(data[i].value, golden[i][id][1], id + ' at ' + i);
-  const extras = { ichimoku: ['Tenkan', 'Kijun', 'Senkou A'], fractals: ['分形下沿'], vortex: ['VI-'], engulfing: ['孕线'] };
+  const extras = { 'volume-index': ['NVI'], fvg: ['FVG High', 'FVG Low'], structure: ['Swing High', 'Swing Low'],
+    ichimoku: ['Tenkan', 'Kijun', 'Senkou A'], fractals: ['分形下沿'], vortex: ['VI-'], engulfing: ['孕线'] };
   for (const label of extras[id] ?? []) {
     result.plots[label].data.forEach(({ value }, i) => {
       if (i < minBars - 1 && (id === 'vortex' || id === 'engulfing')) return;
@@ -221,7 +312,7 @@ for (const { id, source, minBars } of technicalIndicators) test('indicator ' + i
   }
   for (const name of alertPlots(result)) assert.deepEqual(short.plots[name].data, result.plots[name].data.slice(0, prefix.candles.length));
   const flatValue = (await executePine({ dataset: flat, source })).plots[key].data.at(-1).value;
-  if (['vwma', 'cmf', 'mfi', 'volume-ratio', 'bb-percent', 'williams-r', 'stoch-rsi',
+  if (['vwap', 'pvo', 'tsi', 'smi', 'ultimate', 'wavetrend', 'vwma', 'cmf', 'mfi', 'volume-ratio', 'bb-percent', 'williams-r', 'stoch-rsi',
     'chop', 'vortex', 'fractals', 'cmo', 'bop', 'z-score'].includes(id)) assert(Number.isNaN(flatValue));
   else if (id === 'hv-rank') near(flatValue, 60.5 / 120 * 100, 'average rank for 120 ties');
   else if (['kdj', 'stochastic'].includes(id)) assert.equal(flatValue, 50);
@@ -371,5 +462,41 @@ test('project templates use the same source and fills in a frozen run', async ()
     const chart = (await executePine({ dataset, source })).strategy;
     assert.deepEqual(stored.result.strategy.closedTrades, chart.closedTrades);
     assert.equal(stored.result.strategy.finalEquity, chart.finalEquity);
+  }
+});
+
+test('VWAP and TWAP reset at the chosen date boundary and pivots use only the preceding period', async () => {
+  const sample = [10, 20, 30, 40, 50, 60].map((price, i) => ({
+    time: Date.UTC(2026, 11, 31, 22 + i * 2) / 1000,
+    open: price, high: price + 1, low: price - 1, close: price, volume: [3, 0, 1, 3, 2, 1][i],
+  }));
+  async function series(id, plot, inputs = {}, daily = false) {
+    const { source } = technicalIndicators.find(p => p.id === id);
+    const candles = daily ? sample.map((v, i) => ({ ...v, time: Date.UTC(2026, 11, 30 + i) / 1000 })) : sample;
+    const data = { ...dataset, interval: daily ? 86400 : 7200, candles };
+    const result = await executePine({ dataset: data, inputs, source });
+    return result.plots[plot].data.map(p => p.value);
+  }
+  assert.deepEqual((await series('vwap', 'VWAP')).slice(0, 4), [10, NaN, 30, 37.5]);
+  assert.deepEqual((await series('twap', 'TWAP')).slice(0, 4), [10, 20, 25, 30]);
+  assert.deepEqual((await series('vwap', 'VWAP', { in_1: 'America/New_York' })).slice(0, 5), [10, 10, 15, 180 / 7, 50]);
+  assert.deepEqual((await series('twap', 'TWAP', {}, true)).slice(0, 4), [10, 15, 30, 35]);
+  assert.deepEqual(await series('pivot-standard', 'P'), [NaN, 10, 10, 10, 10, 10]);
+  assert.deepEqual(await series('pivot-standard', 'R2'), [NaN, 12, 12, 12, 12, 12]);
+});
+
+test('confirmed structure, gap and RSI signals stay absent on a forming bar', async () => {
+  for (const [id, key] of [['structure', 'Break'], ['fvg', 'FVG'], ['rsi-divergence', 'Divergence']]) {
+    const { source } = technicalIndicators.find(p => p.id === id);
+    const { plots } = await executePine({ dataset, source, confirmedBars: true });
+    for (const sign of [1, -1]) {
+      const index = plots[key].data.findIndex(p => p.value === sign);
+      assert(index > 0, id);
+      const through = { ...dataset, candles: bars.slice(0, index + 1) };
+      const forming = await executePine({ dataset: through, source, preview: true });
+      assert(Number.isNaN(forming.plots[key].data.at(-1).value), id);
+      const closed = await executePine({ dataset: through, source, confirmedBars: true });
+      assert.deepEqual(closed.plots[key].data, plots[key].data.slice(0, index + 1));
+    }
   }
 });

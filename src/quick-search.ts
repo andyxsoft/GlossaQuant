@@ -10,7 +10,7 @@ export interface QuickSearchCommand {
   detail?: string;
   thumbnail?: string;
   preview?: (activate: () => void) => void;
-  matchesTerms?: (content: string, terms: readonly string[]) => boolean;
+  searchRank?: () => number | undefined;
   shortcut?: string;
   disabled?: boolean;
   fallback?: boolean;
@@ -96,8 +96,7 @@ function matches(command: QuickSearchCommand, query: string) {
   if (aliases.includes(query)) return 2;
   const searchable = [label, ...aliases, normalize(command.group), normalize(command.detail ?? ''), normalize(command.id)];
   const terms = query.split(' ');
-  const match = command.matchesTerms ? command.matchesTerms(searchable.join(' '), terms)
-    : terms.every(token => searchable.some(part => part.includes(token)));
+  const match = terms.every(token => searchable.some(part => part.includes(token)));
   return match ? (label.includes(query) ? 3 : 4) : undefined;
 }
 
@@ -128,7 +127,7 @@ function groupCommands(source: readonly QuickSearchCommand[], query: string, his
     if (included.has(command.id)) continue;
     if (command.fallback) fallback.push(command);
     else {
-      const rank = search ? matches(command, search) : 0;
+      const rank = !search ? 0 : command.searchRank ? command.searchRank() : matches(command, search);
       if (rank !== undefined) ranked.push({ command, rank });
     }
   }

@@ -104,11 +104,11 @@ interface WorkspaceChartControls {
 
 function editablePlotStyle(plot: Plot): { defaultWidth?: LineWidth } | undefined {
   const { style = 'style_line', offset, display, linewidth } = plot.options;
-  if (!['style_line', 'style_linebr', 'hline', 'style_histogram', 'style_columns'].includes(style)
+  if (!['style_line', 'style_linebr', 'style_stepline', 'hline', 'style_histogram', 'style_columns'].includes(style)
     || !plot.data.length || offset || display === 'none' || display === 0 || display === 'data_window'
     || ('editable' in plot.options && plot.options.editable === false)
     || plot.data.some(({ options }) => options && (options.offset || ('editable' in options && options.editable === false)))) return;
-  return style === 'style_line' || style === 'hline' ? { defaultWidth: widths[(linewidth ?? 1) - 1] ?? 1 } : {};
+  return style === 'style_line' || style === 'style_stepline' || style === 'hline' ? { defaultWidth: widths[(linewidth ?? 1) - 1] ?? 1 } : {};
 }
 
 export function chartScriptStyleFields(result: PineResult, presetId?: string): ChartScriptStyleField[] {
@@ -1032,7 +1032,7 @@ export function createWorkspaceChart(element: HTMLElement, {
       }
       const histogram = style === 'style_histogram' || style === 'style_columns';
       const broken = style === 'style_linebr';
-      if (!histogram && !broken && !['style_line', 'hline'].includes(style)) {
+      if (!histogram && !broken && !['style_line', 'style_stepline', 'hline'].includes(style)) {
         ignored.add(name);
         continue;
       }
@@ -1046,6 +1046,7 @@ export function createWorkspaceChart(element: HTMLElement, {
         ? chart.addSeries(HistogramSeries, { ...options, base: histbase ?? 0 }, pane)
         : chart.addSeries(LineSeries, {
           ...options, lineWidth: adjustedWidth ?? widths[(linewidth ?? 1) - 1] ?? 1,
+          lineType: style === 'style_stepline' ? LineType.WithSteps : LineType.Simple,
           lineStyle: stroke[linestyle ?? 'solid'] ?? LineStyle.Solid, lineVisible: !broken,
           crosshairMarkerVisible: style !== 'hline',
         }, pane);

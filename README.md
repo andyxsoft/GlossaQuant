@@ -97,7 +97,9 @@ The first purchase was at $109.43 and the sale was at $122.20. With one unit and
 
 ## Browse before adding
 
-Try **Quick search → BB**. Select a thumbnail to compare the bands, their width and %B. Choose **Add to chart** when ready. You can also run the frontend demo without connecting an agent. **64 indicators · 27 strategies** · [Illustrated catalog in Chinese](docs/indicators/README.zh-CN.md#图文速查表)
+Try **Quick search → BB**. Select a thumbnail to compare the bands, their width and %B. Choose **Add to chart** when ready. You can also run the frontend demo without connecting an agent. **91 indicators · 27 strategies** · [Illustrated catalog in Chinese](docs/indicators/README.zh-CN.md#图文速查表)
+
+Filter by type, list and purpose in the sidebar, then narrow the results with a name or author. Try `RSI divergence`, `community @everget` or `volume breakout strategy`. [TradingView coverage and gaps (Chinese)](docs/indicators/tradingview-coverage.zh-CN.md)
 
 ![Search for BB, read the Bollinger Bands preview and add it to the chart](readme/images/picker.en.gif)
 

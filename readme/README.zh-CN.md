@@ -97,7 +97,9 @@ macOS 打开 **GlossaQuant Browser**，Windows 和 Ubuntu 从应用菜单打开 
 
 ## 选指标时先看效果
 
-打开 **快捷搜索**，输入 `BB`。想看价格和上下轨的关系，选布林带。只关心带子变宽还是变窄，看 BBW。想知道价格在带内的位置，看 %B。点缩略图读说明，确定后点 **添加到图表**。单独运行前端也能试。 **64 个指标 · 27 个策略** · [按用途看图选指标和策略](../docs/indicators/README.zh-CN.md#图文速查表)
+打开 **快捷搜索**，输入 `BB`。想看价格和上下轨的关系，选布林带。只关心带子变宽还是变窄，看 BBW。想知道价格在带内的位置，看 %B。点缩略图读说明，确定后点 **添加到图表**。单独运行前端也能试。 **91 个指标 · 27 个策略** · [按用途看图选指标和策略](../docs/indicators/README.zh-CN.md#图文速查表)
+
+侧栏可组合类型、列表和用途。选 **策略 → 突破**，再搜 `放量`。也能直接搜 `RSI 背离` 或 `社区 @everget`。[TradingView 覆盖与缺口](../docs/indicators/tradingview-coverage.zh-CN.md)
 
 ![搜索 BB、查看布林带说明并添加到图表](images/picker.zh-CN.gif)
 

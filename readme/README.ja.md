@@ -97,7 +97,9 @@ macOS では **GlossaQuant Browser** を、Windows と Ubuntu ではアプリ一
 
 ## 追加する前に見比べる
 
-クイック検索に `BB` と入力し、サムネイルを開きます。ボリンジャーバンド、バンド幅、%B の違いを確認してからチャートに追加します。フロントエンドだけでも試せます。 **指標 64 件 · 戦略 27 件** · [画像付き一覧（簡体字中国語）](../docs/indicators/README.zh-CN.md#图文速查表)
+クイック検索に `BB` と入力し、サムネイルを開きます。ボリンジャーバンド、バンド幅、%B の違いを確認してからチャートに追加します。フロントエンドだけでも試せます。 **指標 91 件 · 戦略 27 件** · [画像付き一覧（簡体字中国語）](../docs/indicators/README.zh-CN.md#图文速查表)
+
+サイドバーで種類、リスト、用途を選び、名前や作者で絞り込めます。`RSI divergence`、`community @everget`、`volume breakout strategy` などで検索できます。[TradingView 対応表（簡体字中国語）](../docs/indicators/tradingview-coverage.zh-CN.md)
 
 ![BB で検索してボリンジャーバンドの説明を確認し、チャートに追加](images/picker.ja.gif)
 

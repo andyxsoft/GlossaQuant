@@ -1,8 +1,8 @@
 import { workspaceStorage } from './workspace-storage';
 import { getLocale, onLocaleChange, translateLabel } from './i18n';
 import type { ChartSlot } from './multi-chart-layout';
-import { matchesScriptTerms, presetKeywords, type Preset } from './examples';
-import { presetSummary } from './preset-guide';
+import type { Preset } from './examples';
+import { scriptQuery } from './preset-search';
 import { previewButton } from './preset-preview';
 
 export interface ChartIndicatorOption {
@@ -71,7 +71,6 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', 
   return node;
 }
 
-function fold(value: string) { return value.normalize('NFKC').toLocaleLowerCase(getLocale()); }
 
 export function createChartIndicatorChooser(options: IndicatorChooserOptions) {
   const dialog = document.createElement('dialog');
@@ -199,17 +198,16 @@ export function createChartIndicatorChooser(options: IndicatorChooserOptions) {
     const focusedKind = document.activeElement?.closest('summary')?.parentElement?.dataset.chartScriptKind;
     const previousOffset = list.scrollTop;
     const selected = new Set(options.read(slot));
-    const terms = fold(search.value.trim()).split(/\s+/).filter(Boolean);
+    const terms = search.value.trim();
+    const score = scriptQuery(terms);
     const filtered = favoritesOnly || terms.length > 0;
     const available = options.list();
     const duplicates = new Set(available.flatMap(({ id, aliases }) => aliases?.filter((alias) => alias !== id) ?? []));
-    const choices = available.filter((item) => {
-      if (duplicates.has(item.id) || (favoritesOnly && (!item.favoriteId || !options.isFavorite?.(item.favoriteId)))) return false;
-      if (!terms.length) return true;
-      const guide = item.preset ? [item.preset.name, presetSummary(item.preset), ...presetKeywords(item.id)] : [];
-      const keywords = fold([item.name, item.author, item.id, ...(item.aliases ?? []), ...guide].join(' '));
-      return matchesScriptTerms(keywords, terms);
-    });
+    const choices = available.flatMap(item => {
+      if (duplicates.has(item.id) || (favoritesOnly && (!item.favoriteId || !options.isFavorite?.(item.favoriteId)))) return [];
+      const rank = score(item.preset ? { id: 'preset:' + item.preset.id } : item);
+      return rank === undefined ? [] : [{ item, rank }];
+    }).sort((a, b) => a.rank - b.rank).map(({ item }) => item);
     const indicators = choices.filter(({ kind }) => kind !== 'strategy');
     const strategies = choices.filter(({ kind }) => kind === 'strategy');
     report.hidden = !options.openBacktest || !available.some(({ kind, id, aliases }) =>

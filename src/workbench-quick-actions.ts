@@ -20,7 +20,7 @@ export function quickCommand(
   group: Group,
   labels: Label,
   run: QuickSearchCommand['run'],
-  details?: Pick<QuickSearchCommand, 'detail' | 'thumbnail' | 'preview' | 'matchesTerms' | 'shortcut' | 'fallback' | 'disabled'>
+  details?: Pick<QuickSearchCommand, 'detail' | 'thumbnail' | 'preview' | 'searchRank' | 'shortcut' | 'fallback' | 'disabled'>
     & { labelValues?: LocaleValues },
   keywords?: readonly string[],
 ): QuickSearchCommand {

@@ -2,6 +2,8 @@
 
 [文档中心](../README.md) · [English](README.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
+可直接选择 **91 个指标、27 个策略**。[TradingView 逐项对照](tradingview-coverage.zh-CN.md)列出本轮新增、同类实现与剩余缺口。
+
 先从[图文速查表](#图文速查表)挑一个想看的现象。打开 **指标与策略**，输入名称或用途，点缩略图看大图和读法。指标会在图上画线或标记，策略还能模拟进出场。周期按当前图表或回测的 K 线根数计。
 
 [查找与预览](#查找与预览) · [形态与趋势信号](#形态与趋势信号) · [EMA 均线交叉](#ema-均线交叉) · [RSI](#rsi) · [MACD](#macd) · [布林带](#布林带) · [Supertrend](#supertrend) · [示例策略](#示例策略) · [按用途选策略](#按用途选策略)
@@ -9,6 +11,10 @@
 先用指标定位信号，再从策略报告核实模拟成交。[Agent 实验](../agent.md#固定策略和样本)使用单独编写的 EMA 策略，周期与下单数量不同。复现内置示例时以本页的默认值和报告中的实际输入为准。
 
 ## 查找与预览
+
+先选 **指标** 或 **策略**，再从 **全部列表** 切到内置、社区、我的脚本、已收藏或图表中。点一个用途可继续输入关键词，再点同一用途就取消它。选 **策略 → 突破**，输入 `放量`，会找到「放量区间突破」。它也能从「量价」找到。用途旁的数字表示当前列表、类型和关键词下的匹配数。同一个脚本可有多种用途，搜索结果总数按脚本去重。个人脚本可按名称或作者查找，不自动推断用途。
+
+侧栏、快捷搜索和独立副图都支持组合查询。试试 `RSI 背离`、`ATR 止损`、`社区 @everget` 或 `BB 策略`。多个词要同时命中，英文不区分大小写，全角缩写也可用。快捷搜索省略主图已显示的预设。侧栏按 **↓** 聚焦首项，按 **Esc** 或点 **×** 清除文本、用途和列表限制，保留选定的脚本类型。
 
 | 想弄清什么 | 试着搜 | 先看哪一项 |
 | --- | --- | --- |
@@ -40,6 +46,17 @@
 | 量价 | OBV，CMF 20，MFI 14，RVOL 20 | OBV 首根为零。RVOL 比较当根与之前 20 根均量。零分母留空 |
 | 量价与波动 | VOL 20，滚动回撤 60 | VOL 的均量线含当根。回撤使用最高收盘价，旧高点移出窗口也会改变结果 |
 | 均线与动量 | BBI 3/6/12/24，BIAS 20，MOM 10，PSY 12 | BBI 平均四条均线。BIAS 是相对均线的百分比，MOM 是与过去收盘价的差值。PSY 看上涨次数占比，平收计入分母 |
+
+### 周期均价、枢轴与社区常用信号
+
+| 搜索 | 默认设置和读法 |
+| --- | --- |
+| VWAP、TWAP、传统枢轴点 | 日内按日、日线按月、周线及以上按年。日内日期分界默认 UTC，可改纽约、香港、上海或新加坡。首段从样本第一根起，跨夜时段按所选自然日切分。VWAP 按成交量、TWAP 按等长 K 线对典型价 (高 + 低 + 收) / 3 求均值。枢轴使用上期高低收，跨期后才显示 |
+| BOS、CHoCH、扫单 | 高低点各等左右 5 根严格确认。收盘第一次或同向突破标 BOS，反向标 CH，影线越过后收回标叉。突破后的水平线失效，直到确认新的枢轴。隐藏输出 Break 上破为 1、下破为 −1 |
+| FVG | 当根最低价高于两根前最高价为向上缺口，反向同理。只显示最近一个区间，触及远端即清除。收盘确认新缺口时 FVG 分别输出 1 或 −1 |
+| RSI 背离 | RSI 14，左右各 5 根。相邻 RSI 低点抬高且对应价格低点下降为常规底背离，顶背离反之。Divergence 在确认当根输出 1 或 −1，无信号为 0 |
+| WaveTrend、UT Bot、Vix Fix | 工作台独立实现。WT 10/21/4，UT 用收盘价和 1 倍 ATR(10)，WVF 取最高收盘至当前低点的百分比跌幅，观察窗口 22 根，上轨 20 根、2 倍标准差 |
+| HalfTrend | everget 的公开 Pine v6 版，默认振幅 2、通道偏差 2。趋势线先显示，通道及箭头需 ATR(100) 有效。盘中读数可变动 |
 
 ### 形态与趋势信号
 
@@ -143,6 +160,10 @@
 | [<img src="../../readme/indicator-images/catalog/dema.png" width="144" alt="DEMA 双重指数均线示例">](../../readme/indicator-images/catalog/dema.png) | **DEMA 双重指数均线**<br>39 根 | 减少均线滞后，更快看到价格转向。 | [相关说明](https://www.tradingview.com/support/solutions/43000589132-double-exponential-moving-average-ema/) |
 | [<img src="../../readme/indicator-images/catalog/tema.png" width="144" alt="TEMA 三重指数均线示例">](../../readme/indicator-images/catalog/tema.png) | **TEMA 三重指数均线**<br>58 根 | 对转向反应更快，急涨急跌时可能过冲。 | [相关说明](https://www.tradingview.com/support/solutions/43000591346-triple-ema/) |
 | [<img src="../../readme/indicator-images/catalog/bbi.png" width="144" alt="BBI 多空均线示例">](../../readme/indicator-images/catalog/bbi.png) | **BBI 多空均线**<br>24 根 | 合看四个周期的均价，判断价格在多空线哪一侧。 | — |
+| [<img src="../../readme/indicator-images/catalog/twap.png" width="144" alt="TWAP 周期等时均价示例">](../../readme/indicator-images/catalog/twap.png) | **TWAP 周期等时均价**<br>1 根 | 每根 K 线权重相同。与 VWAP 比较可看放量发生在高位还是低位。 | [相关说明](https://www.tradingview.com/support/solutions/43000692939-time-weighted-average-price/) |
+| [<img src="../../readme/indicator-images/catalog/lsma.png" width="144" alt="LSMA 最小二乘均线示例">](../../readme/indicator-images/catalog/lsma.png) | **LSMA 最小二乘均线**<br>20 根 | 每根取拟合直线的末端，可观察趋势转弯时的偏离。 | [相关说明](https://www.tradingview.com/support/solutions/43000599877-least-squares-moving-average/) |
+| [<img src="../../readme/indicator-images/catalog/smma.png" width="144" alt="SMMA 平滑均线示例">](../../readme/indicator-images/catalog/smma.png) | **SMMA 平滑均线**<br>20 根 | 比较 Wilder 平滑线与现价，观察较慢的趋势。 | [相关说明](https://www.tradingview.com/support/solutions/43000591343-smoothed-moving-average/) |
+| [<img src="../../readme/indicator-images/catalog/ma-ribbon.png" width="144" alt="多周期均线带示例">](../../readme/indicator-images/catalog/ma-ribbon.png) | **多周期均线带**<br>60 根 | 看四条均线的排列，以及它们在收拢还是发散。 | [相关说明](https://www.tradingview.com/support/solutions/43000644913-moving-average-ribbon/) |
 
 ### 动量指标
 
@@ -164,6 +185,14 @@
 | [<img src="../../readme/indicator-images/catalog/bias.png" width="144" alt="BIAS 乖离率示例">](../../readme/indicator-images/catalog/bias.png) | **BIAS 乖离率**<br>20 根 | 看价格离均线多远。+3% 表示高出均线 3%。 | — |
 | [<img src="../../readme/indicator-images/catalog/mom.png" width="144" alt="MOM 价格动量示例">](../../readme/indicator-images/catalog/mom.png) | **MOM 价格动量**<br>11 根 | 看价格比 10 根前涨跌了多少，正数表示上涨。 | [相关说明](https://www.tradingview.com/support/solutions/43000589187-momentum/) |
 | [<img src="../../readme/indicator-images/catalog/psy.png" width="144" alt="PSY 心理线示例">](../../readme/indicator-images/catalog/psy.png) | **PSY 心理线**<br>13 根 | 看近期有多少根收涨。超过 50% 表示上涨居多。 | — |
+| [<img src="../../readme/indicator-images/catalog/bull-bear.png" width="144" alt="BBP 多空力量示例">](../../readme/indicator-images/catalog/bull-bear.png) | **BBP 多空力量**<br>13 根 | 正柱表示当根高低中点在指数均线上方。 | [相关说明](https://www.tradingview.com/support/solutions/43000717955-bull-bear-power/) |
+| [<img src="../../readme/indicator-images/catalog/tsi.png" width="144" alt="TSI 真实强度指数示例">](../../readme/indicator-images/catalog/tsi.png) | **TSI 真实强度指数**<br>38 根 | 看平滑后的净涨跌占总波动的比例，正值偏强。 | [相关说明](https://www.tradingview.com/support/solutions/43000592290-true-strength-index/) |
+| [<img src="../../readme/indicator-images/catalog/smi.png" width="144" alt="SMI 随机动量指数示例">](../../readme/indicator-images/catalog/smi.png) | **SMI 随机动量指数**<br>14 根 | 数值越高，平滑后的收盘位置越靠近区间上沿。 | [相关说明](https://www.tradingview.com/support/solutions/43000707882-stochastic-momentum-index-smi/) |
+| [<img src="../../readme/indicator-images/catalog/ultimate.png" width="144" alt="UO 终极振荡器示例">](../../readme/indicator-images/catalog/ultimate.png) | **UO 终极振荡器**<br>29 根 | 合看三个窗口内的收盘位置，短期权重最高。 | [相关说明](https://www.tradingview.com/support/solutions/43000502328-ultimate-oscillator-uo/) |
+| [<img src="../../readme/indicator-images/catalog/fisher.png" width="144" alt="费舍尔变换示例">](../../readme/indicator-images/catalog/fisher.png) | **费舍尔变换**<br>9 根 | 放大靠近区间两端的变化，与前一根比较方向。 | [相关说明](https://www.tradingview.com/support/solutions/43000589141-fisher-transform/) |
+| [<img src="../../readme/indicator-images/catalog/kst.png" width="144" alt="KST 多周期动量示例">](../../readme/indicator-images/catalog/kst.png) | **KST 多周期动量**<br>45 根 | 看四段涨跌幅合成的动量有没有越过信号线。 | [相关说明](https://www.tradingview.com/support/solutions/43000502329-know-sure-thing-kst/) |
+| [<img src="../../readme/indicator-images/catalog/rsi-divergence.png" width="144" alt="RSI 确认背离示例">](../../readme/indicator-images/catalog/rsi-divergence.png) | **RSI 确认背离**<br>25 根 | 三角标在确认根。价格更低而 RSI 低点抬高时标向上。 | [相关说明](https://www.tradingview.com/support/solutions/43000589127-rsi-divergence-indicator/) |
+| [<img src="../../readme/indicator-images/catalog/wavetrend.png" width="144" alt="WaveTrend 波浪趋势（独立版）示例">](../../readme/indicator-images/catalog/wavetrend.png) | **WaveTrend 波浪趋势（独立版）**<br>39 根 | 在 ±60 附近观察两线交叉，柱体表示两线之差。 | — |
 
 ### 波动指标
 
@@ -178,6 +207,9 @@
 | [<img src="../../readme/indicator-images/catalog/hv-rank.png" width="144" alt="历史波动率分位示例">](../../readme/indicator-images/catalog/hv-rank.png) | **历史波动率分位**<br>140 根 | 看现在的波动相对过去偏高还是偏低。 | [相关说明](https://www.tradingview.com/support/solutions/43000589145-historical-volatility/) |
 | [<img src="../../readme/indicator-images/catalog/z-score.png" width="144" alt="Z-Score 价格偏离示例">](../../readme/indicator-images/catalog/z-score.png) | **Z-Score 价格偏离**<br>20 根 | 看价格偏离均值几个标准差，负值在均值下方。 | — |
 | [<img src="../../readme/indicator-images/catalog/drawdown.png" width="144" alt="滚动回撤示例">](../../readme/indicator-images/catalog/drawdown.png) | **滚动回撤**<br>60 根 | 看离近期高点跌了多少。回到高点时为 0。 | — |
+| [<img src="../../readme/indicator-images/catalog/envelope.png" width="144" alt="ENV 均线包络线示例">](../../readme/indicator-images/catalog/envelope.png) | **ENV 均线包络线**<br>20 根 | 上下轨与均线相差固定百分比，观察价格偏离幅度。 | [相关说明](https://www.tradingview.com/support/solutions/43000502260-envelope-env/) |
+| [<img src="../../readme/indicator-images/catalog/ulcer.png" width="144" alt="UI 溃疡指数示例">](../../readme/indicator-images/catalog/ulcer.png) | **UI 溃疡指数**<br>27 根 | 连续或深度回撤会抬高数值，单位是百分比。 | [相关说明](https://www.tradingview.com/support/solutions/43000773115-ulcer-index/) |
+| [<img src="../../readme/indicator-images/catalog/vix-fix.png" width="144" alt="Williams Vix Fix 恐慌指标示例">](../../readme/indicator-images/catalog/vix-fix.png) | **Williams Vix Fix 恐慌指标**<br>22 根 | 高柱表示低点远离近期高收盘价。仅用价格，未读取期权 VIX。 | — |
 
 ### 趋势指标
 
@@ -190,6 +222,11 @@
 | [<img src="../../readme/indicator-images/catalog/ichimoku.png" width="144" alt="一目均衡表示例">](../../readme/indicator-images/catalog/ichimoku.png) | **一目均衡表**<br>78 根 | 看价格在云上、云中还是云下，区分趋势和盘整。 | [相关说明](https://www.tradingview.com/support/solutions/43000589152-ichimoku-cloud/) |
 | [<img src="../../readme/indicator-images/catalog/vortex.png" width="144" alt="VI 旋涡指标示例">](../../readme/indicator-images/catalog/vortex.png) | **VI 旋涡指标**<br>15 根 | 看多空方向。VI+ 高于 VI− 表示上行更强。 | [相关说明](https://www.tradingview.com/support/solutions/43000591352-vortex-indicator/) |
 | [<img src="../../readme/indicator-images/catalog/chop.png" width="144" alt="CHOP 震荡指数示例">](../../readme/indicator-images/catalog/chop.png) | **CHOP 震荡指数**<br>14 根 | 看走势是否曲折。数值高时更偏震荡。 | [相关说明](https://www.tradingview.com/support/solutions/43000501980-choppiness-index-chop/) |
+| [<img src="../../readme/indicator-images/catalog/pivot-standard.png" width="144" alt="传统枢轴点示例">](../../readme/indicator-images/catalog/pivot-standard.png) | **传统枢轴点**<br>2 根 | 上期高低收确定本期中枢及两档支撑阻力，跨期才更新。 | [相关说明](https://www.tradingview.com/support/solutions/43000521824-pivot-points-standard/) |
+| [<img src="../../readme/indicator-images/catalog/psar.png" width="144" alt="抛物线转向 SAR示例">](../../readme/indicator-images/catalog/psar.png) | **抛物线转向 SAR**<br>2 根 | 圆点从价格下方翻到上方时，观察上升趋势是否结束。 | [相关说明](https://www.tradingview.com/support/solutions/43000502597-parabolic-sar-sar/) |
+| [<img src="../../readme/indicator-images/catalog/alligator.png" width="144" alt="威廉鳄鱼线示例">](../../readme/indicator-images/catalog/alligator.png) | **威廉鳄鱼线**<br>21 根 | 三线纠缠常见于盘整，张开时观察方向。 | [相关说明](https://www.tradingview.com/support/solutions/43000592305-williams-alligator/) |
+| [<img src="../../readme/indicator-images/catalog/aroon-osc.png" width="144" alt="阿隆振荡器示例">](../../readme/indicator-images/catalog/aroon-osc.png) | **阿隆振荡器**<br>15 根 | 正值说明窗口内的最高价出现得更近。 | [相关说明](https://www.tradingview.com/support/solutions/43000773004-aroon-oscillator/) |
+| [<img src="../../readme/indicator-images/catalog/ut-trail.png" width="144" alt="UT Bot 收盘跟踪线（独立版）示例">](../../readme/indicator-images/catalog/ut-trail.png) | **UT Bot 收盘跟踪线（独立版）**<br>10 根 | 普通收盘价穿越 ATR 跟踪线时标箭头，盘整时可能频繁切换。 | — |
 
 ### 量价指标
 
@@ -204,6 +241,10 @@
 | [<img src="../../readme/indicator-images/catalog/pvt.png" width="144" alt="PVT 价量趋势示例">](../../readme/indicator-images/catalog/pvt.png) | **PVT 价量趋势**<br>2 根 · 需成交量 | 看量价是否同步，涨跌幅越大计入的量越多。 | [相关说明](https://www.tradingview.com/support/solutions/43000502345-price-volume-trend-pvt/) |
 | [<img src="../../readme/indicator-images/catalog/efi.png" width="144" alt="EFI 艾尔德强力指数示例">](../../readme/indicator-images/catalog/efi.png) | **EFI 艾尔德强力指数**<br>14 根 · 需成交量 | 看涨跌的力度。量大又涨得多时正值更高。 | [相关说明](https://www.tradingview.com/support/solutions/43000502259-elder-s-force-index-efi/) |
 | [<img src="../../readme/indicator-images/catalog/vol.png" width="144" alt="VOL 成交量与均量示例">](../../readme/indicator-images/catalog/vol.png) | **VOL 成交量与均量**<br>20 根 · 需成交量 | 看成交是否活跃，量柱超过黄线表示高于均量。 | [相关说明](https://www.tradingview.com/support/solutions/43000591617-volume/) |
+| [<img src="../../readme/indicator-images/catalog/vwap.png" width="144" alt="VWAP 周期成交均价示例">](../../readme/indicator-images/catalog/vwap.png) | **VWAP 周期成交均价**<br>1 根 · 需成交量 | 放量的 K 线对当期均价影响更大，累计量为零时留空。 | [相关说明](https://www.tradingview.com/support/solutions/43000502018-volume-weighted-average-price-vwap/) |
+| [<img src="../../readme/indicator-images/catalog/pvo.png" width="144" alt="PVO 成交量振荡器示例">](../../readme/indicator-images/catalog/pvo.png) | **PVO 成交量振荡器**<br>26 根 · 需成交量 | 正值表示近期均量高于长期均量。信号线还需 8 根。 | [相关说明](https://www.tradingview.com/support/solutions/43000591350-percentage-volume-oscillator-pvo/) |
+| [<img src="../../readme/indicator-images/catalog/volume-index.png" width="144" alt="正负量指数示例">](../../readme/indicator-images/catalog/volume-index.png) | **正负量指数**<br>1 根 · 需成交量 | 对比放量和缩量时各自积累的涨跌，平量时两条线不变。 | [相关说明](https://www.tradingview.com/support/solutions/43000773006-positive-volume-index-pvi/) |
+| [<img src="../../readme/indicator-images/catalog/net-volume.png" width="144" alt="净成交量示例">](../../readme/indicator-images/catalog/net-volume.png) | **净成交量**<br>1 根 · 需成交量 | 按相邻收盘涨跌给量柱加正负号，未使用逐笔方向。 | [相关说明](https://www.tradingview.com/support/solutions/43000589192-net-volume/) |
 
 ### 形态指标
 
@@ -212,6 +253,8 @@
 | [<img src="../../readme/indicator-images/catalog/fractals.png" width="144" alt="威廉分形示例">](../../readme/indicator-images/catalog/fractals.png) | **威廉分形**<br>5 根 | 标出已确认的局部高低点，观察支撑和阻力。 | [相关说明](https://www.tradingview.com/support/solutions/43000591663-williams-fractal-indicator/) |
 | [<img src="../../readme/indicator-images/catalog/engulfing.png" width="144" alt="吞没与孕线示例">](../../readme/indicator-images/catalog/engulfing.png) | **吞没与孕线**<br>2 根 | 看相邻两根实体谁包住谁，辨认吞没和孕线。 | [相关说明](https://www.tradingview.com/support/solutions/43000583771-bullish-engulfing-recognizing-buyers-taking-over-at-a-downtrend-s-base/) |
 | [<img src="../../readme/indicator-images/catalog/hammer-star.png" width="144" alt="锤子线与射击之星示例">](../../readme/indicator-images/catalog/hammer-star.png) | **锤子线与射击之星**<br>3 根 | 看价格冲高回落或探底回升留下的长影线。 | [相关说明](https://www.tradingview.com/support/solutions/43000583775-bullish-hammer-detecting-a-possible-bottom-in-a-downtrend/) |
+| [<img src="../../readme/indicator-images/catalog/structure.png" width="144" alt="结构突破与流动性扫单示例">](../../readme/indicator-images/catalog/structure.png) | **结构突破与流动性扫单**<br>11 根 | BOS 为首次或同向突破，CH 为反向突破，叉号表示越界后收回。 | [相关说明](https://www.tradingview.com/support/solutions/43000589195-pivot-points-high-low/) |
+| [<img src="../../readme/indicator-images/catalog/fvg.png" width="144" alt="FVG 公允价值缺口示例">](../../readme/indicator-images/catalog/fvg.png) | **FVG 公允价值缺口**<br>3 根 | 只跟踪最近一个三根 K 线缺口。新缺口替换旧缺口。 | — |
 
 ### 趋势策略
 
@@ -279,6 +322,7 @@
 | [<img src="../../readme/indicator-images/catalog/high-volume-boxes.png" width="144" alt="高成交量支撑阻力区示例">](../../readme/indicator-images/catalog/high-volume-boxes.png) | **高成交量支撑阻力区**<br>需成交量 | 用方框标出成交活跃的转折区，观察再次触及的反应。 | [原发布页](https://www.tradingview.com/script/Uz2AJ0i4-Support-and-Resistance-High-Volume-Boxes-ChartPrime/) · ChartPrime |
 | [<img src="../../readme/indicator-images/catalog/chandelier-exit-everget.png" width="144" alt="Chandelier Exit 吊灯止损示例">](../../readme/indicator-images/catalog/chandelier-exit-everget.png) | **Chandelier Exit 吊灯止损**<br>22 根 | 看追踪止损线如何随近期高低点和波动移动。 | [原发布页](https://www.tradingview.com/script/AqXxNS7j-Chandelier-Exit-everget/) · everget |
 | [<img src="../../readme/indicator-images/catalog/squeeze-momentum-lazybear.png" width="144" alt="Squeeze Momentum 波动挤压示例">](../../readme/indicator-images/catalog/squeeze-momentum-lazybear.png) | **Squeeze Momentum 波动挤压**<br>39 根 | 看波动是否挤压，再看柱子朝哪边放大。 | [原发布页](https://www.tradingview.com/script/nqQ1DT5a-Squeeze-Momentum-Indicator-LazyBear/) · LazyBear |
+| [<img src="../../readme/indicator-images/catalog/halftrend.png" width="144" alt="HalfTrend 半趋势示例">](../../readme/indicator-images/catalog/halftrend.png) | **HalfTrend 半趋势**<br>100 根 | 看高低点跟踪线何时换色。ATR 通道和箭头从第 100 根起可用。 | [原发布页](https://www.tradingview.com/script/U1SJ8ubc-HalfTrend-everget/) · everget |
 
 ### 社区策略
 

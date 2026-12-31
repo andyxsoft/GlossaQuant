@@ -97,7 +97,9 @@ macOS에서는 **GlossaQuant Browser**를, Windows와 Ubuntu에서는 앱 메뉴
 
 ## 추가하기 전에 미리 보기
 
-빠른 검색에 `BB`를 입력하세요. 미리보기 이미지를 눌러 볼린저 밴드, 밴드 폭, %B를 비교한 뒤 차트에 추가하세요. 프런트엔드만 실행해도 됩니다. **지표 64개 · 전략 27개** · [이미지 목록(중국어 간체)](../docs/indicators/README.zh-CN.md#图文速查表)
+빠른 검색에 `BB`를 입력하세요. 미리보기 이미지를 눌러 볼린저 밴드, 밴드 폭, %B를 비교한 뒤 차트에 추가하세요. 프런트엔드만 실행해도 됩니다. **지표 91개 · 전략 27개** · [이미지 목록(중국어 간체)](../docs/indicators/README.zh-CN.md#图文速查表)
+
+사이드바에서 유형, 목록, 용도를 선택한 뒤 이름이나 작성자로 검색하세요. `RSI divergence`, `community @everget`, `volume breakout strategy`를 입력해 보세요. [TradingView 지원 현황(중국어 간체)](../docs/indicators/tradingview-coverage.zh-CN.md)
 
 ![BB 검색 후 볼린저 밴드 설명을 읽고 차트에 추가](images/picker.ko.gif)
 

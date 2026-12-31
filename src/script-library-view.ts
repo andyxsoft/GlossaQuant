@@ -1,4 +1,6 @@
-import { examples, matchesScriptTerms, presetKeywords } from './examples';
+import { examples } from './examples';
+import { scriptQuery } from './preset-search';
+import { createScriptFilters, rankCatalog } from './script-filters';
 import { workspaceStorage } from './workspace-storage';
 import { onLocaleChange, t } from './i18n';
 import { parseTradingViewScriptUrl, pineScriptKind } from './script-import';
@@ -73,7 +75,9 @@ function renderLibraryLists(entries: readonly LibraryEntry[], actions: LibraryAc
     row.className = 'script-library-row';
     row.dataset.libraryEntry = entry.id;
     row.dataset.scriptMatchId = entry.id;
-    row.dataset.search = [entry.name, entry.author, entry.sourceUrl].filter(Boolean).join(' ');
+    row.dataset.search = entry.name;
+    if (entry.sourceUrl) row.dataset.sourceUrl = entry.sourceUrl;
+    if (entry.author) row.dataset.author = entry.author;
     const sourceReady = Boolean(entry.source.trim());
     const attachable = sourceReady && kind !== 'pending';
     row.dataset.sourceReady = String(sourceReady);
@@ -210,29 +214,7 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
     scopeBar.append(label);
   }
   search.parentElement!.before(scopeBar);
-  const categories = document.createElement('div');
-  categories.className = 'script-categories';
-  categories.dataset.i18nIgnore = '';
-  const categoriesByKind = (kind: ScriptKind) => new Set(examples.flatMap(p =>
-    p.kind === kind && p.category ? [p.category] : []));
-  const indicatorCategories = categoriesByKind('indicator');
-  const strategyCategories = categoriesByKind('strategy');
-  const filters = [...new Set([...indicatorCategories, ...strategyCategories])].map(category => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.onclick = () => {
-      search.value = search.value === t(category) ? '' : t(category);
-      filter();
-      panel.scrollTop = 0;
-    };
-    categories.append(button);
-    return { category, button };
-  });
-  search.parentElement!.after(categories);
-  const previewHint = document.createElement('p');
-  previewHint.className = 'script-preview-hint';
-  previewHint.dataset.i18nIgnore = '';
-  categories.after(previewHint);
+  const facets = createScriptFilters(search, filter);
   const searchLabel = panel.querySelector<HTMLLabelElement>('[for="preset-search"]');
 
   function localize() {
@@ -242,10 +224,9 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
       text.textContent = type === 'all' ? t(scopes[type]) : `${t(scopes[type])} ${count}`;
       if (type !== 'all') text.title = t('随附预设 {count} 项', { count });
     }
-    for (const { category, button } of filters) button.textContent = t(category);
+    facets.localize();
     if (searchLabel) searchLabel.textContent = t('搜索指标与策略');
     search.placeholder = t(openPublication ? '搜名称、用途、作者或粘贴链接' : '搜名称、用途或作者');
-    previewHint.textContent = t('点模拟图看说明，勾选添加到图表');
     clear.setAttribute('aria-label', t('清除脚本搜索'));
     searchAll.textContent = t('搜索全部脚本');
     pasteLink.textContent = t('导入此链接');
@@ -341,16 +322,13 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
     const link = pastedPublication();
     pasteLink.hidden = !link;
     const query = link ? '' : normalized(search.value);
-    const terms = query ? query.split(/\s+/g) : [];
-    const signature = `${scope}:${query}`;
-    panel.toggleAttribute('data-filtered', Boolean(query));
+    const score = scriptQuery(query);
+    const filtered = Boolean(query || facets.active);
+    const signature = JSON.stringify([scope, query, facets.signature]);
+    panel.toggleAttribute('data-filtered', filtered);
     scopeControls.get(scope)!.input.checked = true;
-    clear.hidden = !search.value;
-    for (const { category, button } of filters) {
-      button.hidden = scope === 'strategy' ? !strategyCategories.has(category) : !indicatorCategories.has(category);
-      button.setAttribute('aria-pressed', String(query === normalized(t(category))));
-    }
-    if (query && !openBeforeSearch) {
+    clear.hidden = !search.value && !facets.active;
+    if (filtered && !openBeforeSearch) {
       openBeforeSearch = new Set();
       for (const { group } of groups) {
         if (!group.hasAttribute('data-script-open-with-items') || Object.hasOwn(preferences, group.id)) remember(group);
@@ -358,42 +336,50 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
       }
     }
 
-    let matches = false;
-    const outsideScope = new Set<string | HTMLElement>();
+    const matches = new Set<string>();
+    const candidates = new Set<string>();
+    const ranks = new Map<Element, number>();
+    const outsideScope = new Set<string>();
     for (const item of panel.querySelectorAll<HTMLElement>('[data-search]')) {
       const group = item.closest<HTMLDetailsElement>('[data-script-group]');
-      const kind = group && kinds.get(group);
+      const kind = group ? kinds.get(group) : undefined;
       const builtinName = item.dataset.builtinName && t(item.dataset.builtinName);
       if (builtinName) {
         const name = item.querySelector<HTMLElement>('.indicator-name')!;
         if (name.textContent !== builtinName) name.textContent = builtinName;
       }
-      const keywords = terms.length ? presetKeywords(item.dataset.scriptMatchId ?? '') : [];
-      const content = terms.length ? normalized([item.dataset.search, builtinName, ...keywords, ...keywords.map(k => t(k))].join(' ')) : '';
+      const id = item.dataset.scriptMatchId ?? '';
+      const rank = facets.allowsList(group?.id) ? score({
+        id, kind, name: item.dataset.search, author: item.dataset.author, sourceUrl: item.dataset.sourceUrl,
+      }) : undefined;
       const inScope = !kind || allows(kind);
-      const matchesQuery = matchesScriptTerms(content, terms);
+      if (inScope && rank !== undefined) candidates.add(id);
+      const matchesQuery = rank !== undefined && facets.allowsTopic(id);
       item.hidden = !inScope || !matchesQuery;
+      if (query && inScope && matchesQuery) ranks.set(item, rank);
       if (item.dataset.libraryEntry) drawAttachment(item, item.dataset.libraryEntry);
       if (item.dataset.libraryEntry === revealedId && !item.parentElement?.id.startsWith('favorite-')) item.dataset.libraryRevealed = '';
       else item.removeAttribute('data-library-revealed');
-      if (!item.hidden) matches = true;
-      else if (!inScope && matchesQuery) outsideScope.add(item.dataset.scriptMatchId ?? item);
+      if (!item.hidden) matches.add(id);
+      else if (!inScope && matchesQuery) outsideScope.add(id);
     }
+    facets.render(candidates, matches.size, filtered);
+    if (signature !== previousSearch) rankCatalog(panel, ranks);
     for (const { group, counts, kind } of groups) {
       const rows = group.querySelectorAll<HTMLElement>('[data-search]:not([hidden])');
       const visible = rows.length;
-      const showChartCount = !query && group.dataset.scriptGroup === 'type';
+      const showChartCount = !filtered && group.dataset.scriptGroup === 'type';
       let count = visible;
       if (showChartCount) count = group.querySelectorAll('[data-script-group="active"] [data-search]:not([hidden])').length;
-      else if (query && group.dataset.scriptGroup === 'type') count = new Set([...rows].map((row) => row.dataset.scriptMatchId ?? row)).size;
+      else if (filtered && group.dataset.scriptGroup === 'type') count = new Set([...rows].map((row) => row.dataset.scriptMatchId ?? row)).size;
       const display = showChartCount ? t('图表 {count}', { count }) : String(count);
       const countText = t(showChartCount ? '图表脚本数 {count}' : '脚本数 {count}', { count });
       if (counts.display.textContent !== display) counts.display.textContent = display;
       if (counts.label.textContent !== countText) counts.label.textContent = countText;
-      if (query && visible && (signature !== previousSearch || group.hidden)) openGroup(group, true);
-      if (!query && openBeforeSearch) openGroup(group, openBeforeSearch.has(group));
-      else if (!query && group.hasAttribute('data-script-open-with-items') && !Object.hasOwn(preferences, group.id)) openGroup(group, visible > 0);
-      group.hidden = !allows(kind) || (!visible && (Boolean(query) || kind === 'pending'));
+      if (filtered && visible && (signature !== previousSearch || group.hidden)) openGroup(group, true);
+      if (!filtered && openBeforeSearch) openGroup(group, openBeforeSearch.has(group));
+      else if (!filtered && group.hasAttribute('data-script-open-with-items') && !Object.hasOwn(preferences, group.id)) openGroup(group, visible > 0);
+      group.hidden = !allows(kind) || (!visible && (filtered || kind === 'pending'));
       if (kind === 'pending') {
         const label = group.querySelector('summary span')!;
         const caption = t(group.querySelector('[data-source-ready="true"]') ? '待分类或补充源码' : '待补充源码');
@@ -401,10 +387,10 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
       }
     }
 
-    if (!query) openBeforeSearch = undefined;
+    if (!filtered) openBeforeSearch = undefined;
     if (signature !== previousSearch) panel.scrollTop = 0;
     previousSearch = signature;
-    empty.hidden = !query || matches;
+    empty.hidden = !filtered || matches.size > 0;
     searchAll.hidden = empty.hidden || outsideScope.size === 0;
     if (!empty.hidden) {
       const message = outsideScope.size > 0 ? t('其他类型中有 {count} 个匹配项。', { count: outsideScope.size }) : t('没有匹配的脚本。');
@@ -427,7 +413,8 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
     const group = panel.querySelector<HTMLDetailsElement>(`#active-${kind}-section`)!;
     const row = scriptId && Array.from(group.querySelectorAll<HTMLElement>('[data-script-id]'))
       .find((item) => item.dataset.scriptId === scriptId);
-    if (search.value && (group.hidden || (row && row.hidden))) {
+    if ((search.value || facets.active) && (group.hidden || (row && row.hidden))) {
+      facets.reset();
       search.value = '';
       filter();
     }
@@ -441,7 +428,7 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
     if (!allows(kind)) setScope(kind === 'pending' ? 'all' : kind);
     const row = [...list.querySelectorAll<HTMLElement>('[data-library-entry]')]
       .find((item) => item.dataset.libraryEntry === entry.id);
-    if (row?.hidden) search.value = '';
+    if (row?.hidden) { facets.reset(); search.value = ''; }
     revealedId = entry.id;
     filter();
     openBranch(group);
@@ -463,7 +450,7 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
       pasteLink.focus({ preventScroll: true });
       return true;
     }
-    if (!normalized(search.value)) return false;
+    if (!normalized(search.value) && !facets.active) return false;
     for (const row of panel.querySelectorAll<HTMLElement>('[data-search]:not([hidden])')) {
       if (!isExposed(row)) continue;
       const target = [...row.querySelectorAll<HTMLElement>(
@@ -480,6 +467,7 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
 
   function clearSearch() {
     composing = false;
+    facets.reset();
     search.value = '';
     filter();
     search.focus();
@@ -497,7 +485,7 @@ export function createScriptSidebar(attachmentState?: (entryId: string) => Libra
     if (composing || event.isComposing) return;
     if (event.key === 'Enter' && importPastedLink()) event.preventDefault();
     else if (event.key === 'ArrowDown' && focusFirstSearchResult()) event.preventDefault();
-    else if (event.key === 'Escape' && search.value) {
+    else if (event.key === 'Escape' && (search.value || facets.active)) {
       event.preventDefault();
       clearSearch();
     }

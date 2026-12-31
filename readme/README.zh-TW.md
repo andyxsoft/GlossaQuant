@@ -97,7 +97,9 @@ macOS 請開啟 **GlossaQuant Browser**，Windows 和 Ubuntu 請從應用程式�
 
 ## 加入前先看圖
 
-在快速搜尋輸入 `BB`，點縮圖比較布林通道、帶寬和 %B 的用途。確認後加入圖表。單獨執行前端也能試用。 **64 個指標 · 27 個策略** · [簡體中文圖文速查表](../docs/indicators/README.zh-CN.md#图文速查表)
+在快速搜尋輸入 `BB`，點縮圖比較布林通道、帶寬和 %B 的用途。確認後加入圖表。單獨執行前端也能試用。 **91 個指標 · 27 個策略** · [簡體中文圖文速查表](../docs/indicators/README.zh-CN.md#图文速查表)
+
+側欄可依類型、清單和用途篩選，再輸入名稱或作者。試試 `RSI divergence`、`社群 @everget` 或 `放量 突破 策略`。[TradingView 逐項對照（簡體中文）](../docs/indicators/tradingview-coverage.zh-CN.md)
 
 ![搜尋 BB 並預覽布林通道後加入圖表](images/picker.zh-TW.gif)
 

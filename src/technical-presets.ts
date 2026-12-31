@@ -1,10 +1,11 @@
 import type { Preset } from './examples';
 import { accumulation, chaikin, engulfing, fractals, hvRank, ichimoku, kama, vortex, zScore } from './technical-formulas';
+import { divergence, gap, periodAverage, pivots, structure, trail, wave } from './price-action-formulas';
 
 // Each entry expands to a standalone, editable Pine script. Keep inputs in source
 // order so the IDs used by saved charts and by the research runtime agree.
-type Definition = Pick<Preset, 'id' | 'name' | 'volume'> & {
-  category: string;
+type Definition = Pick<Preset, 'id' | 'name' | 'volume' | 'topics'> & {
+  category: Preset['category'];
   aliases: string[];
   description: string;
   minBars: number;
@@ -92,7 +93,7 @@ plot(ta.wma(close, length), "WMA", #f1b77c, 2)`, true),
   }, `${length20}
 plot(ta.hma(close, length), "HMA", #5fdbc6, 2)`, true),
   indicator({
-    id: 'vwma', name: 'VWMA 成交量加权均线', category: '均线', aliases: ['Volume Weighted Moving Average', '量价'],
+    id: 'vwma', name: 'VWMA 成交量加权均线', category: '均线', topics: ['量价'], aliases: ['Volume Weighted Moving Average'],
     minBars: 20, volume: true, description: '按滚动窗口内的成交量加权收盘价。总量为零时留空。',
   }, `${length20}
 total = math.sum(volume, length)
@@ -114,7 +115,7 @@ down = ta.lowestbars(low, length + 1)
 plot(100 * (length + up) / length, "Aroon Up", #5fdbc6)
 plot(100 * (length + down) / length, "Aroon Down", #fb8f92)`),
   indicator({
-    id: 'donchian', name: '唐奇安通道', category: '趋势', aliases: ['DC', 'Donchian Channel', '唐安奇', '海龟'],
+    id: 'donchian', name: '唐奇安通道', category: '趋势', topics: ['支撑阻力', '突破'], aliases: ['DC', 'Donchian Channel', '唐安奇', '海龟'],
     minBars: 20, description: '上下轨取含当根的最高和最低价，中轨取两者均值。',
   }, `${length20}
 upper = ta.highest(high, length)
@@ -173,7 +174,7 @@ plot(base != 0 ? 100 * (close / base - 1) : na, "ROC %", #5fdbc6, 2)`),
 slow = ta.sma(hl2, input.int(34, "慢线周期", minval=2))
 plot(fast - slow, "AO", fast >= slow ? #5fdbc6 : #fb8f92, style=plot.style_histogram)`),
   indicator({
-    id: 'atr', name: 'ATR 平均真实波幅', category: '波动', aliases: ['ATR', 'Average True Range', '真实波动幅度'],
+    id: 'atr', name: 'ATR 平均真实波幅', category: '波动', topics: ['风险'], aliases: ['ATR', 'Average True Range', '真实波动幅度'],
     minBars: 14, description: '按 Wilder 平滑真实波幅，包含跳空，单位与价格相同。',
   }, `${length14}
 plot(ta.atr(length), "ATR", #f1b77c, 2)`),
@@ -253,7 +254,7 @@ second = ta.ema(first, length)
 third = ta.ema(second, length)
 plot(3 * (first - second) + third, "TEMA", #a5a0ff, 2)`, true),
   indicator({
-    id: 'ichimoku', name: '一目均衡表', category: '趋势', aliases: ['Ichimoku', 'Ichimoku Cloud', '一目云', '云图', '一目均衡表'],
+    id: 'ichimoku', name: '一目均衡表', category: '趋势', topics: ['支撑阻力'], aliases: ['Ichimoku', 'Ichimoku Cloud', '一目云', '云图', '一目均衡表'],
     minBars: 78, description: '显示转换线、基准线与当下云带。云带取 26 根前的两条跨度，不回填迟行线。',
   }, ichimoku, true),
   indicator({
@@ -268,7 +269,7 @@ span = ta.highest(high, length) - ta.lowest(low, length)
 ranges = math.sum(ta.tr(true), length)
 plot(span > 0 ? 100 * math.log(ranges / span) / math.log(length) : na, "CHOP", #f1b77c, 2)`),
   indicator({
-    id: 'fractals', name: '威廉分形', category: '形态', aliases: ['Williams Fractals', 'Fractals', '顶底分型', '分形'],
+    id: 'fractals', name: '威廉分形', category: '形态', topics: ['支撑阻力'], aliases: ['Williams Fractals', 'Fractals', '顶底分型', '分形'],
     minBars: 5, description: '高低点严格超过两侧各两根才更新水平线，标在确认根。没有分形时留空。',
   }, fractals, true),
   indicator({
@@ -301,7 +302,7 @@ plot(power, "BOP", power >= 0 ? #5fdbc6 : #fb8f92, style=plot.style_histogram)`)
     minBars: 140, description: '用 20 根简单收益计算波动率，再排最近 120 根的百分位。并列取平均名次。',
   }, hvRank),
   indicator({
-    id: 'z-score', name: 'Z-Score 价格偏离', category: '波动', aliases: ['Z-Score', 'ZScore', '标准分数', '标准化偏离'],
+    id: 'z-score', name: 'Z-Score 价格偏离', category: '波动', topics: ['均值回归'], aliases: ['Z-Score', 'ZScore', '标准分数', '标准化偏离'],
     minBars: 20, description: '收盘价与均值的距离以总体标准差为单位。无波动时留空。',
   }, zScore),
   indicator({
@@ -349,7 +350,7 @@ plot(ta.ema(force, length), "EFI", #a5a0ff, 2)`),
 plot(volume, "Volume", close >= open ? #5fdbc6 : #fb8f92, style=plot.style_columns)
 plot(ta.sma(volume, length), "Volume MA", #f1b77c, 2)`),
   indicator({
-    id: 'drawdown', name: '滚动回撤', category: '波动', aliases: ['Drawdown', '回撤', '跌幅', '距离高点'],
+    id: 'drawdown', name: '滚动回撤', category: '波动', topics: ['风险'], aliases: ['Drawdown', '回撤', '跌幅', '距离高点'],
     minBars: 60, description: '比较收盘价与最近 60 根的最高收盘价。旧高点移出窗口也会改变读数。',
   }, `length = input.int(60, "周期", minval=2)
 peak = ta.highest(close, length)
@@ -360,7 +361,7 @@ hline(0, "0", color=#a5a0ff)`),
     minBars: 24, description: '取 3、6、12、24 根收盘均线的平均值，合成一条趋势参考线。',
   }, bbi, true),
   indicator({
-    id: 'bias', name: 'BIAS 乖离率', category: '动量', aliases: ['BIAS', '乖离率', '均线偏离'],
+    id: 'bias', name: 'BIAS 乖离率', category: '动量', topics: ['均值回归'], aliases: ['BIAS', '乖离率', '均线偏离'],
     minBars: 20, description: '显示收盘价相对 20 根简单均线的百分比偏差。均线为零时留空。',
   }, bias),
   indicator({
@@ -371,6 +372,251 @@ hline(0, "0", color=#a5a0ff)`),
     id: 'psy', name: 'PSY 心理线', category: '动量', aliases: ['PSY', 'Psychological Line', '上涨占比', '情绪'],
     minBars: 13, description: '统计 12 次收盘变化中上涨的比例。平收计入总数，涨跌幅大小不影响结果。',
   }, psy),
+  indicator({
+    id: 'vwap', name: 'VWAP 周期成交均价', category: '量价', topics: ['均线'],
+    aliases: ['VWAP', 'Volume Weighted Average Price', '成交量加权平均价', '日内均价', '分时均价'],
+    minBars: 1, volume: true, description: '按成交量加权典型价。自动模式日内按日（默认 UTC）、日线按月、更高周期按年重置，首段从样本起点算。',
+  }, periodAverage(true), true),
+  indicator({
+    id: 'twap', name: 'TWAP 周期等时均价', category: '均线',
+    aliases: ['TWAP', 'Time Weighted Average Price', '时间加权平均价', '日内均价'],
+    minBars: 1, description: '按等长 K 线对典型价等权平均。自动模式日内按日（默认 UTC）、日线按月、更高周期按年重置。',
+  }, periodAverage(false), true),
+  indicator({
+    id: 'pivot-standard', name: '传统枢轴点', category: '趋势', topics: ['支撑阻力'],
+    aliases: ['Pivot Points Standard', 'Pivot Points', '经典枢轴', '枢轴点'],
+    minBars: 2, description: '用上一周期的高低收计算 P、R1/R2、S1/S2。日内默认按 UTC 日，首段可能不完整。',
+  }, pivots, true),
+  indicator({
+    id: 'psar', name: '抛物线转向 SAR', category: '趋势', topics: ['风险'],
+    aliases: ['PSAR', 'SAR', 'Parabolic SAR', '抛物线', '停损转向', '跟踪止损'],
+    minBars: 2, description: '极值持续更新时加速追踪价格。默认初值与增量 0.02，上限 0.2。',
+  }, `start = input.float(0.02, "初始加速因子", minval=0.001, step=0.01)
+stepSize = input.float(0.02, "加速增量", minval=0.001, step=0.01)
+cap = input.float(0.2, "加速上限", minval=0.001, step=0.01)
+value = ta.sar(start, stepSize, math.max(start, cap))
+plot(value, "SAR", value < close ? #5fdbc6 : #fb8f92, 2, plot.style_circles)`, true),
+  indicator({
+    id: 'lsma', name: 'LSMA 最小二乘均线', category: '均线',
+    aliases: ['LSMA', 'Least Squares Moving Average', '线性回归均线'],
+    minBars: 20, description: '取最近 20 根收盘价线性拟合的右端点。',
+  }, `length = input.int(20, "周期", minval=2)
+plot(ta.linreg(close, length, 0), "LSMA", #a5a0ff, 2)`, true),
+  indicator({
+    id: 'smma', name: 'SMMA 平滑均线', category: '均线',
+    aliases: ['SMMA', 'RMA', 'Smoothed Moving Average', 'Wilder', '平滑移动平均线'],
+    minBars: 20, description: '先用完整窗口平均值起算，之后每根新收盘价占 1/周期。',
+  }, `length = input.int(20, "周期", minval=2)
+plot(ta.rma(close, length), "SMMA", #5fdbc6, 2)`, true),
+  indicator({
+    id: 'ma-ribbon', name: '多周期均线带', category: '均线', topics: ['趋势'],
+    aliases: ['Moving Average Ribbon', 'MA Ribbon', '均线带', '均线组', '均线多头排列'],
+    minBars: 60, description: '叠加 5、10、20、60 根简单均线，四个周期可调。',
+  }, `a = input.int(5, "周期 1", minval=1)
+b = input.int(10, "周期 2", minval=1)
+c = input.int(20, "周期 3", minval=1)
+d = input.int(60, "周期 4", minval=1)
+plot(ta.sma(close, a), "MA1", #5fdbc6, 2)
+plot(ta.sma(close, b), "MA2", #f1b77c)
+plot(ta.sma(close, c), "MA3", #a5a0ff)
+plot(ta.sma(close, d), "MA4", #fb8f92, 2)`, true),
+  indicator({
+    id: 'envelope', name: 'ENV 均线包络线', category: '波动',
+    aliases: ['ENV', 'Envelope', 'Envelopes', '包络线'],
+    minBars: 20, description: '围绕收盘均线按固定百分比画出上下轨，默认 20 根、2.5%。',
+  }, `length = input.int(20, "周期", minval=2)
+width = input.float(2.5, "偏移 %", minval=0, step=0.1) / 100
+basis = ta.sma(close, length)
+upper = basis * (1 + width)
+lower = basis * (1 - width)
+${channel}`, true),
+  indicator({
+    id: 'alligator', name: '威廉鳄鱼线', category: '趋势', topics: ['均线'],
+    aliases: ['Williams Alligator', 'Alligator', '鳄鱼线'],
+    minBars: 21, description: '中间价的 13、8、5 根平滑均线分别读取 8、5、3 根前的值。',
+  }, `jaw = ta.rma(hl2, 13)
+teeth = ta.rma(hl2, 8)
+lips = ta.rma(hl2, 5)
+plot(jaw[8], "Jaw", #7199fa, 2)
+plot(teeth[5], "Teeth", #fb8f92, 2)
+plot(lips[3], "Lips", #5fdbc6, 2)`, true),
+  indicator({
+    id: 'aroon-osc', name: '阿隆振荡器', category: '趋势',
+    aliases: ['Aroon Oscillator', 'Aroon Osc', '阿隆差值'],
+    minBars: 15, description: '阿隆上行减下行，比较高点和低点出现的先后。',
+  }, `length = input.int(14, "周期", minval=2)
+hi = ta.highestbars(high, length + 1)
+lo = ta.lowestbars(low, length + 1)
+plot(100 * (hi - lo) / length, "Aroon Osc", #a5a0ff, 2)
+hline(0, "0", color=#f1b77c)`),
+  indicator({
+    id: 'bull-bear', name: 'BBP 多空力量', category: '动量',
+    aliases: ['Bull Bear Power', 'Elder Ray', '艾尔德多空力量', '艾尔德'],
+    minBars: 13, description: '最高价与最低价各自减 13 根 EMA 后相加。',
+  }, `length = input.int(13, "周期", minval=2)
+basis = ta.ema(close, length)
+power = high + low - 2 * basis
+plot(power, "BBP", power >= 0 ? #5fdbc6 : #fb8f92, style=plot.style_histogram)`),
+  indicator({
+    id: 'pvo', name: 'PVO 成交量振荡器', category: '量价',
+    aliases: ['PVO', 'Percentage Volume Oscillator', '成交量振荡器'],
+    minBars: 26, volume: true, description: '以慢线为基数计算快慢成交量 EMA 的百分差。默认 12、26、9。',
+  }, `fast = input.int(12, "快线周期", minval=1)
+slow = input.int(26, "慢线周期", minval=2)
+signal = input.int(9, "信号周期", minval=1)
+a = ta.ema(volume, fast)
+b = ta.ema(volume, slow)
+value = b > 0 ? 100 * (a / b - 1) : na
+trigger = ta.ema(value, signal)
+plot(value, "PVO %", #a5a0ff, 2)
+plot(trigger, "Signal", #f1b77c)
+plot(value - trigger, "Histogram", value >= trigger ? #5fdbc6 : #fb8f92, style=plot.style_histogram)`),
+  indicator({
+    id: 'volume-index', name: '正负量指数', category: '量价',
+    aliases: ['PVI', 'NVI', 'Positive Volume Index', 'Negative Volume Index', '正量指数', '负量指数'],
+    minBars: 1, volume: true, description: '两线从 1000 起算。放量时仅 PVI 计入收盘收益，缩量时仅 NVI 计入。',
+  }, `base = input.float(1000.0, "起始值", minval=1.0)
+var float positive = base
+var float negative = base
+if close[1] > 0
+    if volume > volume[1]
+        positive := positive * close / close[1]
+    if volume < volume[1]
+        negative := negative * close / close[1]
+plot(positive, "PVI", #5fdbc6, 2)
+plot(negative, "NVI", #f1b77c, 2)`),
+  indicator({
+    id: 'net-volume', name: '净成交量', category: '量价',
+    aliases: ['Net Volume', '净量', '净成交量'],
+    minBars: 1, volume: true, description: '收盘价比前一根上涨记正量，下跌记负量。平收和首根为零，不能推断主动买卖。',
+  }, `v = nz(math.sign(ta.change(close)), 0) * volume
+plot(v, "Net Volume", v >= 0 ? #5fdbc6 : #fb8f92, style=plot.style_columns)`),
+  indicator({
+    id: 'tsi', name: 'TSI 真实强度指数', category: '动量',
+    aliases: ['TSI', 'True Strength Index', '真实强度'],
+    minBars: 38, description: '将收盘变化与绝对变化各做两次 EMA 后相除，默认 25、13，信号 13。',
+  }, `slow = input.int(25, "慢线周期", minval=2)
+fast = input.int(13, "快线周期", minval=2)
+signal = input.int(13, "信号周期", minval=1)
+delta = ta.change(close)
+move = ta.ema(ta.ema(delta, slow), fast)
+path = ta.ema(ta.ema(math.abs(delta), slow), fast)
+value = path > 0 ? 100 * move / path : na
+plot(value, "TSI", #a5a0ff, 2)
+plot(ta.ema(value, signal), "Signal", #f1b77c)
+hline(0, "0", color=#5fdbc6)`),
+  indicator({
+    id: 'smi', name: 'SMI 随机动量指数', category: '动量',
+    aliases: ['SMI', 'Stochastic Momentum Index', '随机动量'],
+    minBars: 14, description: '将收盘到区间中点的距离与半幅各做两次 EMA 后相除。默认 10、3、3。',
+  }, `length = input.int(10, "区间周期", minval=2)
+smooth = input.int(3, "平滑周期", minval=1)
+signal = input.int(3, "信号周期", minval=1)
+hi = ta.highest(high, length)
+lo = ta.lowest(low, length)
+distance = close - (hi + lo) / 2
+span = hi - lo
+num = ta.ema(ta.ema(distance, smooth), smooth)
+den = ta.ema(ta.ema(span, smooth), smooth)
+value = den > 0 ? 200 * num / den : na
+plot(value, "SMI", #5fdbc6, 2)
+plot(ta.ema(value, signal), "Signal", #f1b77c)
+hline(40, "40", color=#fb8f92)
+hline(-40, "-40", color=#5fdbc6)`),
+  indicator({
+    id: 'ultimate', name: 'UO 终极振荡器', category: '动量',
+    aliases: ['UO', 'Ultimate Oscillator', '终极振荡器'],
+    minBars: 29, description: '用 4、2、1 加权三个窗口的买压与真实波幅比。默认 7、14、28。',
+  }, `a = input.int(7, "短周期", minval=1)
+b = input.int(14, "中周期", minval=1)
+c = input.int(28, "长周期", minval=1)
+bp = close - math.min(low, close[1])
+tr = math.max(high, close[1]) - math.min(low, close[1])
+ra = math.sum(tr, a)
+rb = math.sum(tr, b)
+rc = math.sum(tr, c)
+pa = math.sum(bp, a)
+pb = math.sum(bp, b)
+pc = math.sum(bp, c)
+valid = bar_index >= math.max(a, b, c) and ra > 0 and rb > 0 and rc > 0
+plot(valid ? 100 * (4 * pa / ra + 2 * pb / rb + pc / rc) / 7 : na, "UO", #a5a0ff, 2)
+hline(70, "70", color=#fb8f92)
+hline(30, "30", color=#5fdbc6)`),
+  indicator({
+    id: 'ulcer', name: 'UI 溃疡指数', category: '波动', topics: ['风险'],
+    aliases: ['Ulcer Index', 'UI', '下行风险', '溃疡指数'],
+    minBars: 27, description: '先算每根收盘相对滚动最高收盘的百分比回撤，再对最近 14 个回撤取均方根。',
+  }, `length = input.int(14, "周期", minval=2)
+peak = ta.highest(close, length)
+dd = peak > 0 ? 100 * (close / peak - 1) : na
+squares = ta.sma(dd * dd, length)
+valid = math.sum(not na(dd) ? 1 : 0, length)
+plot(valid == length ? math.sqrt(math.max(0, squares)) : na, "Ulcer %", #fb8f92, 2)`),
+  indicator({
+    id: 'fisher', name: '费舍尔变换', category: '动量',
+    aliases: ['Fisher Transform', 'Fisher', '费雪变换', '费舍尔'],
+    minBars: 9, description: '将中间价在滚动区间内的位置平滑并对数变换，平价时位置取中性值。',
+  }, `length = input.int(9, "周期", minval=2)
+hi = ta.highest(hl2, length)
+lo = ta.lowest(hl2, length)
+pos = hi > lo ? 2 * (hl2 - lo) / (hi - lo) - 1 : 0.0
+var float x = 0.0
+var float value = na
+if bar_index >= length - 1
+    x := math.min(0.999, math.max(-0.999, 0.33 * pos + 0.67 * x))
+    value := 0.5 * math.log((1 + x) / (1 - x)) + 0.5 * nz(value, 0)
+plot(value, "Fisher", #a5a0ff, 2)
+plot(value[1], "Trigger", #f1b77c)`),
+  indicator({
+    id: 'kst', name: 'KST 多周期动量', category: '动量',
+    aliases: ['KST', 'Know Sure Thing', '多周期动量'],
+    minBars: 45, description: '按 1 至 4 加权四条平滑变化率，长窗口权重最高。默认信号线为 9 根均线。',
+  }, `signal = input.int(9, "信号周期", minval=1)
+a = ta.sma(ta.roc(close, 10), 10)
+b = ta.sma(ta.roc(close, 15), 10)
+c = ta.sma(ta.roc(close, 20), 10)
+d = ta.sma(ta.roc(close, 30), 15)
+value = a + 2 * b + 3 * c + 4 * d
+plot(value, "KST", #5fdbc6, 2)
+plot(ta.sma(value, signal), "Signal", #f1b77c)
+hline(0, "0", color=#a5a0ff)`),
+  indicator({
+    id: 'rsi-divergence', name: 'RSI 确认背离', category: '动量', topics: ['形态'],
+    aliases: ['RSI Divergence', 'RSI 背离', '背离', '顶背离', '底背离'],
+    minBars: 25, description: '比较相邻同类 RSI 枢轴与对应价格，只标常规背离，默认右侧 5 根收盘后确认。',
+  }, divergence),
+  indicator({
+    id: 'structure', name: '结构突破与流动性扫单', category: '形态', topics: ['支撑阻力', '突破'],
+    aliases: ['BOS', 'CHoCH', 'SMC', '结构突破', '流动性扫单', 'Liquidity Sweep', 'Market Structure', 'Pivot Points High Low'],
+    minBars: 11, description: '独立实现。左右各 5 根确认枢轴。收盘突破区分延续与反转，影线刺穿后收回标叉。',
+  }, structure, true),
+  indicator({
+    id: 'fvg', name: 'FVG 公允价值缺口', category: '形态',
+    aliases: ['FVG', 'Fair Value Gap', '公允价值缺口', '失衡区', 'SMC 缺口'],
+    minBars: 3, description: '独立实现。相隔两根的高低区间不重叠时，收盘记录最新缺口。触及远端后清除。',
+  }, gap, true),
+  indicator({
+    id: 'ut-trail', name: 'UT Bot 收盘跟踪线（独立版）', category: '趋势', topics: ['风险'],
+    aliases: ['UT Bot', 'UT Bot Alerts', 'ATR Trail', 'ATR 跟踪', '追踪止损', '跟踪止损', 'ATR 止损', 'Trailing Stop'],
+    minBars: 10, description: '独立实现。以收盘价和 ATR 递推，首次放在收盘价下方。不使用平均 K 线，箭头等收盘确认。',
+  }, trail, true),
+  indicator({
+    id: 'wavetrend', name: 'WaveTrend 波浪趋势（独立版）', category: '动量',
+    aliases: ['WT', 'WaveTrend', 'WaveTrend Oscillator', '波浪趋势'],
+    minBars: 39, description: '独立实现。典型价相对 EMA 的偏差按平均绝对偏差归一化，再平滑成快慢线。',
+  }, wave),
+  indicator({
+    id: 'vix-fix', name: 'Williams Vix Fix 恐慌指标', category: '波动', topics: ['风险'],
+    aliases: ['WVF', 'Vix Fix', 'Williams Vix Fix', '恐慌指标', '恐慌指数'],
+    minBars: 22, description: '独立实现。计算当根最低价相对 22 根最高收盘的跌幅百分比，用 20 根均值加两倍标准差标高位。',
+  }, `length = input.int(22, "高点周期", minval=2)
+window = input.int(20, "通道周期", minval=2)
+factor = input.float(2.0, "标准差倍数", minval=0.1, step=0.1)
+peak = ta.highest(close, length)
+value = peak > 0 ? 100 * (peak - low) / peak : na
+limit = ta.sma(value, window) + factor * ta.stdev(value, window)
+plot(value, "WVF %", value >= limit ? #fb8f92 : #a5a0ff, style=plot.style_columns)
+plot(limit, "Upper", #f1b77c, 2)`),
 ];
 
 // Entries are mutually exclusive. A position can also close without opening the
@@ -396,7 +642,7 @@ else if exitShort and strategy.position_size < 0
 
 export const technicalStrategies: readonly Preset[] = [
   strategy({
-    id: 'macd-cross', name: 'MACD 信号线交叉', category: '趋势', aliases: ['MACD Cross', 'MACD 金叉', 'MACD 策略'],
+    id: 'macd-cross', name: 'MACD 信号线交叉', category: '趋势', topics: ['动量'], aliases: ['MACD Cross', 'MACD 金叉', 'MACD 策略'],
     minBars: 35, description: 'MACD 上穿信号线看多，下穿看空。反向交叉退出。',
   }, `fast = input.int(12, "快线周期", minval=1)
 slow = input.int(26, "慢线周期", minval=2)
@@ -421,7 +667,7 @@ plot(adx, "ADX", #a5a0ff, 2)
 plot(plus, "+DI", #5fdbc6)
 plot(minus, "-DI", #fb8f92)`, false),
   strategy({
-    id: 'bollinger-reversion', name: '布林带均值回归', category: '均值回归', aliases: ['Bollinger Reversion', '布林带回归', 'BB 回归'],
+    id: 'bollinger-reversion', name: '布林带均值回归', category: '均值回归', topics: ['波动'], aliases: ['Bollinger Reversion', '布林带回归', 'BB 回归'],
     minBars: 21, description: '收盘从轨道外回到下半区做多，回到上半区做空。触及中轨退出。',
   }, `${bollinger}
 backUp = ta.crossover(close, lower)
@@ -432,7 +678,7 @@ exitLong = close >= basis
 exitShort = close <= basis
 ${channel}`),
   strategy({
-    id: 'kdj-turn', name: 'KDJ 超买超卖交叉', category: '均值回归', aliases: ['KDJ 金叉', 'KDJ Reversal', 'KDJ 策略'],
+    id: 'kdj-turn', name: 'KDJ 超买超卖交叉', category: '均值回归', topics: ['动量'], aliases: ['KDJ 金叉', 'KDJ Reversal', 'KDJ 策略'],
     minBars: 10, description: '低位 K 上穿 D 做多，高位下穿做空。反向交叉退出。',
   }, `${kdj}
 level = input.float(25.0, "低位阈值", minval=0.0, maxval=50.0)
@@ -445,7 +691,7 @@ exitShort = up
 plot(bar_index >= length - 1 ? k : na, "K", #a5a0ff, 2)
 plot(bar_index >= length - 1 ? d : na, "D", #f1b77c)`, false),
   strategy({
-    id: 'cci-recovery', name: 'CCI 极值回归', category: '均值回归', aliases: ['顺势指标回归', 'CCI Reversion', 'CCI 策略'],
+    id: 'cci-recovery', name: 'CCI 极值回归', category: '均值回归', topics: ['动量'], aliases: ['顺势指标回归', 'CCI Reversion', 'CCI 策略'],
     minBars: 21, description: 'CCI 从负阈值下方回升做多，从正阈值上方回落做空。到零轴退出。',
   }, `${cci}
 level = input.float(100.0, "偏离阈值", minval=1.0)
@@ -457,7 +703,7 @@ exitLong = value >= 0
 exitShort = value <= 0
 plot(value, "CCI", #a5a0ff, 2)`, false),
   strategy({
-    id: 'keltner-breakout', name: '肯特纳通道突破', category: '突破', aliases: ['KC 突破', 'Keltner Breakout', 'ATR 通道'],
+    id: 'keltner-breakout', name: '肯特纳通道突破', category: '突破', topics: ['波动'], aliases: ['KC 突破', 'Keltner Breakout', 'ATR 通道'],
     minBars: 21, description: '收盘上穿上轨做多，下穿下轨做空。回到中轨退出。',
   }, `${keltner}
 enterLong = ta.crossover(close, upper)
@@ -466,7 +712,7 @@ exitLong = close <= basis
 exitShort = close >= basis
 ${channel}`),
   strategy({
-    id: 'volume-breakout', name: '放量区间突破', category: '突破', aliases: ['放量突破', 'RVOL Breakout', '量价'],
+    id: 'volume-breakout', name: '放量区间突破', category: '突破', topics: ['量价'], aliases: ['放量突破', 'RVOL Breakout'],
     minBars: 21, volume: true, description: '量比达标且收盘突破此前区间时顺势入场，回到此前区间中点退出。',
   }, `${length20}
 ${volumeRatio}
@@ -503,7 +749,7 @@ plot(slow, "EMA 26", #f1b77c)
 plot(upper, "上轨", #5fdbc6)
 plot(lower, "下轨", #fb8f92)`),
   strategy({
-    id: 'kama-cross', name: 'KAMA 自适应均线交叉', category: '趋势', aliases: ['KAMA Cross', 'KAMA 策略', '自适应均线交叉'],
+    id: 'kama-cross', name: 'KAMA 自适应均线交叉', category: '趋势', topics: ['均线'], aliases: ['KAMA Cross', 'KAMA 策略', '自适应均线交叉'],
     minBars: 12, description: '收盘上穿自适应均线做多，下穿做空。反向穿越退出。',
   }, `${kama}
 enterLong = ta.crossover(close, average)
@@ -528,7 +774,7 @@ enterShort = ta.crossunder(positive, negative)
 exitLong = enterShort
 exitShort = enterLong`, false),
   strategy({
-    id: 'fractal-breakout', name: '分形突破', category: '突破', aliases: ['Fractal Breakout', '分形策略', '威廉分形突破'],
+    id: 'fractal-breakout', name: '分形突破', category: '突破', topics: ['形态'], aliases: ['Fractal Breakout', '分形策略', '威廉分形突破'],
     minBars: 6, description: '收盘上穿已确认的分形高点做多，下穿低点做空。反向突破退出。',
   }, `${fractals}
 enterLong = ta.crossover(close, resistance)
@@ -536,7 +782,7 @@ enterShort = ta.crossunder(close, support)
 exitLong = enterShort
 exitShort = enterLong`),
   strategy({
-    id: 'hv-regime', name: '波动率分位回归', category: '波动', aliases: ['HV Regime', 'HV Rank Strategy', '波动率策略'],
+    id: 'hv-regime', name: '波动率分位回归', category: '波动', topics: ['均值回归'], aliases: ['HV Regime', 'HV Rank Strategy', '波动率策略'],
     minBars: 140, description: '波动率分位低于 20 做多，高于 80 做空。回到 50 退出。',
   }, `${hvRank}
 level = input.float(20.0, "低位阈值", minval=0.0, maxval=50.0)
@@ -570,7 +816,7 @@ enterShort = ta.crossunder(osc, 0)
 exitLong = enterShort
 exitShort = enterLong`, false),
   strategy({
-    id: 'bbi-cross', name: 'BBI 多空线交叉', category: '趋势', aliases: ['BBI Cross', '多空线策略'],
+    id: 'bbi-cross', name: 'BBI 多空线交叉', category: '趋势', topics: ['均线'], aliases: ['BBI Cross', '多空线策略'],
     minBars: 25, description: '收盘上穿四条均线的平均值做多，下穿做空。反向穿越退出。',
   }, `${bbi}
 enterLong = ta.crossover(close, line)
@@ -587,7 +833,7 @@ enterShort = value > level
 exitLong = close >= avg
 exitShort = close <= avg`, false),
   strategy({
-    id: 'mom-cross', name: 'MOM 动量过零', category: '趋势', aliases: ['MOM Cross', '动量策略'],
+    id: 'mom-cross', name: 'MOM 动量过零', category: '趋势', topics: ['动量'], aliases: ['MOM Cross', '动量策略'],
     minBars: 12, description: '10 根价格动量上穿零轴做多，下穿做空。反向穿越退出。',
   }, `${momentum}
 enterLong = ta.crossover(value, 0)
@@ -595,7 +841,7 @@ enterShort = ta.crossunder(value, 0)
 exitLong = enterShort
 exitShort = enterLong`, false),
   strategy({
-    id: 'psy-reversal', name: 'PSY 心理线反转', category: '均值回归', aliases: ['PSY Reversal', '情绪反转'],
+    id: 'psy-reversal', name: 'PSY 心理线反转', category: '均值回归', topics: ['动量'], aliases: ['PSY Reversal', '情绪反转'],
     minBars: 14, description: '上涨占比上穿 25% 但低于一半时做多，下穿 75% 但高于一半时做空。到一半退出。',
   }, `${psy}
 level = input.float(25.0, "低位阈值", minval=0.0, maxval=50.0)

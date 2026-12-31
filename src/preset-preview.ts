@@ -21,7 +21,9 @@ function previewLines(result: PineResult, preset: Preset) {
   const list = element('div');
   list.className = 'preset-samples';
   for (const [key, plot] of Object.entries(result.plots)) {
-    if (key.startsWith('__') || !/^style_(line|linebr|columns|histogram)$/.test(plot.options.style ?? 'style_line')) continue;
+    const { style = 'style_line', display } = plot.options;
+    if (key.startsWith('__') || display === 'none' || display === 0 || display === 'data_window'
+      || !/^style_(line|linebr|columns|histogram|circles|stepline)$/.test(style)) continue;
     const values = plot.data.slice(-96).map(p => typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : NaN);
     const valid = values.filter(Number.isFinite);
     if (valid.length < 2) continue;
@@ -36,12 +38,15 @@ function previewLines(result: PineResult, preset: Preset) {
       if (!Number.isFinite(v)) return '';
       const x = 360 * i / (values.length - 1);
       const y = span ? 39 - 36 * (v - low) / span : 21;
-      return `${Number.isFinite(values[i - 1]) ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`;
+      if (style === 'style_circles') return `M${x.toFixed(2)} ${y.toFixed(2)}h0.01`;
+      if (!Number.isFinite(values[i - 1])) return `M${x.toFixed(2)} ${y.toFixed(2)}`;
+      return style === 'style_stepline' ? `H${x.toFixed(2)}V${y.toFixed(2)}` : `L${x.toFixed(2)} ${y.toFixed(2)}`;
     });
     path.setAttribute('d', points.join(' '));
     path.setAttribute('stroke', colors[list.childElementCount]);
     path.setAttribute('fill', 'none');
     path.setAttribute('stroke-width', '1.7');
+    if (style === 'style_circles') path.setAttribute('stroke-linecap', 'round');
     svg.append(path);
     const row = element('div');
     const name = element('span', labels.get(key) ?? key);
@@ -67,7 +72,8 @@ export function openPresetPreview(preset: Preset, onAdd?: () => void) {
   summary.className = 'preset-summary';
   const kind = preset.sourceUrl ? (preset.kind === 'strategy' ? 'TradingView 策略' : 'TradingView 指标')
     : (preset.kind === 'strategy' ? '内置策略' : '内置指标');
-  const info = element('p', [t(kind), t(preset.category ?? ''),
+  const purposes = [preset.category, ...(preset.topics ?? [])].map(key => t(key));
+  const info = element('p', [t(kind), ...purposes,
     preset.minBars && t('默认约需 {count} 根 K 线', { count: preset.minBars }),
     preset.volume && t('需要成交量')].filter(Boolean).join(' · '));
   info.className = 'meta';
@@ -159,7 +165,7 @@ export function presetGroup(preset: Preset) {
   const kind = preset.kind;
   if (preset.sourceUrl) return document.getElementById(`${kind}-presets`)!;
   const root = document.getElementById(`builtin-${kind}-presets`)!;
-  const category = preset.category ?? '其他';
+  const category = preset.category;
   const group = [...root.querySelectorAll<HTMLElement>('[data-category]')].find(g => g.dataset.category === category);
   if (group) return group.querySelector<HTMLElement>('.preset-grid')!;
   const section = element('section');

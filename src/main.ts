@@ -55,7 +55,8 @@ import { createComparison } from './comparison';
 import { createChartComparisonControls } from './comparison-controls';
 import { makeDemo, maxBars, type Candle, type Dataset } from './data';
 import { chartClocks, chartTimeLabel, chartTradingDate, exchangeClock, type ChartTimeAxes } from './exchange-time';
-import { examples, matchesScriptTerms, presetKeywords, type Preset } from './examples';
+import { examples, type Preset } from './examples';
+import { scriptQuery } from './preset-search';
 import { openPresetPreview, presetGroup, previewButton } from './preset-preview';
 import { presetSummary, presetThumbnail } from './preset-guide';
 import { forwardHistoryViewState, loadForwardHistory, type ForwardHistoryWindow } from './forward-history';
@@ -1462,6 +1463,7 @@ function renderList() {
     const origin = script.originId ? entries.get(script.originId) : undefined;
     const kind = (result?.strategy ? 'strategy' : undefined) ?? script.kind ?? preset?.kind ?? pineScriptKind(script.source);
     row.dataset.scriptId = script.id;
+    if (origin?.author) row.dataset.author = origin.author;
     row.dataset.scriptMatchId = catalogIdentity(script) ?? `chart:${script.id}`;
     row.dataset.search = [script.name, t(script.name), origin?.author ?? preset?.author, origin?.sourceUrl ?? preset?.sourceUrl]
       .filter(Boolean).join(' ');
@@ -3418,7 +3420,8 @@ function openQuickSymbol(query = '') {
   return watchlist.openChartSlotSearch(slot, ({ symbol }) => chart.setSymbol(symbol), query.slice(0, 60));
 }
 
-function quickScriptActions(): QuickSearchCommand[] {
+function quickScriptActions(query: string): QuickSearchCommand[] {
+  const score = scriptQuery(query.trim().replace(/^(?:添加|add(?:\s+|$))/i, ''));
   if (busy || !canConfigureWorkingScript()) return [];
   const owner = t('主图');
   const actions = scripts.map((script) => {
@@ -3431,7 +3434,6 @@ function quickScriptActions(): QuickSearchCommand[] {
     const active = scripts.find((script) => script.presetId === preset.id);
     if (active?.visible) continue;
     const kind = preset.kind;
-    const englishName = englishMessages.get(preset.name) ?? preset.name;
     const label = kind === 'strategy' ? ['添加策略 {name}', 'Add strategy {name}'] as const
       : ['添加指标 {name}', 'Add indicator {name}'] as const;
     actions.push(quickCommand(`preset:${preset.id}`, kind === 'strategy' ? 'research' : 'script', label, () => {
@@ -3440,8 +3442,9 @@ function quickScriptActions(): QuickSearchCommand[] {
       void doWork(async () => { await attachPreset(preset, scripts.find((item) => item.presetId === preset.id)); });
       return true;
     }, { detail: `${t('模拟行情')} · ${presetSummary(preset)}`, thumbnail: presetThumbnail(preset),
-      preview: activate => openPresetPreview(preset, activate), matchesTerms: matchesScriptTerms,
-      labelValues: { name: t(preset.name) } }, [preset.name, englishName, preset.author ?? '', ...presetKeywords(`preset:${preset.id}`)]));
+      preview: activate => openPresetPreview(preset, activate),
+      searchRank: () => score({ id: 'preset:' + preset.id }),
+      labelValues: { name: t(preset.name) } }));
   }
   for (const entry of libraryEntries) {
     if (entry.builtin || !entry.source || libraryChartScript(entry)?.visible) continue;
@@ -3452,7 +3455,8 @@ function quickScriptActions(): QuickSearchCommand[] {
         multiChart.revealPrimary();
         void doWork(() => addLibraryEntryToChart(entry));
         return true;
-      }, { detail: owner, labelValues: { name: entry.name } }, [entry.name, entry.author ?? '']));
+      }, { detail: owner, labelValues: { name: entry.name },
+        searchRank: () => score(entry) }));
   }
   return actions;
 }
@@ -3602,7 +3606,7 @@ function workbenchQuickCommands(query: string): QuickSearchCommand[] {
       ['打开指标与策略清单', 'Open indicators and strategies'], () => secondary ? secondary.run('indicators') : showIndicatorLibrary(),
       { detail }, ['Pine', '指标库', 'library']));
     if (canImport) actions.push(importCommand);
-    if (!secondary) actions.push(...quickScriptActions());
+    if (!secondary) actions.push(...quickScriptActions(query));
     if (browsing) for (const { mode, title, englishTitle } of chartDrawingChoices) {
       if (!(secondary ? secondary.canChooseDrawing(mode) : chartTools.canChooseDrawing(mode))) continue;
       actions.push(quickCommand(`draw:${mode}`, 'drawing', [title, englishTitle], () => {
